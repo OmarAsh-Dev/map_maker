@@ -60,3 +60,7 @@ docs/superpowers/plans/  v1 & v1.1–v2.0 implementation plans
 - The exe ships unsigned — Windows shows a one-time SmartScreen prompt.
 - OSM data is ODbL-licensed: keep attribution in published work.
 - See `AGENTS.md` for agent-facing conventions and machine quirks.
+
+## License
+
+Map Maker’s source code is licensed under the [MIT License](LICENSE).
