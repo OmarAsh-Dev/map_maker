@@ -4,6 +4,7 @@ import sharp from 'sharp'
 import { renderAttributionPng } from './attribution'
 import { compositeChunks, type CompositorChunk } from './compositor'
 import { assemblePsd } from './psd'
+import { writeLargePsd } from './largePsd'
 
 export interface ExportJobSpec {
   mode: 'flat' | 'layered'
@@ -27,6 +28,7 @@ export type ExportProgress =
   | { stage: 'error'; message: string }
 
 const FLAT_GROUP = 'Flat'
+const PSD_MEMORY_BUDGET = 512 * 1024 ** 2
 
 function slugify(label: string): string {
   const slug = label
@@ -159,9 +161,17 @@ export class ExportSession {
           ),
         })
       }
-      const buffer = await assemblePsd(layers, this.spec.outWidth, this.spec.outHeight)
       await mkdir(dirname(this.spec.outPath), { recursive: true })
-      await writeFile(this.spec.outPath, buffer)
+      const { outWidth, outHeight, outPath } = this.spec
+      const canvasBytes = outWidth * outHeight * 4
+      // The in-memory writer also allocates scratch space and a merged canvas.
+      if (canvasBytes * (layers.length + 4) > PSD_MEMORY_BUDGET) {
+        await writeLargePsd(layers, outWidth, outHeight, outPath, () => this.assertUsable())
+      } else {
+        const buffer = await assemblePsd(layers, outWidth, outHeight)
+        this.assertUsable()
+        await writeFile(outPath, buffer)
+      }
       this.finished = true
       this.onProgress({ stage: 'done', path: this.spec.outPath })
       return
