@@ -7,6 +7,8 @@ import type { LayerMap } from './styleMap'
 import { styleForRendering } from './styleMap'
 
 const FLAT_GROUP = 'Flat'
+const LARGE_EXPORT_EDGE_PX = 8192
+const LARGE_EXPORT_MAP_WAIT_MS = 5 * 60_000
 
 export const ATTRIBUTION_TEXT = '© OpenStreetMap contributors'
 
@@ -109,7 +111,12 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
   try {
     if (!renderer) {
       const { ChunkRenderer } = await import('./chunkRenderer')
-      renderer = new ChunkRenderer({ chunkPx: plan.chunkPx, pixelRatio: factor })
+      const longEdge = Math.max(plan.actualWidth, plan.actualHeight)
+      renderer = new ChunkRenderer({
+        chunkPx: plan.chunkPx,
+        pixelRatio: factor,
+        mapWaitTimeoutMs: longEdge >= LARGE_EXPORT_EDGE_PX ? LARGE_EXPORT_MAP_WAIT_MS : undefined,
+      })
     }
     const total = passes.length * plan.chunks.length
     let done = 0

@@ -16,6 +16,14 @@ import type { ExportChunkImage, ExportRenderer } from './exportEngine'
 import { ExportSession } from '../../../main/export/exportSession'
 import type { ExportJobSpec } from '../../../main/export/exportSession'
 
+const { createChunkRenderer } = vi.hoisted(() => ({ createChunkRenderer: vi.fn() }))
+
+vi.mock('./chunkRenderer', () => ({
+  ChunkRenderer: class {
+    constructor(options: unknown) { return createChunkRenderer(options) }
+  },
+}))
+
 const fakeApi = {
   beginExport: vi.fn(),
   sendChunk: vi.fn(),
@@ -93,6 +101,24 @@ function baseOpts(overrides?: Partial<Parameters<typeof runExport>[0]>) {
 }
 
 describe('runExport', () => {
+  it.each([
+    [4096, undefined],
+    [8192, 300_000],
+    [10_000, 300_000],
+    [16_384, 300_000],
+  ])('selects the map wait for a %i px export', async (longEdgePx, mapWaitTimeoutMs) => {
+    const { renderer } = createFakeRenderer()
+    createChunkRenderer.mockReturnValueOnce(renderer)
+
+    await runExport(baseOpts({ longEdgePx }))
+
+    expect(createChunkRenderer).toHaveBeenCalledWith({
+      chunkPx: 2048,
+      pixelRatio: 1,
+      mapWaitTimeoutMs,
+    })
+  })
+
   it.each(['flat', 'layered'] as const)('passes the master label filter to the %s renderer', async (mode) => {
     const { renderer, renderChunk } = createFakeRenderer()
     const style = withLabelsHidden(STYLE, true)

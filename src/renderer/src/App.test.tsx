@@ -197,7 +197,10 @@ describe('basemap selection', () => {
 })
 
 describe('level of detail', () => {
-  it('raises render zoom while scaling back the viewport and preserves subsequent camera changes', () => {
+  it.each([
+    [3, 8],
+    [4, 16],
+  ])('applies +%i detail and preserves subsequent camera changes', (level, scale) => {
     render(<App />)
     const map = mapInstances[0]
     act(() => map.load())
@@ -205,14 +208,19 @@ describe('level of detail', () => {
     expect(select).toHaveValue('0')
     expect(map.jumpTo).not.toHaveBeenCalled()
 
-    fireEvent.change(select, { target: { value: '3' } })
-    expect(map.jumpTo).toHaveBeenLastCalledWith({ center: map.center, zoom: 15 })
-    expect(map.container).toHaveStyle({ width: '800%', height: '800%', transform: 'scale(0.125)' })
-    expect(map.setPixelRatio).toHaveBeenLastCalledWith(window.devicePixelRatio / 8)
-    expect(map.minZoom).toBe(1)
-    expect(map.maxZoom).toBe(25)
+    fireEvent.change(select, { target: { value: String(level) } })
+    expect(select).toHaveValue(String(level))
+    expect(map.jumpTo).toHaveBeenLastCalledWith({ center: map.center, zoom: 12 + level })
+    expect(map.container).toHaveStyle({
+      width: `${scale * 100}%`,
+      height: `${scale * 100}%`,
+      transform: `scale(${1 / scale})`,
+    })
+    expect(map.setPixelRatio).toHaveBeenLastCalledWith(window.devicePixelRatio / scale)
+    expect(map.minZoom).toBe(-2 + level)
+    expect(map.maxZoom).toBe(22 + level)
 
-    map.zoom = 16
+    map.zoom = 13 + level
     fireEvent.change(select, { target: { value: '0' } })
     expect(map.jumpTo).toHaveBeenLastCalledWith({ center: map.center, zoom: 13 })
     expect(map.container).toHaveStyle({ width: '100%', height: '100%' })

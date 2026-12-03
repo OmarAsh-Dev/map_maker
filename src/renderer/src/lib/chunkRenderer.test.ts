@@ -4,7 +4,7 @@ import type { StyleSpecification } from 'maplibre-gl'
 import { ChunkRenderer } from './chunkRenderer'
 import { lngLatToWorldPx, planChunks } from './chunkPlan'
 
-const { maps } = vi.hoisted(() => ({ maps: [] as Array<{
+const { maps, dropMapEvent } = vi.hoisted(() => ({ dropMapEvent: vi.fn(), maps: [] as Array<{
   options: Record<string, unknown>
   jumpTo: ReturnType<typeof vi.fn>
   remove: ReturnType<typeof vi.fn>
@@ -23,7 +23,9 @@ vi.mock('maplibre-gl', () => ({
     setMissingStyleImageResolver = vi.fn()
     off = vi.fn()
     constructor(public options: Record<string, unknown>) { maps.push(this) }
-    once(_event: string, cb: () => void) { queueMicrotask(cb) }
+    once(event: string, cb: () => void) {
+      if (!dropMapEvent(event)) queueMicrotask(cb)
+    }
     getCanvas() {
       const size = Math.round(Number(this.options.pixelRatio) *
         parseFloat((this.options.container as HTMLElement).style.width))
@@ -36,7 +38,13 @@ const style: StyleSpecification = {
   version: 8, sources: {}, layers: [{ id: 'bg', type: 'background' }],
 }
 
-afterEach(() => { maps.length = 0; vi.restoreAllMocks(); document.body.innerHTML = '' })
+afterEach(() => {
+  maps.length = 0
+  dropMapEvent.mockReset()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+  document.body.innerHTML = ''
+})
 
 describe('preview zoom export rendering', () => {
   it('diffs styles once per pass and reuses each mask across chunks', async () => {
@@ -96,5 +104,67 @@ describe('preview zoom export rendering', () => {
       expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 2048, 2048, 0, 0, 2048, 2048)
     } finally { renderer.destroy() }
     expect(maps[0].remove).toHaveBeenCalledOnce()
+  })
+
+  it.each(['load', 'idle'])('recreates the export map and retries a single %s timeout', async (event) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let dropped = false
+    dropMapEvent.mockImplementation((name: string) => {
+      if (name !== event || dropped) return false
+      dropped = true
+      return true
+    })
+    const plan = planChunks({ west: 0, east: 1, south: 0, north: 1 }, 4096)
+    const chunk = plan.chunks[0]
+    const drawImage = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AQ==')
+    const renderer = new ChunkRenderer({ chunkPx: plan.chunkPx })
+    try {
+      const result = renderer.renderChunk(plan, chunk, { type: 'flat' }, {}, style)
+        .then((image) => image, (error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(await result).toMatchObject({ col: chunk.col, row: chunk.row })
+      expect(maps).toHaveLength(2)
+      expect(maps[0].remove).toHaveBeenCalledOnce()
+      expect(drawImage).toHaveBeenCalledOnce()
+    } finally { renderer.destroy() }
+  })
+
+  it('gives up after a retry and releases both stalled maps', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    dropMapEvent.mockImplementation((event: string) => event === 'idle')
+    const plan = planChunks({ west: 0, east: 1, south: 0, north: 1 }, 4096)
+    const renderer = new ChunkRenderer({ chunkPx: plan.chunkPx })
+    try {
+      const result = expect(renderer.renderChunk(plan, plan.chunks[0], { type: 'flat' }, {}, style))
+        .rejects.toThrow("map did not fire 'idle'")
+      await vi.advanceTimersByTimeAsync(120_000)
+      await result
+      expect(maps).toHaveLength(2)
+    } finally { renderer.destroy() }
+    expect(maps.every((map) => map.remove.mock.calls.length === 1)).toBe(true)
+  })
+
+  it.each(['load', 'idle'])('allows a five-minute %s wait and responds to cancellation', async (event) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    dropMapEvent.mockImplementation((name: string) => name === event)
+    const plan = planChunks({ west: 0, east: 1, south: 0, north: 1 }, 8192)
+    const controller = new AbortController()
+    const renderer = new ChunkRenderer({ chunkPx: plan.chunkPx, mapWaitTimeoutMs: 300_000 })
+    const result = renderer.renderChunk(plan, plan.chunks[0], { type: 'flat' }, {}, style, controller.signal)
+      .catch((error: unknown) => error)
+    try {
+      await vi.advanceTimersByTimeAsync(299_999)
+      expect(maps).toHaveLength(1)
+      expect(maps[0].remove).not.toHaveBeenCalled()
+      controller.abort()
+      expect(await result).toMatchObject({ message: 'Export cancelled' })
+      expect(maps).toHaveLength(1)
+    } finally {
+      controller.abort()
+      await result
+      renderer.destroy()
+    }
   })
 })

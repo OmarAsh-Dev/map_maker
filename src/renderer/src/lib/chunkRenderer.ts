@@ -22,10 +22,13 @@ export interface ChunkImage {
 export interface ChunkRendererOptions {
   chunkPx: number
   pixelRatio?: number
+  mapWaitTimeoutMs?: number
 }
 
 const LOAD_TIMEOUT_MS = 60_000
 const EXPORT_TRANSITION = { duration: 0, delay: 0 }
+
+class MapWaitTimeoutError extends Error {}
 
 export function waitForMapEvent(
   map: { once(event: 'load' | 'idle', cb: () => void): unknown; off(event: 'load' | 'idle', cb: () => void): unknown },
@@ -53,7 +56,7 @@ export function waitForMapEvent(
     }
     const timer = setTimeout(() => {
       cleanup()
-      reject(new Error(`ChunkRenderer: map did not fire '${event}' within ${timeoutMs}ms`))
+      reject(new MapWaitTimeoutError(`ChunkRenderer: map did not fire '${event}' within ${timeoutMs}ms`))
     }, timeoutMs)
     map.once(event, onEvent)
     signal?.addEventListener('abort', onAbort)
@@ -68,6 +71,7 @@ export class ChunkRenderer {
   private readonly chunkPx: number
   private readonly pixelRatio: number
   private readonly cssPx: number
+  private readonly mapWaitTimeoutMs: number
   private container: HTMLDivElement | null = null
   private map: MaplibreMap | null = null
   private creating: Promise<void> | null = null
@@ -76,6 +80,7 @@ export class ChunkRenderer {
   constructor(opts: ChunkRendererOptions) {
     this.chunkPx = Math.max(1, Math.round(opts.chunkPx))
     this.pixelRatio = opts.pixelRatio ?? 1
+    this.mapWaitTimeoutMs = opts.mapWaitTimeoutMs ?? LOAD_TIMEOUT_MS
     // MapLibre rounds container dimensions to whole CSS pixels. Render enough
     // pixels to cover a chunk, then trim the excess without resampling.
     this.cssPx = Math.ceil(this.chunkPx / this.pixelRatio)
@@ -88,7 +93,10 @@ export class ChunkRenderer {
     if (this.map) {
       return
     }
-    this.creating = this.createMap(style, signal)
+    this.creating = this.createMap(style, signal).catch((error: unknown) => {
+      if (!(error instanceof MapWaitTimeoutError) || signal?.aborted) throw error
+      return this.createMap(style, signal)
+    })
     try {
       await this.creating
     } finally {
@@ -136,7 +144,7 @@ export class ChunkRenderer {
     }
     this.map = map
     try {
-      await waitForMapEvent(map, 'load', signal)
+      await waitForMapEvent(map, 'load', signal, this.mapWaitTimeoutMs)
       this.appliedStyle = { base: style, pass: 'flat' }
     } catch (err) {
       this.destroy()
@@ -153,6 +161,25 @@ export class ChunkRenderer {
     signal?: AbortSignal
   ): Promise<ChunkImage> {
     await this.ensureStyle(style, signal)
+    try {
+      return await this.renderReadyChunk(plan, chunk, pass, layerMap, style, signal)
+    } catch (error) {
+      if (!(error instanceof MapWaitTimeoutError) || signal?.aborted) throw error
+      // Retry on a fresh offscreen map before sending any pixels for this chunk.
+      this.destroy()
+      await this.ensureStyle(style, signal)
+      return this.renderReadyChunk(plan, chunk, pass, layerMap, style, signal)
+    }
+  }
+
+  private async renderReadyChunk(
+    plan: ChunkPlan,
+    chunk: Chunk,
+    pass: PassKind,
+    layerMap: LayerMap,
+    style: StyleSpecification,
+    signal?: AbortSignal
+  ): Promise<ChunkImage> {
     const map = this.map
     if (!map) {
       throw new Error('ChunkRenderer: renderer was destroyed before renderChunk completed')
@@ -175,7 +202,7 @@ export class ChunkRenderer {
     const excess = this.cssPx * this.pixelRatio - this.chunkPx
     const center = worldPxToLngLat(centerPx.x + excess / 2, centerPx.y + excess / 2, plan.zoom)
     map.jumpTo({ center: [center.lng, center.lat], zoom, bearing: 0, pitch: 0 })
-    const idle = waitForMapEvent(map, 'idle', signal)
+    const idle = waitForMapEvent(map, 'idle', signal, this.mapWaitTimeoutMs)
     map.triggerRepaint()
     await idle
 

@@ -3,7 +3,7 @@ import type { MapOptions } from 'maplibre-gl'
 
 export const MAX_PARALLEL_REQUESTS = 4
 const MAX_MAP_ZOOM = 22
-export const MAX_DETAIL_LEVEL = 3
+export const MAX_DETAIL_LEVEL = 4
 export const MAX_RENDER_ZOOM = MAX_MAP_ZOOM + MAX_DETAIL_LEVEL
 
 export function applyRequestCaps(): void {
