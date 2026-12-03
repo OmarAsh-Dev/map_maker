@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { StyleSpecification } from 'maplibre-gl'
-import { buildLayerMapFromStyle } from '../lib/layerMapBuilder'
 import { useMapStore } from '../stores/mapStore'
 
 interface PresetMeta {
@@ -46,7 +45,7 @@ export default function PresetsBar() {
     const raw = await window.api.loadPreset(presetName)
     if (!raw) return
     const parsed = JSON.parse(raw) as StyleSpecification
-    useMapStore.getState().styleLoaded(parsed, buildLayerMapFromStyle(parsed))
+    useMapStore.getState().styleLoaded(parsed)
   }
 
   const handleDelete = async (presetName: string) => {

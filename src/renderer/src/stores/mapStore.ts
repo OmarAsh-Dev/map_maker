@@ -1,9 +1,9 @@
 import type { StyleSpecification } from 'maplibre-gl'
 import { create } from 'zustand'
 import type { StoreApi, UseBoundStore } from 'zustand'
-import { applyCategoryPatch } from '../lib/styleMap'
+import { applyCategoryPatch, areLabelsHidden, withLabelsHidden } from '../lib/styleMap'
 import type { CategoryPatch, LayerMap } from '../lib/styleMap'
-import { CATEGORY_GROUPS } from '../lib/categories'
+import { buildLayerMapFromStyle, prepareEditableStyle } from '../lib/layerMapBuilder'
 
 export const DEFAULT_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
 
@@ -13,15 +13,11 @@ export interface MapStore {
   basemapUrl: string
   selectedCategoryId: string | null
   labelsHidden: boolean
-  styleLoaded(style: StyleSpecification, layerMap: LayerMap): void
+  styleLoaded(style: StyleSpecification, layerMap?: LayerMap): void
   selectCategory(id: string | null): void
   patchCategory(categoryId: string, patch: CategoryPatch): void
   setBasemap(url: string, layerMap: LayerMap): void
   setLabelsHidden(hidden: boolean): void
-}
-
-function allCategoryIds(): string[] {
-  return CATEGORY_GROUPS.flatMap((group) => [group.id, ...group.children.map((c) => c.id)])
 }
 
 export const useMapStore: UseBoundStore<StoreApi<MapStore>> = create<MapStore>()((set, get) => ({
@@ -30,7 +26,14 @@ export const useMapStore: UseBoundStore<StoreApi<MapStore>> = create<MapStore>()
   basemapUrl: DEFAULT_STYLE_URL,
   selectedCategoryId: null,
   labelsHidden: false,
-  styleLoaded: (style, layerMap) => set({ style, layerMap, labelsHidden: false }),
+  styleLoaded: (style, layerMap) => {
+    const editable = layerMap ? style : prepareEditableStyle(style)
+    set({
+      style: editable,
+      layerMap: layerMap ?? buildLayerMapFromStyle(editable),
+      labelsHidden: areLabelsHidden(editable),
+    })
+  },
   selectCategory: (id) => set({ selectedCategoryId: id }),
   patchCategory: (categoryId, patch) => {
     const { style, layerMap } = get()
@@ -40,15 +43,7 @@ export const useMapStore: UseBoundStore<StoreApi<MapStore>> = create<MapStore>()
   setBasemap: (url, layerMap) =>
     set({ basemapUrl: url, layerMap, style: null, selectedCategoryId: null, labelsHidden: false }),
   setLabelsHidden: (hidden) => {
-    const { style, layerMap } = get()
-    if (!style) {
-      set({ labelsHidden: hidden })
-      return
-    }
-    let next = style
-    for (const id of allCategoryIds()) {
-      next = applyCategoryPatch(next, layerMap, id, { labelVisible: !hidden })
-    }
-    set({ style: next, labelsHidden: hidden })
+    const { style } = get()
+    if (style) set({ style: withLabelsHidden(style, hidden), labelsHidden: hidden })
   },
 }))

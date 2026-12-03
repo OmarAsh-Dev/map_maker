@@ -9,6 +9,7 @@ import sharp from 'sharp'
 import { planChunks } from './chunkPlan'
 import type { Chunk, ChunkPlan, CropBounds } from './chunkPlan'
 import type { LayerMap } from './styleMap'
+import { withLabelsHidden } from './styleMap'
 import type { PassKind } from './maskPasses'
 import { exportScaleFactor, runExport } from './exportEngine'
 import type { ExportChunkImage, ExportRenderer } from './exportEngine'
@@ -92,6 +93,19 @@ function baseOpts(overrides?: Partial<Parameters<typeof runExport>[0]>) {
 }
 
 describe('runExport', () => {
+  it.each(['flat', 'layered'] as const)('passes the master label filter to the %s renderer', async (mode) => {
+    const { renderer, renderChunk } = createFakeRenderer()
+    const style = withLabelsHidden(STYLE, true)
+    await runExport(baseOpts({ mode, renderer, style }))
+    const [renderedStyle] = vi.mocked(renderer.ensureStyle).mock.calls[0]
+    expect(renderedStyle.layers.filter((layer) => layer.type === 'symbol')
+      .map((layer) => layer.layout?.visibility)).toEqual(['none', 'none'])
+    expect(renderChunk).toHaveBeenCalledWith(
+      expect.anything(), expect.anything(), expect.anything(), LAYER_MAP, renderedStyle, expect.anything()
+    )
+    expect(style.layers).toEqual(STYLE.layers)
+  })
+
   it('flat mode renders one flat pass over all chunks in row-major order', async () => {
     const { renderer, calls } = createFakeRenderer()
     const onProgress = vi.fn()

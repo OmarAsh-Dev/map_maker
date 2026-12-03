@@ -4,6 +4,7 @@ import type { Chunk, ChunkPlan, CropBounds } from './chunkPlan'
 import { exportGroups } from './maskPasses'
 import type { PassKind } from './maskPasses'
 import type { LayerMap } from './styleMap'
+import { styleForRendering } from './styleMap'
 
 const FLAT_GROUP = 'Flat'
 
@@ -82,7 +83,8 @@ export function exportScaleFactor(planZoom: number, cropZoom: number | null | un
 export async function runExport(opts: RunExportOptions): Promise<void> {
   const plan = planChunks(opts.bounds, opts.longEdgePx)
   const factor = exportScaleFactor(plan.zoom, opts.cropZoom)
-  const groups = opts.mode === 'flat' ? [] : exportGroups(opts.layerMap, opts.style)
+  const style = styleForRendering(opts.style)
+  const groups = opts.mode === 'flat' ? [] : exportGroups(opts.layerMap, style)
   const passes = computePasses(opts.mode, groups)
   if (opts.signal.aborted) {
     throw new Error('Export cancelled')
@@ -113,7 +115,7 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
     let done = 0
     opts.onProgress(0, total)
     if (total > 0) {
-      await renderer.ensureStyle(opts.style, opts.signal)
+      await renderer.ensureStyle(style, opts.signal)
     }
     for (const { pass, groupLabel } of passes) {
       for (const chunk of plan.chunks) {
@@ -125,7 +127,7 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
           chunk,
           pass,
           opts.layerMap,
-          opts.style,
+          style,
           opts.signal
         )
         window.api.sendChunk(groupLabel, image.col, image.row, image.png)

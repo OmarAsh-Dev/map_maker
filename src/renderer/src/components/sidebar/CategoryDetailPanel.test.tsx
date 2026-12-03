@@ -33,6 +33,7 @@ const FIXTURE_STYLE = {
     {
       id: 'water-label',
       type: 'symbol',
+      layout: { 'text-field': '{name}', 'icon-image': 'water' },
       paint: { 'text-color': '#22506b', 'text-halo-color': '#ffffff', 'text-opacity': 1 },
     },
     { id: 'road-a', type: 'fill', paint: { 'fill-color': '#111111', 'fill-opacity': 1 } },
@@ -40,6 +41,7 @@ const FIXTURE_STYLE = {
     {
       id: 'road-label',
       type: 'symbol',
+      layout: { 'text-field': '{name}', 'icon-image': 'road' },
       paint: { 'text-color': '#333333', 'icon-opacity': 1 },
     },
     {
@@ -65,6 +67,11 @@ function layoutVisibilityOf(style: StyleSpecification, layerId: string): string 
     | { layout?: Record<string, unknown> }
     | undefined
   return layer?.layout?.visibility as string | undefined
+}
+
+function symbolFieldOf(style: StyleSpecification, layerId: string, field: 'text-field' | 'icon-image'): unknown {
+  const layer = style.layers.find((entry) => entry.id === layerId)
+  return layer?.type === 'symbol' ? layer.layout?.[field] : undefined
 }
 
 beforeEach(() => {
@@ -119,6 +126,19 @@ it('renders Mixed for a field whose group sub-items disagree and overriding disp
   expect(paintOf(state.style as StyleSpecification, 'road-b', 'fill-color')).toBe('#abcdef')
 })
 
+it('applies white and 100% directly when their pickers show mixed values', () => {
+  useMapStore.getState().selectCategory('landscape')
+  render(<CategoryDetailPanel />)
+  fireEvent.click(screen.getByRole('button', { name: 'Set Geometry opacity to 100%' }))
+  expect(screen.getByLabelText('Geometry opacity')).toHaveValue('100')
+
+  act(() => useMapStore.getState().selectCategory('road'))
+  fireEvent.click(screen.getByRole('button', { name: 'Set Geometry fill to white' }))
+  const style = useMapStore.getState().style!
+  expect(paintOf(style, 'road-a', 'fill-color')).toBe('#ffffff')
+  expect(paintOf(style, 'road-b', 'fill-color')).toBe('#ffffff')
+})
+
 it('renders Mixed instead of NaN for expression-based opacity and still dispatches on change', () => {
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
   useMapStore.getState().selectCategory('landscape')
@@ -154,7 +174,8 @@ it('clicking the label text eye patches labelVisible without touching geometry',
   render(<CategoryDetailPanel />)
   fireEvent.click(screen.getByRole('button', { name: 'Toggle Label text visibility' }))
   const state = useMapStore.getState()
-  expect(layoutVisibilityOf(state.style as StyleSpecification, 'water-label')).toBe('none')
+  expect(symbolFieldOf(state.style as StyleSpecification, 'water-label', 'text-field')).toBe('')
+  expect(symbolFieldOf(state.style as StyleSpecification, 'water-label', 'icon-image')).toBe('water')
   expect(layoutVisibilityOf(state.style as StyleSpecification, 'water-fill')).not.toBe('none')
 })
 
@@ -163,7 +184,7 @@ it('label icon eye and color input patch label icon fields', () => {
   render(<CategoryDetailPanel />)
   fireEvent.click(screen.getByRole('button', { name: 'Toggle Label icon visibility' }))
   let state = useMapStore.getState()
-  expect(paintOf(state.style as StyleSpecification, 'water-label', 'icon-opacity')).toBe(0)
+  expect(symbolFieldOf(state.style as StyleSpecification, 'water-label', 'icon-image')).toBe('')
 
   fireEvent.change(screen.getByLabelText('Label icon color'), { target: { value: '#123456' } })
   state = useMapStore.getState()
@@ -175,7 +196,7 @@ it('label icon eye reflects the newly selected category style instead of stale l
   render(<CategoryDetailPanel />)
   fireEvent.click(screen.getByRole('button', { name: 'Toggle Label icon visibility' }))
   let state = useMapStore.getState()
-  expect(paintOf(state.style as StyleSpecification, 'water-label', 'icon-opacity')).toBe(0)
+  expect(symbolFieldOf(state.style as StyleSpecification, 'water-label', 'icon-image')).toBe('')
   expect(screen.getByRole('button', { name: 'Toggle Label icon visibility' })).toHaveAttribute(
     'aria-pressed',
     'true'
@@ -189,7 +210,21 @@ it('label icon eye reflects the newly selected category style instead of stale l
 
   fireEvent.click(eye)
   state = useMapStore.getState()
-  expect(paintOf(state.style as StyleSpecification, 'road-label', 'icon-opacity')).toBe(0)
+  expect(symbolFieldOf(state.style as StyleSpecification, 'road-label', 'icon-image')).toBe('')
+})
+
+it('keeps icon controls usable for OpenFreeMap sprites and explains unavailable categories', () => {
+  useMapStore.setState({
+    style: { ...FIXTURE_STYLE, sprite: 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm' },
+    selectedCategoryId: 'water',
+  })
+  render(<CategoryDetailPanel />)
+  expect(screen.getByLabelText('Label icon color')).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Toggle Label icon visibility' })).toBeEnabled()
+
+  act(() => useMapStore.getState().selectCategory('transit.bus'))
+  expect(screen.getByText('No layers in this basemap.')).toBeInTheDocument()
+  expect(screen.getByLabelText('Geometry opacity')).toBeDisabled()
 })
 
 it('displays resolved hex color in the picker for hsl and zoom-interpolated colors', () => {

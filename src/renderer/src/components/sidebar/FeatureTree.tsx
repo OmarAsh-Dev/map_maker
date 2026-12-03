@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import type { MouseEvent } from 'react'
 import type { CategoryDef, CategoryGroupDef } from '../../lib/categories'
 import { CATEGORY_GROUPS } from '../../lib/categories'
 import { readCategory } from '../../lib/styleMap'
@@ -63,10 +62,10 @@ function CategoryRow({ id, label, depth, expandable, expanded, onToggleExpanded 
   const layerMap = useMapStore((state) => state.layerMap)
   const selected = useMapStore((state) => state.selectedCategoryId === id)
   const categoryState = style ? readCategory(style, layerMap, id) : null
-  const visible = categoryState ? categoryState.visible : true
+  const available = Boolean(categoryState && (categoryState.hasGeometry || categoryState.hasLabels))
+  const visible = categoryState?.visible ?? false
 
-  const handleEyeClick = (event: MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation()
+  const handleEyeClick = () => {
     const current = useMapStore.getState()
     if (!current.style) return
     const nowVisible = readCategory(current.style, current.layerMap, id).visible
@@ -80,25 +79,32 @@ function CategoryRow({ id, label, depth, expandable, expanded, onToggleExpanded 
 
   return (
     <div
-      className={`${depth === 0 ? 'pl-3' : 'pl-8'} flex h-8 cursor-pointer select-none items-center gap-2 pr-2 text-sm text-gray-900 ${
+      className={`${depth === 0 ? 'pl-3' : 'pl-8'} flex h-8 items-center gap-2 pr-2 text-sm text-gray-900 ${
         selected ? 'bg-gray-100' : 'hover:bg-gray-100'
       } ${visible ? '' : 'opacity-50'}`}
-      onClick={handleRowClick}
     >
-      {expandable ? <ChevronIcon expanded={expanded} /> : <span className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-      <span
-        className="h-3.5 w-3.5 shrink-0 rounded-sm border border-black/10"
-        style={{ backgroundColor: swatchColorOf(categoryState) }}
-        data-testid={`swatch-${id}`}
-        aria-hidden="true"
-      />
-      <span className="truncate">{label}</span>
-      <span className="flex-1" />
+      <button
+        type="button"
+        aria-expanded={expandable ? expanded : undefined}
+        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+        onClick={handleRowClick}
+      >
+        {expandable ? <ChevronIcon expanded={expanded} /> : <span className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+        <span
+          className="h-3.5 w-3.5 shrink-0 rounded-sm border border-black/10"
+          style={{ backgroundColor: swatchColorOf(categoryState) }}
+          data-testid={`swatch-${id}`}
+          aria-hidden="true"
+        />
+        <span className="truncate">{label}</span>
+      </button>
       <button
         type="button"
         aria-label={`Toggle ${label} visibility`}
         aria-pressed={!visible}
-        className="rounded p-1 text-gray-500 hover:bg-gray-200 hover:text-gray-900"
+        disabled={!available}
+        title={style && !available ? 'No layers in this basemap' : undefined}
+        className="rounded p-1 text-gray-500 hover:bg-gray-200 hover:text-gray-900 disabled:opacity-40"
         onClick={handleEyeClick}
       >
         <EyeIcon visible={visible} />

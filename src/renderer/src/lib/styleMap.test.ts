@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import { CATEGORY_GROUPS } from './categories'
-import { aggregateGroup, applyCategoryPatch, normalizeColorToHex, readCategory } from './styleMap'
+import { applyCategoryPatch, normalizeColorToHex, readCategory, styleForRendering } from './styleMap'
 import type { LayerMap } from './styleMap'
 
 const FIXTURE_MAP: LayerMap = {
@@ -12,10 +12,10 @@ const FIXTURE_MAP: LayerMap = {
 const baseStyle = { version: 8, sources: {}, layers: [
   { id: 'bg', type: 'background' },
   { id: 'water-fill', type: 'fill', paint: { 'fill-color': '#aaaaaa', 'fill-opacity': 1 } },
-  { id: 'water-label', type: 'symbol', layout: { visibility: 'visible' }, paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-opacity': 1, 'icon-color': '#000000' } },
+  { id: 'water-label', type: 'symbol', layout: { visibility: 'visible', 'text-field': '{name}', 'icon-image': 'water' }, paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-opacity': 1, 'icon-color': '#000000' } },
   { id: 'road-highway-casing', type: 'line', paint: { 'line-color': '#777777', 'line-opacity': 1 } },
   { id: 'road-highway', type: 'line', paint: { 'line-color': '#eecc66', 'line-opacity': 1 } },
-  { id: 'road-highway-label', type: 'symbol', paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-opacity': 1 } },
+  { id: 'road-highway-label', type: 'symbol', layout: { 'text-field': '{name}' }, paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-opacity': 1 } },
 ] } as unknown as StyleSpecification
 
 function paintOf(style: StyleSpecification, id: string): Record<string, unknown> {
@@ -81,12 +81,106 @@ describe('background layer type mapping', () => {
     expect(readCategory(style, extrusionMap, 'buildings').geometryFill).toBe('#223344')
   })
 
-  it('pins current read behavior: absent background-opacity reports mixed (T3 deferred default)', () => {
-    expect(readCategory(bgStyle, bgMap, 'background').geometryOpacity).toBe('mixed')
+  it('shows the default opacity and keeps stroke unavailable for the background', () => {
+    const first = readCategory(bgStyle, bgMap, 'background')
+    expect(first.geometryOpacity).toBe(1)
+    expect(first.canSetStroke).toBe(false)
   })
 })
 
 describe('applyCategoryPatch', () => {
+  it('offers a separate stroke for a line with no casing, including in layered exports', async () => {
+    const { applyPassMask } = await import('./maskPasses')
+    const style: StyleSpecification = {
+      version: 8,
+      sources: {},
+      layers: [{
+        id: 'line', type: 'line', source: 'osm', 'source-layer': 'boundary',
+        paint: { 'line-color': '#221144', 'line-width': ['step', ['zoom'], 1, 7, 3], 'line-opacity': 0.5 },
+      }],
+    }
+    const map = { administrative: { fill: ['line'], casing: [], labels: [] } }
+    expect(readCategory(style, map, 'administrative').canSetStroke).toBe(true)
+    const edited = applyCategoryPatch(style, map, 'administrative', { geometryStroke: '#aabbcc' })
+    const rendered = styleForRendering(edited)
+    const casingId = rendered.layers[0].id
+    expect(rendered.layers.map((layer) => layer.id)).toEqual([casingId, 'line'])
+    expect(casingId).not.toBe('line')
+    expect(paintOf(rendered, casingId)).toMatchObject({
+      'line-color': '#aabbcc', 'line-gap-width': ['step', ['zoom'], 1, 7, 3], 'line-opacity': 0.5,
+    })
+    expect(paintOf(rendered, 'line')['line-color']).toBe('#221144')
+    expect(readCategory(edited, map, 'administrative').geometryStroke).toBe('#aabbcc')
+    expect(paintOf(applyPassMask(rendered, map, { type: 'geometry', groupId: 'administrative' }), casingId)
+      ['line-opacity']).toBe(0.5)
+    expect(paintOf(applyPassMask(rendered, map, { type: 'geometry', groupId: 'water' }), casingId)
+      ['line-opacity']).toBe(0)
+    const hidden = applyCategoryPatch(edited, map, 'administrative', { geometryVisible: false })
+    expect(layoutOf(styleForRendering(hidden), casingId).visibility).toBe('none')
+  })
+
+  it('counts default opacity alongside explicit values when reporting mixed settings', () => {
+    const style: StyleSpecification = {
+      version: 8, sources: {}, layers: [
+        { id: 'water', type: 'fill', source: 'osm', paint: { 'fill-opacity': 0.7 } },
+        { id: 'waterway', type: 'line', source: 'osm' },
+        { id: 'text', type: 'symbol', source: 'osm', layout: { 'text-field': '{name}' } },
+      ],
+    }
+    const entry = { water: { fill: ['water', 'waterway'], casing: [], labels: ['text'] } }
+    expect(readCategory(style, entry, 'water').geometryOpacity).toBe('mixed')
+    expect(readCategory(style, entry, 'water').labelOpacity).toBe(1)
+  })
+
+  it('applies a polygon stroke and replaces a pattern when setting a solid fill', () => {
+    const style = {
+      version: 8, sources: {}, layers: [
+        { id: 'water-fill', type: 'fill', paint: { 'fill-pattern': 'waves', 'fill-antialias': false } },
+      ],
+    } as unknown as StyleSpecification
+    const patched = applyCategoryPatch(style, FIXTURE_MAP, 'water', {
+      geometryFill: '#123456', geometryStroke: '#654321',
+    })
+    expect(paintOf(patched, 'water-fill')).toEqual({
+      'fill-color': '#123456', 'fill-outline-color': '#654321', 'fill-antialias': true,
+    })
+  })
+
+  it('hides text and icons independently and restores their original expressions', () => {
+    const text = ['get', 'name']
+    const icon = ['get', 'class']
+    const style = {
+      version: 8, sources: {}, layers: [
+        { id: 'water-label', type: 'symbol', layout: { 'text-field': text, 'icon-image': icon } },
+      ],
+    } as unknown as StyleSpecification
+    const hiddenText = applyCategoryPatch(style, FIXTURE_MAP, 'water', { labelVisible: false })
+    expect(layoutOf(hiddenText, 'water-label')['text-field']).toBe('')
+    expect(layoutOf(hiddenText, 'water-label')['icon-image']).toEqual(icon)
+    const hiddenBoth = applyCategoryPatch(hiddenText, FIXTURE_MAP, 'water', { labelIconVisible: false })
+    expect(layoutOf(hiddenBoth, 'water-label')['icon-image']).toBe('')
+    const restoredText = applyCategoryPatch(hiddenBoth, FIXTURE_MAP, 'water', { labelVisible: true })
+    expect(layoutOf(restoredText, 'water-label')['text-field']).toEqual(text)
+    expect(layoutOf(restoredText, 'water-label')['icon-image']).toBe('')
+    const restored = applyCategoryPatch(restoredText, FIXTURE_MAP, 'water', { labelIconVisible: true })
+    expect(layoutOf(restored, 'water-label')['icon-image']).toEqual(icon)
+  })
+
+  it('recolors an OpenFreeMap sprite without losing its zoom-dependent visibility', () => {
+    const style = {
+      version: 8, sources: {}, sprite: 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm',
+      layers: [{
+        id: 'water-label', type: 'symbol',
+        layout: { 'icon-image': ['step', ['zoom'], 'circle_11_black', 10, ''] },
+      }],
+    } as unknown as StyleSpecification
+    const edited = applyCategoryPatch(style, FIXTURE_MAP, 'water', { labelIconColor: '#123456' })
+    expect(layoutOf(styleForRendering(edited), 'water-label')['icon-image']).toEqual([
+      'step', ['zoom'], 'map-maker:tint:123456:circle_11_black', 10, '',
+    ])
+    expect(layoutOf(edited, 'water-label')['icon-image']).toEqual(layoutOf(style, 'water-label')['icon-image'])
+    expect(readCategory(edited, FIXTURE_MAP, 'water').labelIconColor).toBe('#123456')
+  })
   it('writes geometry fill to the fill slot layer without mutating the input style', () => {
     const snapshot = JSON.parse(JSON.stringify(baseStyle))
     const style = applyCategoryPatch(baseStyle, FIXTURE_MAP, 'road.highway', { geometryFill: '#ff0000' })
@@ -144,10 +238,24 @@ describe('applyCategoryPatch', () => {
     expect(layoutOf(style, 'road-highway-label')['visibility']).toBe('none')
   })
 
-  it('hides only the label layer via labelVisible false', () => {
+  it('restores parent visibility without turning on a hidden child or its hidden geometry', () => {
+    const map = {
+      ...FIXTURE_MAP,
+      'road.arterial': { fill: ['water-fill'], casing: [], labels: [] },
+    }
+    let style = applyCategoryPatch(baseStyle, map, 'road.arterial', { visible: false })
+    style = applyCategoryPatch(style, map, 'road.highway', { geometryVisible: false })
+    style = applyCategoryPatch(style, map, 'road', { visible: false })
+    style = applyCategoryPatch(style, map, 'road', { visible: true })
+    expect(layoutOf(style, 'water-fill').visibility).toBe('none')
+    expect(layoutOf(style, 'road-highway').visibility).toBe('none')
+    expect(layoutOf(style, 'road-highway-label').visibility).not.toBe('none')
+  })
+
+  it('hides only label text via labelVisible false', () => {
     const style = applyCategoryPatch(baseStyle, FIXTURE_MAP, 'road.highway', { labelVisible: false })
 
-    expect(layoutOf(style, 'road-highway-label')['visibility']).toBe('none')
+    expect(layoutOf(style, 'road-highway-label')['text-field']).toBe('')
     expect(layoutOf(style, 'road-highway')['visibility']).not.toBe('none')
     expect(layoutOf(style, 'road-highway-casing')['visibility']).not.toBe('none')
   })
@@ -222,41 +330,6 @@ describe('readCategory', () => {
       geometryFill: '#eecc66',
     })
     expect(readCategory(matchingStyle, childOnlyMap, 'road').geometryFill).toBe('#eecc66')
-  })
-})
-
-describe('aggregateGroup', () => {
-  it('returns mixed for untouched fixture sub-items with differing colors', () => {
-    const water = readCategory(baseStyle, FIXTURE_MAP, 'water')
-    const road = readCategory(baseStyle, FIXTURE_MAP, 'road.highway')
-    const aggregated = aggregateGroup([water, road])
-
-    expect(aggregated.geometryFill).toBe('mixed')
-    expect(aggregated.geometryStroke).toBe('mixed')
-    expect(aggregated.labelIconColor).toBe('mixed')
-    expect(aggregated.visible).toBe(true)
-    expect(aggregated.geometryVisible).toBe(true)
-    expect(aggregated.labelVisible).toBe(true)
-  })
-
-  it('returns the shared value when sub-items agree', () => {
-    const a = applyCategoryPatch(baseStyle, FIXTURE_MAP, 'water', { geometryFill: '#ff0000' })
-    const b = applyCategoryPatch(baseStyle, FIXTURE_MAP, 'road.highway', { geometryFill: '#ff0000' })
-    const aggregated = aggregateGroup([
-      readCategory(a, FIXTURE_MAP, 'water'),
-      readCategory(b, FIXTURE_MAP, 'road.highway'),
-    ])
-
-    expect(aggregated.geometryFill).toBe('#ff0000')
-  })
-
-  it('reports visible false when any sub-item is hidden', () => {
-    const hidden = readCategory(applyCategoryPatch(baseStyle, FIXTURE_MAP, 'water', { visible: false }), FIXTURE_MAP, 'water')
-    const shown = readCategory(baseStyle, FIXTURE_MAP, 'road.highway')
-    const aggregated = aggregateGroup([hidden, shown])
-
-    expect(aggregated.visible).toBe(false)
-    expect(aggregated.geometryFill).toBe('mixed')
   })
 })
 

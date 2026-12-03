@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useState } from 'react'
 import type { Map as MaplibreMap } from 'maplibre-gl'
 import AppLogo from './components/AppLogo'
 import MapCanvas from './components/MapCanvas'
@@ -7,13 +7,14 @@ import ExportDialog from './components/ExportDialog'
 import PresetsBar from './components/PresetsBar'
 import CategoryDetailPanel from './components/sidebar/CategoryDetailPanel'
 import FeatureTree from './components/sidebar/FeatureTree'
-import { buildLayerMapFromStyle } from './lib/layerMapBuilder'
+import { MAX_DETAIL_LEVEL } from './lib/mapOptions'
 import type { LayerMap } from './lib/styleMap'
 import { useExportStore } from './stores/exportStore'
 import { useMapStore } from './stores/mapStore'
 import LabelsToggle from './components/sidebar/LabelsToggle'
 
 const EMPTY_LAYER_MAP: LayerMap = {}
+const DETAIL_LEVELS = Array.from({ length: MAX_DETAIL_LEVEL }, (_, index) => index + 1)
 
 export const BASEMAP_STYLES: { label: string; url: string }[] = [
   { label: 'Liberty', url: 'https://tiles.openfreemap.org/styles/liberty' },
@@ -24,17 +25,16 @@ export const BASEMAP_STYLES: { label: string; url: string }[] = [
 ]
 
 function App() {
-  const mapRef = useRef<MaplibreMap | null>(null)
+  const [detailLevel, setDetailLevel] = useState(0)
   const selectedCategoryId = useMapStore((state) => state.selectedCategoryId)
   const basemapUrl = useMapStore((state) => state.basemapUrl)
   const cropMode = useExportStore((state) => state.cropMode)
 
-  const handleMapReady = useCallback((map: MaplibreMap) => {
-    mapRef.current = map
+  const handleMapReady = useCallback((map: MaplibreMap | null) => {
     useExportStore.getState().setMapInstance(map)
-    const style = map.getStyle()
+    const style = map?.getStyle()
     if (!style) return
-    useMapStore.getState().styleLoaded(style, buildLayerMapFromStyle(style))
+    useMapStore.getState().styleLoaded(style)
   }, [])
 
   return (
@@ -69,6 +69,27 @@ function App() {
               </option>
             ))}
           </select>
+          <label
+            htmlFor="detail-level"
+            className="mt-3 block text-xs font-medium uppercase tracking-wide text-gray-500"
+          >
+            Level of detail
+          </label>
+          <select
+            id="detail-level"
+            aria-describedby="detail-level-help"
+            value={detailLevel}
+            onChange={(event) => setDetailLevel(Number(event.target.value))}
+            className="mt-1 w-full rounded border border-gray-500 px-2 py-1 text-sm focus-visible:outline-2 focus-visible:outline-sky-600"
+          >
+            <option value={0}>Match map zoom</option>
+            {DETAIL_LEVELS.map((level) => (
+              <option key={level} value={level}>+{level} {level === 1 ? 'level' : 'levels'}</option>
+            ))}
+          </select>
+          <p id="detail-level-help" className="mt-1 text-xs text-gray-600">
+            Adds detail to the preview and exports while keeping the same area.
+          </p>
         </div>
         <PresetsBar />
         <LabelsToggle />
@@ -76,7 +97,12 @@ function App() {
         {selectedCategoryId !== null && <CategoryDetailPanel />}
       </aside>
       <div className="relative min-w-0 flex-1">
-        <MapCanvas key={basemapUrl} styleUrl={basemapUrl} onMapReady={handleMapReady} />
+        <MapCanvas
+          key={basemapUrl}
+          styleUrl={basemapUrl}
+          detailLevel={detailLevel}
+          onMapReady={handleMapReady}
+        />
         <div className="pointer-events-none absolute left-4 top-4 z-10 flex items-center gap-2.5 rounded-xl border border-slate-700/60 bg-slate-900/90 px-3.5 py-2 shadow-lg backdrop-blur-sm">
           <AppLogo className="h-8 w-8 shrink-0" />
           <h1 className="text-xl font-bold tracking-tight text-white">Map Maker</h1>
@@ -104,7 +130,7 @@ function App() {
             Export
           </button>
         </div>
-        <CropOverlay />
+        <CropOverlay detailScale={2 ** detailLevel} />
         <ExportDialog />
       </div>
     </main>

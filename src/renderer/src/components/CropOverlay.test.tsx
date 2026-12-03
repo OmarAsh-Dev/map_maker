@@ -6,16 +6,16 @@ import type { Map as MaplibreMap } from 'maplibre-gl'
 import CropOverlay from './CropOverlay'
 import { useExportStore } from '../stores/exportStore'
 
-function createFakeMap() {
+function createFakeMap(scale = 1) {
   // Simple linear projection: 1 deg lng = 100 px from x=500, 1 deg lat = -100 px from y=500
   return {
     project: vi.fn(([lng, lat]: [number, number]) => ({
-      x: 500 + lng * 100,
-      y: 500 - lat * 100,
+      x: (500 + lng * 100) * scale,
+      y: (500 - lat * 100) * scale,
     })),
     unproject: vi.fn(([x, y]: [number, number]) => ({
-      lng: (x - 500) / 100,
-      lat: (500 - y) / 100,
+      lng: (x / scale - 500) / 100,
+      lat: (500 - y / scale) / 100,
     })),
     getZoom: vi.fn(() => 10),
     on: vi.fn(),
@@ -111,5 +111,23 @@ describe('CropOverlay', () => {
     expect(updated!.east).toBeCloseTo(2, 5) // x=700 -> lng=2
     expect(updated!.north).toBeCloseTo(0.5, 5) // y=450 -> lat=0.5
     expect(updated!.south).toBeCloseTo(-1.5, 5) // y=650 -> lat=-1.5
+  })
+
+  it('projects and resizes a saved crop in visible pixels at increased detail', () => {
+    const map = createFakeMap(8)
+    useExportStore.getState().setMapInstance(map)
+    useExportStore.getState().setCropBounds({ west: -1, north: 1, east: 1, south: -1 }, 10)
+    render(<CropOverlay detailScale={8} />)
+
+    expect(screen.getByTestId('crop-rect')).toHaveStyle({
+      left: '400px', top: '400px', width: '200px', height: '200px'
+    })
+    const handle = screen.getByTestId('crop-handle-se')
+    fireEvent.pointerDown(handle, { button: 0, clientX: 600, clientY: 600, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: 700, clientY: 800, pointerId: 1 })
+    expect(map.unproject).toHaveBeenLastCalledWith([5600, 6400])
+    fireEvent.pointerUp(handle, { clientX: 700, clientY: 800, pointerId: 1 })
+
+    expect(useExportStore.getState().cropBounds).toEqual({ west: -1, north: 1, east: 2, south: -3 })
   })
 })

@@ -48,13 +48,14 @@ describe('applyPassMask', () => {
     const snapshot = JSON.parse(JSON.stringify(baseStyle))
     const masked = applyPassMask(baseStyle, MAP, { type: 'geometry', groupId: 'road.highway' })
 
-    expect(layoutOf(masked, 'road-highway').visibility).toBe('visible')
-    expect(layoutOf(masked, 'road-highway-casing').visibility).toBe('visible')
+    expect(masked.layers.map((layer) => layer.layout)).toEqual(baseStyle.layers.map((layer) => layer.layout))
+    expect(paintOf(masked, 'road-highway')['line-opacity']).toBe(1)
+    expect(paintOf(masked, 'road-highway-casing')['line-opacity']).toBe(1)
     expect(layoutOf(masked, 'water-fill').visibility).toBe('none')
     expect(layoutOf(masked, 'water-label').visibility).toBe('none')
-    expect(layoutOf(masked, 'road-highway-label').visibility).toBe('none')
-    expect(layoutOf(masked, 'poi-icon').visibility).toBe('none')
-    expect(layoutOf(masked, 'bg').visibility).toBe('none')
+    expect(paintOf(masked, 'road-highway-label')['text-opacity']).toBe(0)
+    expect(paintOf(masked, 'poi-icon')['icon-opacity']).toBe(0)
+    expect(paintOf(masked, 'bg')['background-opacity']).toBe(0)
     expect(baseStyle).toEqual(snapshot)
 
     const hiddenRoad = applyCategoryPatch(baseStyle, MAP, 'road.highway', { visible: false })
@@ -68,10 +69,10 @@ describe('applyPassMask', () => {
     const snapshot = JSON.parse(JSON.stringify(baseStyle))
     const masked = applyPassMask(baseStyle, MAP, { type: 'labels', groupId: 'road.highway' })
 
-    expect(layoutOf(masked, 'road-highway').visibility).toBe('none')
-    expect(layoutOf(masked, 'road-highway-casing').visibility).toBe('none')
+    expect(masked.layers.map((layer) => layer.layout)).toEqual(baseStyle.layers.map((layer) => layer.layout))
+    expect(paintOf(masked, 'road-highway')['line-opacity']).toBe(0)
+    expect(paintOf(masked, 'road-highway-casing')['line-opacity']).toBe(0)
     expect(layoutOf(masked, 'water-fill').visibility).toBe('none')
-    expect(layoutOf(masked, 'road-highway-label').visibility).toBe('visible')
     expect(paintOf(masked, 'road-highway-label')['text-color']).toBe('#000000')
     expect(paintOf(masked, 'road-highway-label')['text-opacity']).toBe(1)
     expect(layoutOf(masked, 'water-label').visibility).toBe('none')
@@ -87,7 +88,6 @@ describe('applyPassMask', () => {
   it('labels pass forces icon and text opacity to 0 on out-of-group symbols lacking explicit opacity props', () => {
     const masked = applyPassMask(baseStyle, MAP, { type: 'labels', groupId: 'road.highway' })
 
-    expect(layoutOf(masked, 'poi-label').visibility).toBe('visible')
     expect(paintOf(masked, 'poi-label')['text-opacity']).toBe(0)
     expect(paintOf(masked, 'poi-label')['icon-opacity']).toBe(0)
     expect(paintOf(masked, 'poi-icon')['icon-opacity']).toBe(0)

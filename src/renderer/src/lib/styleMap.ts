@@ -1,5 +1,7 @@
 import type { StyleSpecification } from 'maplibre-gl'
 import { CATEGORY_GROUPS } from './categories'
+import { addSpriteTint } from './spriteTint'
+import { addGeometryStrokes, STROKE_COLOR } from './geometryStroke'
 
 export interface CategoryLayers {
   fill: string[]
@@ -36,6 +38,13 @@ export interface CategoryState {
   visible: boolean
   geometryVisible: boolean
   labelVisible: boolean
+  labelIconVisible: boolean
+  hasGeometry: boolean
+  hasLabels: boolean
+  hasText: boolean
+  hasIcons: boolean
+  canSetFill: boolean
+  canSetStroke: boolean
 }
 
 interface LooseLayer {
@@ -43,6 +52,7 @@ interface LooseLayer {
   type?: string
   layout?: Record<string, unknown>
   paint?: Record<string, unknown>
+  metadata?: Record<string, unknown>
 }
 
 interface LooseStyle {
@@ -147,20 +157,24 @@ function geometryFillProp(layer: LooseLayer): string | null {
   if (layer.type === 'fill') return 'fill-color'
   if (layer.type === 'fill-extrusion') return 'fill-extrusion-color'
   if (layer.type === 'line') return 'line-color'
+  if (layer.type === 'circle') return 'circle-color'
   return null
 }
 
 function geometryStrokeProp(layer: LooseLayer): string | null {
   if (layer.type === 'line') return 'line-color'
-  if (layer.type === 'fill') return 'fill-outline-color'
+  if (layer.type === 'fill' && !layer.paint?.['fill-pattern']) return 'fill-outline-color'
+  if (layer.type === 'circle') return 'circle-stroke-color'
   return null
 }
 
-function geometryOpacityProp(layer: LooseLayer): string | null {
+export function geometryOpacityProp(layer: Pick<LooseLayer, 'type'>): string | null {
   if (layer.type === 'background') return 'background-opacity'
   if (layer.type === 'fill') return 'fill-opacity'
   if (layer.type === 'fill-extrusion') return 'fill-extrusion-opacity'
   if (layer.type === 'line') return 'line-opacity'
+  if (layer.type === 'raster') return 'raster-opacity'
+  if (layer.type === 'circle') return 'circle-opacity'
   return null
 }
 
@@ -174,12 +188,89 @@ function setVisibility(layer: LooseLayer, visible: boolean): void {
   layer.layout.visibility = visible ? 'visible' : 'none'
 }
 
-function isLayerVisible(layer: LooseLayer): boolean {
+const VISIBILITY_FILTERS = 'map-maker:visibility-filters'
+
+interface VisibilityFilters {
+  original: unknown
+  hiddenBy: string[]
+}
+
+function visibilityFiltersOf(layer: LooseLayer): VisibilityFilters | undefined {
+  return layer.metadata?.[VISIBILITY_FILTERS] as VisibilityFilters | undefined
+}
+
+function isFilterVisible(layer: LooseLayer, filter: string): boolean {
+  const saved = visibilityFiltersOf(layer)
+  if (saved) return saved.original !== 'none' && !saved.hiddenBy.includes(filter)
   return layer.layout?.visibility !== 'none'
 }
 
-function hasAnyLayers(entry: CategoryLayers | undefined): entry is CategoryLayers {
-  return Boolean(entry && (entry.fill.length > 0 || entry.casing.length > 0 || entry.labels.length > 0))
+function setFilterVisibility(layers: LooseLayer[], filter: string, visible: boolean): void {
+  // Opt into layers that start hidden, including while an ancestor is masking them.
+  const startsHidden = visible && layers.every((layer) => {
+    const saved = visibilityFiltersOf(layer)
+    return (saved?.original ?? layer.layout?.visibility) === 'none' && !saved?.hiddenBy.includes(filter)
+  })
+  for (const layer of layers) {
+    const saved = visibilityFiltersOf(layer)
+    if (!visible) {
+      if (saved?.hiddenBy.includes(filter)) continue
+      layer.metadata ??= {}
+      layer.metadata[VISIBILITY_FILTERS] = {
+        original: saved?.original ?? layer.layout?.visibility ?? 'visible',
+        hiddenBy: [...(saved?.hiddenBy ?? []), filter],
+      }
+      setVisibility(layer, false)
+    } else if (saved?.hiddenBy.includes(filter)) {
+      saved.hiddenBy = saved.hiddenBy.filter((name) => name !== filter)
+      if (saved.hiddenBy.length === 0) {
+        layer.layout!.visibility = saved.original
+        delete layer.metadata![VISIBILITY_FILTERS]
+      }
+    } else if (startsHidden) {
+      if (saved) saved.original = 'visible'
+      else setVisibility(layer, true)
+    }
+  }
+}
+
+const HIDE_LABELS = 'map-maker:hide-labels'
+
+export function withLabelsHidden(style: StyleSpecification, hidden: boolean): StyleSpecification {
+  return { ...style, metadata: { ...(style.metadata as object | undefined), [HIDE_LABELS]: hidden } }
+}
+
+export function areLabelsHidden(style: StyleSpecification): boolean {
+  return (style.metadata as Record<string, unknown> | undefined)?.[HIDE_LABELS] === true
+}
+
+export function styleForRendering(style: StyleSpecification): StyleSpecification {
+  const outlined = addGeometryStrokes(style)
+  if (!areLabelsHidden(outlined)) return addSpriteTint(outlined)
+  const next = cloneStyle(outlined)
+  for (const layer of layersOf(next)) {
+    if (layer.type === 'symbol') setVisibility(layer, false)
+  }
+  return next
+}
+
+type SymbolField = 'text-field' | 'icon-image'
+
+function hasSymbolField(layer: LooseLayer, field: SymbolField): boolean {
+  return Boolean(layer.layout?.[field] || layer.metadata?.[`map-maker:${field}`])
+}
+
+function setSymbolVisible(layer: LooseLayer, field: SymbolField, visible: boolean): void {
+  if (!layer.layout) return
+  const key = `map-maker:${field}`
+  if (visible && layer.metadata && key in layer.metadata) {
+    layer.layout[field] = layer.metadata[key]
+    delete layer.metadata[key]
+  } else if (!visible && layer.layout[field]) {
+    layer.metadata ??= {}
+    layer.metadata[key] = layer.layout[field]
+    layer.layout[field] = ''
+  }
 }
 
 function mergeCategoryLayers(entries: CategoryLayers[]): CategoryLayers {
@@ -194,13 +285,7 @@ function mergeCategoryLayers(entries: CategoryLayers[]): CategoryLayers {
   return { fill: [...fill], casing: [...casing], labels: [...labels] }
 }
 
-export function applyCategoryPatch(
-  style: StyleSpecification,
-  layerMap: LayerMap,
-  categoryId: string,
-  patch: CategoryPatch
-): StyleSpecification {
-  const next = cloneStyle(style)
+function categoryLayers(style: StyleSpecification, layerMap: LayerMap, categoryId: string) {
   const group = CATEGORY_GROUPS.find((g) => g.id === categoryId)
   const entries: CategoryLayers[] = []
   if (layerMap[categoryId]) entries.push(layerMap[categoryId])
@@ -209,55 +294,101 @@ export function applyCategoryPatch(
       if (layerMap[child.id]) entries.push(layerMap[child.id])
     }
   }
-  if (entries.length === 0) return next
   const entry = mergeCategoryLayers(entries)
-  const layers = layersOf(next)
+  const layers = layersOf(style)
   const fill = resolveLayers(layers, entry.fill)
   const casing = resolveLayers(layers, entry.casing)
   const labels = resolveLayers(layers, entry.labels)
   const geometry = [...fill, ...casing]
+  const outlines = [...casing, ...fill.filter((layer) => layer.type === 'fill' || layer.type === 'circle')]
+  const generatedStrokes = fill.filter((layer) =>
+    layer.metadata?.[STROKE_COLOR] !== undefined ||
+    (layer.type === 'fill' && Boolean(layer.paint?.['fill-pattern'])) ||
+    (layer.type === 'line' && !casing.some(geometryStrokeProp))
+  )
+  return {
+    fill, labels, geometry, outlines, generatedStrokes,
+    text: labels.filter((layer) => hasSymbolField(layer, 'text-field')),
+    icons: labels.filter((layer) => hasSymbolField(layer, 'icon-image')),
+  }
+}
+
+export function applyCategoryPatch(
+  style: StyleSpecification,
+  layerMap: LayerMap,
+  categoryId: string,
+  patch: CategoryPatch
+): StyleSpecification {
+  const next = cloneStyle(style)
+  const { fill, labels, geometry, outlines, generatedStrokes, text, icons } = categoryLayers(next, layerMap, categoryId)
 
   if (patch.geometryFill !== undefined) {
     for (const layer of fill) {
       const prop = geometryFillProp(layer)
-      if (prop) setPaint(layer, prop, patch.geometryFill)
+      if (!prop) continue
+      delete layer.paint?.[prop.replace(/-color$/, '-pattern')]
+      setPaint(layer, prop, patch.geometryFill)
     }
   }
   if (patch.geometryStroke !== undefined) {
-    for (const layer of casing) {
+    for (const layer of outlines) {
       const prop = geometryStrokeProp(layer)
-      if (prop) setPaint(layer, prop, patch.geometryStroke)
+      if (!prop || generatedStrokes.includes(layer)) continue
+      if (layer.type === 'fill' && layer.paint?.['fill-antialias'] === false) setPaint(layer, 'fill-antialias', true)
+      if (layer.type === 'circle' && !layer.paint?.['circle-stroke-width']) setPaint(layer, 'circle-stroke-width', 1)
+      if (layer.type === 'line') {
+        delete layer.paint?.['line-pattern']
+        delete layer.paint?.['line-gradient']
+      }
+      setPaint(layer, prop, patch.geometryStroke)
+    }
+    for (const layer of generatedStrokes) {
+      // A fill edit may have removed the pattern in this same patch.
+      if (layer.type === 'fill' && geometryStrokeProp(layer) && layer.metadata?.[STROKE_COLOR] === undefined) {
+        if (layer.paint?.['fill-antialias'] === false) setPaint(layer, 'fill-antialias', true)
+        setPaint(layer, 'fill-outline-color', patch.geometryStroke)
+        continue
+      }
+      layer.metadata ??= {}
+      layer.metadata[STROKE_COLOR] = patch.geometryStroke
     }
   }
   if (patch.geometryOpacity !== undefined) {
     for (const layer of geometry) {
       const prop = geometryOpacityProp(layer)
       if (prop) setPaint(layer, prop, patch.geometryOpacity)
+      if (layer.type === 'circle') setPaint(layer, 'circle-stroke-opacity', patch.geometryOpacity)
     }
   }
   if (patch.labelFill !== undefined) {
-    for (const layer of labels) setPaint(layer, 'text-color', patch.labelFill)
+    for (const layer of text) setPaint(layer, 'text-color', patch.labelFill)
   }
   if (patch.labelStroke !== undefined) {
-    for (const layer of labels) setPaint(layer, 'text-halo-color', patch.labelStroke)
+    for (const layer of text) {
+      if (!layer.paint?.['text-halo-width']) setPaint(layer, 'text-halo-width', 1)
+      setPaint(layer, 'text-halo-color', patch.labelStroke)
+    }
   }
   if (patch.labelOpacity !== undefined) {
-    for (const layer of labels) setPaint(layer, 'text-opacity', patch.labelOpacity)
+    for (const layer of text) setPaint(layer, 'text-opacity', patch.labelOpacity)
   }
   if (patch.labelIconColor !== undefined) {
-    for (const layer of labels) setPaint(layer, 'icon-color', patch.labelIconColor)
+    for (const layer of icons) setPaint(layer, 'icon-color', patch.labelIconColor)
   }
   if (patch.visible !== undefined) {
-    for (const layer of [...geometry, ...labels]) setVisibility(layer, patch.visible)
+    setFilterVisibility([...geometry, ...labels], categoryId, patch.visible)
   }
   if (patch.geometryVisible !== undefined) {
-    for (const layer of geometry) setVisibility(layer, patch.geometryVisible)
+    setFilterVisibility(geometry, `${categoryId}:geometry`, patch.geometryVisible)
   }
   if (patch.labelVisible !== undefined) {
-    for (const layer of labels) setVisibility(layer, patch.labelVisible)
+    for (const layer of text) setSymbolVisible(layer, 'text-field', patch.labelVisible)
   }
   if (patch.labelIconVisible !== undefined) {
-    for (const layer of labels) setPaint(layer, 'icon-opacity', patch.labelIconVisible ? 1 : 0)
+    for (const layer of icons) {
+      setSymbolVisible(layer, 'icon-image', patch.labelIconVisible)
+      if (patch.labelIconVisible && layer.paint?.['icon-opacity'] === 0) delete layer.paint['icon-opacity']
+    }
   }
   return next
 }
@@ -265,13 +396,14 @@ export function applyCategoryPatch(
 function readProp(
   layers: LooseLayer[],
   propFor: (layer: LooseLayer) => string | null,
-  isColor = false
+  isColor = false,
+  defaultValue?: number
 ): unknown[] {
   const values: unknown[] = []
   for (const layer of layers) {
     const prop = propFor(layer)
     if (!prop) continue
-    const value = layer.paint?.[prop]
+    const value = layer.paint?.[prop] ?? defaultValue
     if (value !== undefined) {
       values.push(isColor ? (normalizeColorToHex(value) ?? value) : value)
     }
@@ -285,107 +417,34 @@ function singleVal<T>(values: unknown[]): Val<T> {
   return values.every((value) => value === first) ? (first as T) : 'mixed'
 }
 
-function allVisible(layers: LooseLayer[]): boolean {
-  return layers.every((layer) => isLayerVisible(layer))
-}
-
-function readDirectEntry(style: StyleSpecification, entry: CategoryLayers): CategoryState {
-  const layers = layersOf(style)
-  const fill = resolveLayers(layers, entry.fill)
-  const casing = resolveLayers(layers, entry.casing)
-  const labels = resolveLayers(layers, entry.labels)
-  const geometry = [...fill, ...casing]
-
-  return {
-    geometryFill: singleVal<string>(readProp(fill, geometryFillProp, true)),
-    geometryStroke: singleVal<string>(readProp(casing, geometryStrokeProp, true)),
-    geometryOpacity: singleVal<number>(readProp(geometry, geometryOpacityProp)),
-    labelFill: singleVal<string>(readProp(labels, () => 'text-color', true)),
-    labelStroke: singleVal<string>(readProp(labels, () => 'text-halo-color', true)),
-    labelOpacity: singleVal<number>(readProp(labels, () => 'text-opacity')),
-    labelIconColor: singleVal<string>(readProp(labels, () => 'icon-color', true)),
-    visible: allVisible([...geometry, ...labels]),
-    geometryVisible: allVisible(geometry),
-    labelVisible: allVisible(labels),
-  }
-}
-
 export function readCategory(
   style: StyleSpecification,
   layerMap: LayerMap,
   categoryId: string
 ): CategoryState {
-  const group = CATEGORY_GROUPS.find((g) => g.id === categoryId)
-  if (group && group.children.length > 0) {
-    const populatedChildren = group.children.filter((c) => hasAnyLayers(layerMap[c.id]))
-    if (populatedChildren.length > 0) {
-      const states = populatedChildren.map((c) => readDirectEntry(style, layerMap[c.id]!))
-      const direct = layerMap[categoryId]
-      if (hasAnyLayers(direct)) {
-        const coveredFill = new Set(populatedChildren.flatMap((c) => layerMap[c.id]!.fill))
-        const coveredCasing = new Set(populatedChildren.flatMap((c) => layerMap[c.id]!.casing))
-        const coveredLabels = new Set(populatedChildren.flatMap((c) => layerMap[c.id]!.labels))
-        const extra: CategoryLayers = {
-          fill: direct.fill.filter((id) => !coveredFill.has(id)),
-          casing: direct.casing.filter((id) => !coveredCasing.has(id)),
-          labels: direct.labels.filter((id) => !coveredLabels.has(id)),
-        }
-        if (hasAnyLayers(extra)) {
-          states.push(readDirectEntry(style, direct))
-        }
-      }
-      return aggregateGroup(states)
-    }
-  }
-
-  const entry = layerMap[categoryId]
-  if (!entry) {
-    return {
-      geometryFill: 'mixed',
-      geometryStroke: 'mixed',
-      geometryOpacity: 'mixed',
-      labelFill: 'mixed',
-      labelStroke: 'mixed',
-      labelOpacity: 'mixed',
-      labelIconColor: 'mixed',
-      visible: true,
-      geometryVisible: true,
-      labelVisible: true,
-    }
-  }
-  return readDirectEntry(style, entry)
-}
-
-function aggVal<T>(values: Val<T>[]): Val<T> {
-  const first = values[0]
-  return values.every((value) => value === first) ? first : 'mixed'
-}
-
-export function aggregateGroup(states: CategoryState[]): CategoryState {
-  if (states.length === 0) {
-    return {
-      geometryFill: 'mixed',
-      geometryStroke: 'mixed',
-      geometryOpacity: 'mixed',
-      labelFill: 'mixed',
-      labelStroke: 'mixed',
-      labelOpacity: 'mixed',
-      labelIconColor: 'mixed',
-      visible: true,
-      geometryVisible: true,
-      labelVisible: true,
-    }
+  const { fill, labels, geometry, outlines, generatedStrokes, text, icons } = categoryLayers(style, layerMap, categoryId)
+  const strokeColors = readProp(outlines.filter((layer) => !generatedStrokes.includes(layer)), geometryStrokeProp, true)
+  for (const layer of generatedStrokes) {
+    const color = layer.metadata?.[STROKE_COLOR]
+    if (typeof color === 'string') strokeColors.push(color)
   }
   return {
-    geometryFill: aggVal(states.map((state) => state.geometryFill)),
-    geometryStroke: aggVal(states.map((state) => state.geometryStroke)),
-    geometryOpacity: aggVal(states.map((state) => state.geometryOpacity)),
-    labelFill: aggVal(states.map((state) => state.labelFill)),
-    labelStroke: aggVal(states.map((state) => state.labelStroke)),
-    labelOpacity: aggVal(states.map((state) => state.labelOpacity)),
-    labelIconColor: aggVal(states.map((state) => state.labelIconColor)),
-    visible: states.every((state) => state.visible),
-    geometryVisible: states.every((state) => state.geometryVisible),
-    labelVisible: states.every((state) => state.labelVisible),
+    geometryFill: singleVal<string>(readProp(fill, geometryFillProp, true)),
+    geometryStroke: singleVal<string>(strokeColors),
+    geometryOpacity: singleVal<number>(readProp(geometry, geometryOpacityProp, false, 1)),
+    labelFill: singleVal<string>(readProp(text, () => 'text-color', true)),
+    labelStroke: singleVal<string>(readProp(text, () => 'text-halo-color', true)),
+    labelOpacity: singleVal<number>(readProp(text, () => 'text-opacity', false, 1)),
+    labelIconColor: singleVal<string>(readProp(icons, () => 'icon-color', true)),
+    visible: [...geometry, ...labels].some((layer) => isFilterVisible(layer, categoryId)),
+    geometryVisible: geometry.some((layer) => isFilterVisible(layer, `${categoryId}:geometry`)),
+    labelVisible: text.some((layer) => Boolean(layer.layout?.['text-field'])),
+    labelIconVisible: icons.some((layer) => Boolean(layer.layout?.['icon-image']) && layer.paint?.['icon-opacity'] !== 0),
+    hasGeometry: geometry.length > 0,
+    hasLabels: labels.length > 0,
+    hasText: text.length > 0,
+    hasIcons: icons.length > 0,
+    canSetFill: fill.some(geometryFillProp),
+    canSetStroke: generatedStrokes.length > 0 || outlines.some(geometryStrokeProp),
   }
 }

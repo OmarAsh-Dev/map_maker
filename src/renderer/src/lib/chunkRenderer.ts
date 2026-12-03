@@ -7,8 +7,9 @@ import type { PassKind } from './maskPasses'
 import type { Chunk, ChunkPlan } from './chunkPlan'
 import { lngLatToWorldPx, worldPxToLngLat } from './chunkPlan'
 import type { LayerMap } from './styleMap'
-import { applyRequestCaps } from './mapOptions'
+import { applyRequestCaps, MAX_RENDER_ZOOM } from './mapOptions'
 import { dataUrlToArrayBuffer } from './pngDataUrl'
+import { registerSpriteTint } from './spriteTint'
 
 setWorkerUrl(maplibreWorkerUrl)
 
@@ -24,6 +25,7 @@ export interface ChunkRendererOptions {
 }
 
 const LOAD_TIMEOUT_MS = 60_000
+const EXPORT_TRANSITION = { duration: 0, delay: 0 }
 
 export function waitForMapEvent(
   map: { once(event: 'load' | 'idle', cb: () => void): unknown; off(event: 'load' | 'idle', cb: () => void): unknown },
@@ -69,6 +71,7 @@ export class ChunkRenderer {
   private container: HTMLDivElement | null = null
   private map: MaplibreMap | null = null
   private creating: Promise<void> | null = null
+  private appliedStyle: { base: StyleSpecification; pass: string; layerMap?: LayerMap } | null = null
 
   constructor(opts: ChunkRendererOptions) {
     this.chunkPx = Math.max(1, Math.round(opts.chunkPx))
@@ -107,9 +110,10 @@ export class ChunkRenderer {
 
     const options = {
       container,
-      style: cloneStyle(style),
+      style: { ...cloneStyle(style), transition: EXPORT_TRANSITION },
       pitch: 0,
       maxPitch: 0,
+      maxZoom: MAX_RENDER_ZOOM,
       renderWorldCopies: false,
       attributionControl: false as const,
       pixelRatio: this.pixelRatio,
@@ -124,6 +128,7 @@ export class ChunkRenderer {
     let map: MaplibreMap
     try {
       map = new MaplibreMap(options)
+      registerSpriteTint(map)
     } catch (err) {
       container.remove()
       this.container = null
@@ -132,6 +137,7 @@ export class ChunkRenderer {
     this.map = map
     try {
       await waitForMapEvent(map, 'load', signal)
+      this.appliedStyle = { base: style, pass: 'flat' }
     } catch (err) {
       this.destroy()
       throw err
@@ -152,8 +158,15 @@ export class ChunkRenderer {
       throw new Error('ChunkRenderer: renderer was destroyed before renderChunk completed')
     }
 
-    const masked = applyPassMask(style, layerMap, pass)
-    map.setStyle(masked, { diff: false })
+    const passKey = pass.type === 'flat' ? 'flat' : `${pass.type}:${pass.groupId}`
+    const maskLayers = pass.type === 'flat' ? undefined : layerMap
+    const applied = this.appliedStyle
+    if (applied?.base !== style || applied.pass !== passKey || applied.layerMap !== maskLayers) {
+      // Reuse loaded sources, sprites and glyphs while applying each pass mask.
+      const masked = applyPassMask(style, layerMap, pass)
+      map.setStyle({ ...masked, transition: EXPORT_TRANSITION }, { diff: true })
+      this.appliedStyle = { base: style, pass: passKey, layerMap: maskLayers }
+    }
     // Keep the preview zoom so every zoom-dependent style property, visibility
     // threshold and source detail stays the same. Pixel density supplies the
     // extra resolution; scaling widths as well would thicken roads twice.
@@ -162,7 +175,9 @@ export class ChunkRenderer {
     const excess = this.cssPx * this.pixelRatio - this.chunkPx
     const center = worldPxToLngLat(centerPx.x + excess / 2, centerPx.y + excess / 2, plan.zoom)
     map.jumpTo({ center: [center.lng, center.lat], zoom, bearing: 0, pitch: 0 })
-    await waitForMapEvent(map, 'idle', signal)
+    const idle = waitForMapEvent(map, 'idle', signal)
+    map.triggerRepaint()
+    await idle
 
     const source = map.getCanvas()
     const expectedPx = Math.round(this.cssPx * this.pixelRatio)
@@ -182,6 +197,7 @@ export class ChunkRenderer {
   destroy(): void {
     const map = this.map
     this.map = null
+    this.appliedStyle = null
     if (map) {
       map.remove()
     }

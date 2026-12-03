@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import { DEFAULT_STYLE_URL, useMapStore } from './mapStore'
 import type { LayerMap } from '../lib/styleMap'
+import { styleForRendering } from '../lib/styleMap'
 
 const LAYER_MAP: LayerMap = {
   water: { fill: ['water-fill'], casing: [], labels: ['water-label'] },
@@ -38,6 +39,28 @@ beforeEach(() => {
 })
 
 describe('mapStore', () => {
+  it('masks every symbol without losing hidden categories, including after a preset round trip', () => {
+    const style = makeStyle('#aaaaaa', '#eecc66')
+    style.layers.push({
+      id: 'unmapped-symbol', type: 'symbol', source: 'places',
+      layout: { 'text-field': 'Test place' },
+    })
+    const store = useMapStore.getState()
+    store.styleLoaded(style, LAYER_MAP)
+    store.patchCategory('water', { visible: false })
+    store.setLabelsHidden(true)
+
+    const saved = useMapStore.getState().style!
+    expect(styleForRendering(saved).layers.filter((layer) => layer.type === 'symbol')
+      .map((layer) => layer.layout?.visibility)).toEqual(['none', 'none'])
+
+    store.styleLoaded(JSON.parse(JSON.stringify(saved)), LAYER_MAP)
+    expect(useMapStore.getState().labelsHidden).toBe(true)
+    store.setLabelsHidden(false)
+    const restored = styleForRendering(useMapStore.getState().style!)
+    expect(restored.layers.filter((layer) => layer.type === 'symbol')
+      .map((layer) => layer.layout?.visibility)).toEqual(['none', undefined])
+  })
   it('starts with no style and the default basemap url', () => {
     const state = useMapStore.getState()
     expect(state.style).toBeNull()

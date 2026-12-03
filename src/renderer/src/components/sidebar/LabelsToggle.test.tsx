@@ -5,6 +5,7 @@ import '@testing-library/jest-dom/vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import LabelsToggle from './LabelsToggle'
 import { useMapStore } from '../../stores/mapStore'
+import { styleForRendering } from '../../lib/styleMap'
 
 vi.mock('maplibre-gl', () => ({
   setWorkerUrl: () => {},
@@ -63,7 +64,7 @@ describe('LabelsToggle', () => {
       box.click()
     })
     expect(useMapStore.getState().labelsHidden).toBe(true)
-    const style = useMapStore.getState().style!
+    const style = styleForRendering(useMapStore.getState().style!)
     for (const id of ['water-label', 'road-label']) {
       const layer = style.layers.find((l) => l.id === id) as unknown as {
         layout?: Record<string, unknown>
@@ -84,7 +85,7 @@ describe('LabelsToggle', () => {
       box.click()
     })
     expect(useMapStore.getState().labelsHidden).toBe(false)
-    const style = useMapStore.getState().style!
+    const style = styleForRendering(useMapStore.getState().style!)
     for (const id of ['water-label', 'road-label']) {
       const layer = style.layers.find((l) => l.id === id) as unknown as {
         layout?: Record<string, unknown>

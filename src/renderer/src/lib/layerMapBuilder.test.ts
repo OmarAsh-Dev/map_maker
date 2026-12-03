@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import { CATEGORY_GROUPS } from './categories'
-import { buildLayerMapFromStyle } from './layerMapBuilder'
+import { buildLayerMapFromStyle, prepareEditableStyle } from './layerMapBuilder'
+import { applyCategoryPatch, readCategory } from './styleMap'
 import type { LayerMap } from './styleMap'
 
 const FIXTURE_STYLE = {
@@ -61,6 +62,98 @@ function allLayerIds(layerMap: LayerMap): string[] {
 }
 
 describe('buildLayerMapFromStyle', () => {
+  it('makes missing OpenFreeMap categories available without enabling their layers by default', () => {
+    const original: StyleSpecification = {
+      version: 8,
+      sources: { shared: { type: 'vector', url: 'https://tiles.openfreemap.org/backup_planet' } },
+      glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+      layers: [
+        { id: 'background', type: 'background' },
+        { id: 'ferry', source: 'shared', 'source-layer': 'transportation', type: 'line' },
+      ],
+    }
+    const style = prepareEditableStyle(original)
+    const layerMap = buildLayerMapFromStyle(style)
+    expect(style.layers.filter((layer) => original.layers.some(({ id }) => id === layer.id))).toEqual(original.layers)
+    expect(layerMap['transit.ferry'].fill).toEqual(['ferry'])
+
+    const optional = ['poi.transport', 'poi.amenity', 'poi.shop', 'poi.landmark',
+      'transit.bus', 'transit.aerialway', 'road.street-limits']
+    for (const category of optional) {
+      expect(readCategory(style, layerMap, category).visible).toBe(false)
+      const selected = [...layerMap[category].fill, ...layerMap[category].labels]
+      expect(selected.length).toBeGreaterThan(0)
+      const enabled = applyCategoryPatch(style, layerMap, category, { visible: true })
+      expect(enabled.layers.filter(({ id }) => selected.includes(id))
+        .every((layer) => layer.layout?.visibility === 'visible')).toBe(true)
+      const disabled = applyCategoryPatch(enabled, layerMap, category, { visible: false })
+      expect(readCategory(disabled, layerMap, category).visible).toBe(false)
+    }
+    expect(prepareEditableStyle(JSON.parse(JSON.stringify(style)))).toEqual(style)
+  })
+
+  it('allows an optional child to be selected while its parent is hidden', () => {
+    const style = prepareEditableStyle({
+      version: 8,
+      sources: { shared: { type: 'vector', url: 'https://tiles.openfreemap.org/backup_planet' } },
+      glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+      layers: [{ id: 'rail', source: 'shared', 'source-layer': 'transportation', type: 'line' }],
+    })
+    const layerMap = buildLayerMapFromStyle(style)
+    const parentHidden = applyCategoryPatch(style, layerMap, 'transit', { visible: false })
+    const ferrySelected = applyCategoryPatch(parentHidden, layerMap, 'transit.ferry', { visible: true })
+    const ferryId = layerMap['transit.ferry'].fill[0]
+    expect(ferrySelected.layers.find(({ id }) => id === ferryId)?.layout?.visibility).toBe('none')
+    const parentShown = applyCategoryPatch(ferrySelected, layerMap, 'transit', { visible: true })
+    expect(parentShown.layers.find(({ id }) => id === ferryId)?.layout?.visibility).toBe('visible')
+    expect(readCategory(parentShown, layerMap, 'transit.aerialway').visible).toBe(false)
+  })
+  it('classifies Positron place layers as administrative and keeps airport geometry out of Rail', () => {
+    const style = {
+      version: 8, sources: {}, layers: [
+        { id: 'place_city_large', type: 'symbol', 'source-layer': 'place' },
+        { id: 'place_country_minor', type: 'symbol', 'source-layer': 'place' },
+        { id: 'aeroway-runway', type: 'line', 'source-layer': 'aeroway' },
+      ],
+    } as unknown as StyleSpecification
+    const layerMap = buildLayerMapFromStyle(style)
+    expect(layerMap['administrative.settlement'].labels).toEqual(['place_city_large'])
+    expect(layerMap['administrative.country'].labels).toEqual(['place_country_minor'])
+    expect(layerMap.transit.fill).toEqual(['aeroway-runway'])
+    expect(layerMap['transit.rail'].fill).toEqual([])
+  })
+
+  it('separates shared OpenFreeMap POI and road layers while retaining their source filters', () => {
+    const poiFilter = ['>=', ['get', 'rank'], 20]
+    const roadFilter = ['match', ['get', 'class'], ['minor', 'service', 'track'], true, false]
+    const style = {
+      version: 8, sources: {}, layers: [
+        { id: 'poi_r20', type: 'symbol', source: 'osm', 'source-layer': 'poi', filter: poiFilter, minzoom: 16 },
+        { id: 'poi_transit', type: 'symbol', source: 'osm', 'source-layer': 'poi',
+          filter: ['match', ['get', 'class'], ['airport', 'bus', 'rail'], true, false] },
+        { id: 'highway-minor-casing', type: 'line', source: 'osm', 'source-layer': 'transportation', filter: roadFilter },
+      ],
+    } as unknown as StyleSpecification
+    const prepared = prepareEditableStyle(style)
+    const layerMap = buildLayerMapFromStyle(prepared)
+    for (const category of ['poi.transport', 'poi.amenity', 'poi.shop', 'poi.landmark']) {
+      const [id] = layerMap[category].labels
+      expect(prepared.layers.find((layer) => layer.id === id)).toMatchObject({
+        minzoom: 16, filter: ['all', poiFilter, expect.any(Array)],
+      })
+    }
+    for (const category of ['road.minor', 'road.service']) {
+      const [id] = layerMap[category].casing
+      expect(prepared.layers.find((layer) => layer.id === id)).toMatchObject({
+        filter: ['all', roadFilter, expect.any(Array)],
+      })
+    }
+    expect(layerMap['transit.bus'].labels).toEqual([
+      'poi_r20:map-maker:transit.bus', 'poi_transit:map-maker:transit.bus',
+    ])
+    expect(new Set(prepared.layers.map((layer) => layer.id)).size).toBe(9)
+    expect(prepareEditableStyle(JSON.parse(JSON.stringify(prepared)))).toEqual(prepared)
+  })
   it('creates an entry for every group and child category', () => {
     const layerMap = buildLayerMapFromStyle(FIXTURE_STYLE)
     for (const group of CATEGORY_GROUPS) {
@@ -113,8 +206,8 @@ describe('buildLayerMapFromStyle', () => {
     const layerMap = buildLayerMapFromStyle(FIXTURE_STYLE)
     expect(hasEntry(layerMap, 'transit.rail', 'fill', 'road_major_rail')).toBe(true)
     expect(hasEntry(layerMap, 'transit.rail', 'fill', 'tunnel_transit_rail')).toBe(true)
-    expect(hasEntry(layerMap, 'transit.rail', 'fill', 'aeroway_runway')).toBe(true)
-    expect(hasEntry(layerMap, 'transit.rail', 'labels', 'airport')).toBe(true)
+    expect(hasEntry(layerMap, 'transit', 'fill', 'aeroway_runway')).toBe(true)
+    expect(hasEntry(layerMap, 'transit', 'labels', 'airport')).toBe(true)
   })
 
   it('assigns boundary lines and place labels to administrative children', () => {
@@ -133,7 +226,7 @@ describe('buildLayerMapFromStyle', () => {
     expect(hasEntry(layerMap, 'landscape.landuse', 'fill', 'landuse_residential')).toBe(true)
     expect(hasEntry(layerMap, 'landscape.landuse', 'fill', 'landuse_track')).toBe(true)
     expect(hasEntry(layerMap, 'landscape.park', 'fill', 'park')).toBe(true)
-    expect(hasEntry(layerMap, 'landscape.park', 'fill', 'park_outline')).toBe(true)
+    expect(hasEntry(layerMap, 'landscape.park', 'casing', 'park_outline')).toBe(true)
   })
 
   it('assigns background and poi layers', () => {

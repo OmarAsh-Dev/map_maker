@@ -1,6 +1,7 @@
 import type { StyleSpecification } from 'maplibre-gl'
 import { CATEGORY_GROUPS } from './categories'
-import type { LayerMap } from './styleMap'
+import { geometryOpacityProp, type LayerMap } from './styleMap'
+import { STROKE_SOURCE } from './geometryStroke'
 
 export type PassKind =
   | { type: 'flat' }
@@ -12,6 +13,7 @@ interface LooseLayer {
   type?: string
   layout?: Record<string, unknown>
   paint?: Record<string, unknown>
+  metadata?: Record<string, unknown>
 }
 
 interface LooseStyle {
@@ -41,24 +43,31 @@ function categorySets(layerMap: LayerMap, groupId: string): CategorySets {
   }
 }
 
-function hide(layer: LooseLayer): void {
-  if (!layer.layout) layer.layout = {}
-  layer.layout.visibility = 'none'
-}
-
 function isHidden(layer: LooseLayer): boolean {
   return layer.layout?.visibility === 'none'
-}
-
-function showUnlessHidden(layer: LooseLayer): void {
-  if (isHidden(layer)) return
-  if (!layer.layout) layer.layout = {}
-  layer.layout.visibility = 'visible'
 }
 
 function setPaint(layer: LooseLayer, prop: string, value: unknown): void {
   if (!layer.paint) layer.paint = {}
   layer.paint[prop] = value
+}
+
+function maskLayer(layer: LooseLayer): void {
+  if (isHidden(layer)) return
+  // Keep tile buckets active between passes. Changing layout visibility can
+  // leave re-enabled layers without renderable tiles in an otherwise idle map.
+  if (layer.type === 'symbol') {
+    setPaint(layer, 'icon-opacity', 0)
+    setPaint(layer, 'text-opacity', 0)
+    return
+  }
+  const opacityProp = geometryOpacityProp(layer)
+  if (opacityProp) {
+    setPaint(layer, opacityProp, 0)
+    if (layer.type === 'circle') setPaint(layer, 'circle-stroke-opacity', 0)
+  } else {
+    layer.layout = { ...layer.layout, visibility: 'none' }
+  }
 }
 
 export function applyPassMask(
@@ -75,24 +84,14 @@ export function applyPassMask(
   if (pass.type === 'geometry') {
     const keep = new Set([...fill, ...casing])
     for (const layer of layers) {
-      if (keep.has(layer.id)) showUnlessHidden(layer)
-      else hide(layer)
+      const strokeSource = layer.metadata?.[STROKE_SOURCE]
+      if (!keep.has(typeof strokeSource === 'string' ? strokeSource : layer.id)) maskLayer(layer)
     }
     return next
   }
 
   for (const layer of layers) {
-    if (layer.type !== 'symbol') {
-      hide(layer)
-      continue
-    }
-    if (isHidden(layer)) continue
-    if (!layer.layout) layer.layout = {}
-    layer.layout.visibility = 'visible'
-    if (!labels.has(layer.id)) {
-      setPaint(layer, 'icon-opacity', 0)
-      setPaint(layer, 'text-opacity', 0)
-    }
+    if (layer.type !== 'symbol' || !labels.has(layer.id)) maskLayer(layer)
   }
   return next
 }

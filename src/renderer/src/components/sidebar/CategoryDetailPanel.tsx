@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
-import type { StyleSpecification } from 'maplibre-gl'
 import { CATEGORY_GROUPS } from '../../lib/categories'
 import { readCategory } from '../../lib/styleMap'
-import type { LayerMap, Val } from '../../lib/styleMap'
+import type { Val } from '../../lib/styleMap'
 import { useMapStore } from '../../stores/mapStore'
 
 const MIXED_LABEL = 'Mixed'
@@ -25,26 +24,6 @@ function hexColorOf(value: Val<string>): string | null {
 
 function percentOf(value: Val<number>): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? Math.round(value * 100) : null
-}
-
-interface LooseLayer {
-  id: string
-  layout?: Record<string, unknown>
-  paint?: Record<string, unknown>
-}
-
-function labelIconsRenderedOf(style: StyleSpecification, layerMap: LayerMap, categoryId: string): boolean {
-  const entry = layerMap[categoryId]
-  if (!entry) return true
-  const labelIds = new Set(entry.labels)
-  let sawLabelLayer = false
-  for (const layer of ((style as { layers?: LooseLayer[] }).layers ?? [])) {
-    if (!labelIds.has(layer.id)) continue
-    sawLabelLayer = true
-    if (layer.layout?.visibility === 'none') continue
-    if (layer.paint?.['icon-opacity'] !== 0) return true
-  }
-  return !sawLabelLayer
 }
 
 function EyeIcon({ visible }: { visible: boolean }) {
@@ -70,11 +49,12 @@ interface SectionProps {
   title: string
   eyeLabel: string
   visible: boolean
+  available: boolean
   onToggle: () => void
   children: ReactNode
 }
 
-function Section({ title, eyeLabel, visible, onToggle, children }: SectionProps) {
+function Section({ title, eyeLabel, visible, available, onToggle, children }: SectionProps) {
   return (
     <div className="mt-4">
       <div className="flex items-center justify-between">
@@ -83,7 +63,8 @@ function Section({ title, eyeLabel, visible, onToggle, children }: SectionProps)
           type="button"
           aria-label={eyeLabel}
           aria-pressed={!visible}
-          className="rounded p-1 text-gray-500 hover:bg-gray-200 hover:text-gray-900"
+          disabled={!available}
+          className="rounded p-1 text-gray-500 hover:bg-gray-200 hover:text-gray-900 disabled:opacity-40"
           onClick={onToggle}
         >
           <EyeIcon visible={visible} />
@@ -99,23 +80,38 @@ interface ColorFieldProps {
   inputLabel: string
   testId: string
   value: Val<string>
+  available: boolean
   onChange: (value: string) => void
 }
 
-function ColorField({ label, inputLabel, testId, value, onChange }: ColorFieldProps) {
+function ColorField({ label, inputLabel, testId, value, available, onChange }: ColorFieldProps) {
   const hex = hexColorOf(value)
   const mixed = hex === null
   return (
     <div data-testid={testId} className="flex items-center justify-between gap-2">
       <span className="text-sm text-gray-700">{label}</span>
       <div className="flex items-center gap-2">
-        {mixed && <span className="text-xs text-gray-400">{MIXED_LABEL}</span>}
+        {!available && <span className="text-xs text-gray-500">Unavailable</span>}
+        {available && mixed && (
+          <>
+            <span className="text-xs text-gray-500">{MIXED_LABEL}</span>
+            <button
+              type="button"
+              aria-label={`Set ${inputLabel} to white`}
+              onClick={() => onChange(NEUTRAL_COLOR)}
+              className="rounded px-1 py-0.5 text-xs text-slate-700 underline hover:bg-slate-100"
+            >
+              Set white
+            </button>
+          </>
+        )}
         <input
           type="color"
           aria-label={inputLabel}
+          disabled={!available}
           value={mixed ? NEUTRAL_COLOR : hex}
           onChange={(event) => onChange(event.target.value)}
-          className="h-6 w-9 cursor-pointer rounded border border-gray-300 bg-white p-0.5"
+          className="h-6 w-9 cursor-pointer rounded border border-gray-300 bg-white p-0.5 disabled:opacity-40"
         />
       </div>
     </div>
@@ -127,30 +123,42 @@ interface OpacityFieldProps {
   inputLabel: string
   testId: string
   value: Val<number>
+  available: boolean
   onChange: (value: number) => void
 }
 
-function OpacityField({ label, inputLabel, testId, value, onChange }: OpacityFieldProps) {
+function OpacityField({ label, inputLabel, testId, value, available, onChange }: OpacityFieldProps) {
   const percent = percentOf(value)
   const mixed = percent === null
   return (
     <div data-testid={testId} className="flex items-center justify-between gap-2">
       <span className="text-sm text-gray-700">{label}</span>
       <div className="flex items-center gap-2">
-        {mixed ? (
-          <span className="text-xs text-gray-400">{MIXED_LABEL}</span>
+        {!available || mixed ? (
+          <span className="text-xs text-gray-500">{available ? MIXED_LABEL : 'Unavailable'}</span>
         ) : (
           <span className="w-8 text-right text-xs tabular-nums text-gray-500">{percent}%</span>
+        )}
+        {available && mixed && (
+          <button
+            type="button"
+            aria-label={`Set ${inputLabel} to 100%`}
+            onClick={() => onChange(1)}
+            className="rounded px-1 py-0.5 text-xs text-slate-700 underline hover:bg-slate-100"
+          >
+            Set 100%
+          </button>
         )}
         <input
           type="range"
           aria-label={inputLabel}
+          disabled={!available}
           min={0}
           max={100}
           step={1}
           value={mixed ? 100 : percent}
           onChange={(event) => onChange(Number(event.target.value) / 100)}
-          className="w-24 accent-slate-700"
+          className="w-24 accent-slate-700 disabled:opacity-40"
         />
       </div>
     </div>
@@ -166,28 +174,6 @@ export default function CategoryDetailPanel() {
   if (selectedId === null || !style) return null
 
   const state = readCategory(style, layerMap, selectedId)
-  const labelIconsVisible = labelIconsRenderedOf(style, layerMap, selectedId)
-
-  const toggleGeometryVisible = () => {
-    const current = useMapStore.getState()
-    if (!current.style || selectedId === null) return
-    const nowVisible = readCategory(current.style, current.layerMap, selectedId).geometryVisible
-    current.patchCategory(selectedId, { geometryVisible: !nowVisible })
-  }
-
-  const toggleLabelVisible = () => {
-    const current = useMapStore.getState()
-    if (!current.style || selectedId === null) return
-    const nowVisible = readCategory(current.style, current.layerMap, selectedId).labelVisible
-    current.patchCategory(selectedId, { labelVisible: !nowVisible })
-  }
-
-  const toggleLabelIconVisible = () => {
-    const current = useMapStore.getState()
-    if (!current.style || selectedId === null) return
-    const nowVisible = labelIconsRenderedOf(current.style, current.layerMap, selectedId)
-    current.patchCategory(selectedId, { labelIconVisible: !nowVisible })
-  }
 
   return (
     <section
@@ -196,18 +182,23 @@ export default function CategoryDetailPanel() {
       className="border-t border-gray-200 bg-white px-3 pb-4 pt-2"
     >
       <h2 className="text-sm font-semibold text-gray-900">{categoryLabelOf(selectedId)}</h2>
+      {!state.hasGeometry && !state.hasLabels && (
+        <p className="mt-2 text-xs text-gray-500">No layers in this basemap.</p>
+      )}
 
       <Section
         title="Geometry"
         eyeLabel="Toggle Geometry visibility"
         visible={state.geometryVisible}
-        onToggle={toggleGeometryVisible}
+        available={state.hasGeometry}
+        onToggle={() => patchCategory(selectedId, { geometryVisible: !state.geometryVisible })}
       >
         <ColorField
           label="Fill"
           inputLabel="Geometry fill"
           testId="field-geometry-fill"
           value={state.geometryFill}
+          available={state.canSetFill}
           onChange={(value) => patchCategory(selectedId, { geometryFill: value })}
         />
         <ColorField
@@ -215,6 +206,7 @@ export default function CategoryDetailPanel() {
           inputLabel="Geometry stroke"
           testId="field-geometry-stroke"
           value={state.geometryStroke}
+          available={state.canSetStroke}
           onChange={(value) => patchCategory(selectedId, { geometryStroke: value })}
         />
         <OpacityField
@@ -222,6 +214,7 @@ export default function CategoryDetailPanel() {
           inputLabel="Geometry opacity"
           testId="field-geometry-opacity"
           value={state.geometryOpacity}
+          available={state.hasGeometry}
           onChange={(value) => patchCategory(selectedId, { geometryOpacity: value })}
         />
       </Section>
@@ -230,13 +223,15 @@ export default function CategoryDetailPanel() {
         title="Label text"
         eyeLabel="Toggle Label text visibility"
         visible={state.labelVisible}
-        onToggle={toggleLabelVisible}
+        available={state.hasText}
+        onToggle={() => patchCategory(selectedId, { labelVisible: !state.labelVisible })}
       >
         <ColorField
           label="Fill"
           inputLabel="Label text fill"
           testId="field-label-text-fill"
           value={state.labelFill}
+          available={state.hasText}
           onChange={(value) => patchCategory(selectedId, { labelFill: value })}
         />
         <ColorField
@@ -244,6 +239,7 @@ export default function CategoryDetailPanel() {
           inputLabel="Label text stroke"
           testId="field-label-text-stroke"
           value={state.labelStroke}
+          available={state.hasText}
           onChange={(value) => patchCategory(selectedId, { labelStroke: value })}
         />
         <OpacityField
@@ -251,6 +247,7 @@ export default function CategoryDetailPanel() {
           inputLabel="Label text opacity"
           testId="field-label-text-opacity"
           value={state.labelOpacity}
+          available={state.hasText}
           onChange={(value) => patchCategory(selectedId, { labelOpacity: value })}
         />
       </Section>
@@ -258,14 +255,16 @@ export default function CategoryDetailPanel() {
       <Section
         title="Label icon"
         eyeLabel="Toggle Label icon visibility"
-        visible={labelIconsVisible}
-        onToggle={toggleLabelIconVisible}
+        visible={state.labelIconVisible}
+        available={state.hasIcons}
+        onToggle={() => patchCategory(selectedId, { labelIconVisible: !state.labelIconVisible })}
       >
         <ColorField
           label="Color"
           inputLabel="Label icon color"
           testId="field-label-icon-color"
           value={state.labelIconColor}
+          available={state.hasIcons}
           onChange={(value) => patchCategory(selectedId, { labelIconColor: value })}
         />
       </Section>

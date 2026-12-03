@@ -1,28 +1,67 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Mock } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import App from './App'
 import { useMapStore } from './stores/mapStore'
 import { useExportStore } from './stores/exportStore'
 
-const { mapInstances } = vi.hoisted(() => ({
-  mapInstances: [] as Array<{ setStyle: Mock; remove: Mock }>,
-}))
-
-vi.mock('maplibre-gl', () => ({
-  Map: class {
+const { mapInstances, FakeMap } = vi.hoisted(() => {
+  class FakeMap {
+    container: HTMLElement
+    zoom = 12
+    minZoom = -2
+    maxZoom = 22
+    center = { lng: 31.49, lat: 30.02 }
+    load = () => {}
     setStyle = vi.fn()
+    setMissingStyleImageResolver = vi.fn()
+    setPixelRatio = vi.fn()
+    jumpTo = vi.fn(({ zoom }: { zoom: number }) => {
+      this.zoom = zoom
+    })
     remove = vi.fn()
-    constructor() {
+    constructor({ container }: { container: HTMLElement }) {
+      this.container = container
       mapInstances.push(this)
     }
-    on() {
+    getStyle() {
+      return undefined
+    }
+    getContainer() {
+      return this.container
+    }
+    getCenter() {
+      return this.center
+    }
+    getZoom() {
+      return this.zoom
+    }
+    getMinZoom() {
+      return this.minZoom
+    }
+    getMaxZoom() {
+      return this.maxZoom
+    }
+    setMinZoom(zoom: number) {
+      this.minZoom = zoom
+    }
+    setMaxZoom(zoom: number) {
+      this.maxZoom = zoom
+    }
+    stop() {}
+    on(event: string, callback: () => void) {
+      if (event === 'load') this.load = callback
       return this
     }
-  },
+  }
+  const mapInstances: FakeMap[] = []
+  return { mapInstances, FakeMap }
+})
+
+vi.mock('maplibre-gl', () => ({
+  Map: FakeMap,
   setWorkerUrl: () => {},
   setMaxParallelImageRequests: () => {},
 }))
@@ -154,5 +193,42 @@ describe('basemap selection', () => {
     expect(useMapStore.getState().layerMap).toEqual({})
     expect(mapInstances.length).toBe(instancesBefore + 1)
     expect(mapInstances[instancesBefore - 1].remove).toHaveBeenCalled()
+  })
+})
+
+describe('level of detail', () => {
+  it('raises render zoom while scaling back the viewport and preserves subsequent camera changes', () => {
+    render(<App />)
+    const map = mapInstances[0]
+    act(() => map.load())
+    const select = screen.getByLabelText('Level of detail')
+    expect(select).toHaveValue('0')
+    expect(map.jumpTo).not.toHaveBeenCalled()
+
+    fireEvent.change(select, { target: { value: '3' } })
+    expect(map.jumpTo).toHaveBeenLastCalledWith({ center: map.center, zoom: 15 })
+    expect(map.container).toHaveStyle({ width: '800%', height: '800%', transform: 'scale(0.125)' })
+    expect(map.setPixelRatio).toHaveBeenLastCalledWith(window.devicePixelRatio / 8)
+    expect(map.minZoom).toBe(1)
+    expect(map.maxZoom).toBe(25)
+
+    map.zoom = 16
+    fireEvent.change(select, { target: { value: '0' } })
+    expect(map.jumpTo).toHaveBeenLastCalledWith({ center: map.center, zoom: 13 })
+    expect(map.container).toHaveStyle({ width: '100%', height: '100%' })
+    expect(map.setPixelRatio).toHaveBeenLastCalledWith(window.devicePixelRatio)
+    expect(map.minZoom).toBe(-2)
+    expect(map.maxZoom).toBe(22)
+  })
+
+  it('applies a detail level selected during basemap loading', () => {
+    render(<App />)
+    const map = mapInstances[0]
+    fireEvent.change(screen.getByLabelText('Level of detail'), { target: { value: '2' } })
+    expect(map.jumpTo).not.toHaveBeenCalled()
+
+    act(() => map.load())
+    expect(map.jumpTo).toHaveBeenLastCalledWith({ center: map.center, zoom: 14 })
+    expect(useExportStore.getState().mapInstance?.getZoom()).toBe(14)
   })
 })

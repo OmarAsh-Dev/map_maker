@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
+import type { Map as MaplibreMap } from 'maplibre-gl'
 import { planChunks } from '../lib/chunkPlan'
 import type { CropBounds } from '../lib/chunkPlan'
 import { effectiveLongEdge, useExportStore } from '../stores/exportStore'
@@ -64,8 +65,18 @@ function computeDragRect(state: DragState, point: { x: number; y: number }): Scr
   }
 }
 
-export default function CropOverlay() {
+function boundsForRect(map: MaplibreMap, rect: ScreenRect, detailScale: number): CropBounds {
+  const northwest = map.unproject([rect.x * detailScale, rect.y * detailScale])
+  const southeast = map.unproject([
+    (rect.x + rect.width) * detailScale,
+    (rect.y + rect.height) * detailScale,
+  ])
+  return { west: northwest.lng, north: northwest.lat, east: southeast.lng, south: southeast.lat }
+}
+
+export default function CropOverlay({ detailScale = 1 }: { detailScale?: number }) {
   const cropMode = useExportStore((state) => state.cropMode)
+  const map = useExportStore((state) => state.mapInstance)
   const bounds = useExportStore((state) => state.cropBounds)
   const sizePreset = useExportStore((state) => state.sizePreset)
   const customLongEdge = useExportStore((state) => state.customLongEdge)
@@ -74,8 +85,7 @@ export default function CropOverlay() {
   const [dragRect, setDragRect] = useState<ScreenRect | null>(null)
   const [savedRect, setSavedRect] = useState<ScreenRect | null>(null)
 
-  useEffect(() => {
-    const map = useExportStore.getState().mapInstance
+  useLayoutEffect(() => {
     if (!map || !bounds) {
       setSavedRect(null)
       return
@@ -84,10 +94,10 @@ export default function CropOverlay() {
       const northwest = map.project([bounds.west, bounds.north])
       const southeast = map.project([bounds.east, bounds.south])
       setSavedRect({
-        x: Math.min(northwest.x, southeast.x),
-        y: Math.min(northwest.y, southeast.y),
-        width: Math.abs(southeast.x - northwest.x),
-        height: Math.abs(southeast.y - northwest.y),
+        x: Math.min(northwest.x, southeast.x) / detailScale,
+        y: Math.min(northwest.y, southeast.y) / detailScale,
+        width: Math.abs(southeast.x - northwest.x) / detailScale,
+        height: Math.abs(southeast.y - northwest.y) / detailScale,
       })
     }
     recompute()
@@ -97,7 +107,7 @@ export default function CropOverlay() {
       map.off('move', recompute)
       map.off('resize', recompute)
     }
-  }, [bounds])
+  }, [bounds, detailScale, map])
 
   if (!cropMode && !savedRect) return null
 
@@ -152,29 +162,18 @@ export default function CropOverlay() {
     const point = localPoint(event)
     const nextRect = computeDragRect(state, point)
     if (nextRect.width < 2 || nextRect.height < 2) return
-    const map = useExportStore.getState().mapInstance
     if (!map) return
-    const northwest = map.unproject([nextRect.x, nextRect.y])
-    const southeast = map.unproject([nextRect.x + nextRect.width, nextRect.y + nextRect.height])
     useExportStore.getState().setCropBounds(
-      {
-        west: northwest.lng,
-        north: northwest.lat,
-        east: southeast.lng,
-        south: southeast.lat,
-      },
+      boundsForRect(map, nextRect, detailScale),
       map.getZoom()
     )
   }
 
   const rect = dragRect ?? savedRect
-  const map = useExportStore.getState().mapInstance
 
   let activeBounds: CropBounds | null = bounds
   if (dragRect && dragRect.width >= 2 && dragRect.height >= 2 && map) {
-    const nw = map.unproject([dragRect.x, dragRect.y])
-    const se = map.unproject([dragRect.x + dragRect.width, dragRect.y + dragRect.height])
-    activeBounds = { west: nw.lng, north: nw.lat, east: se.lng, south: se.lat }
+    activeBounds = boundsForRect(map, dragRect, detailScale)
   }
 
   const dims =
