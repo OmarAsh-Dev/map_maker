@@ -1,5 +1,194 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-ui-surface: var(--ui-surface);
+  --color-ui-field: var(--ui-field);
+  --color-ui-line: var(--ui-line);
+  --color-ui-edge: var(--ui-edge);
+  --color-ui-ink: var(--ui-ink);
+  --color-ui-muted: var(--ui-muted);
+  --color-ui-hover: var(--ui-hover);
+  --color-ui-primary: var(--ui-primary);
+  --color-ui-primary-hover: var(--ui-primary-hover);
+  --color-ui-secondary: var(--ui-secondary);
+  --color-ui-secondary-hover: var(--ui-secondary-hover);
+  --color-ui-danger: var(--ui-danger);
+  --color-ui-danger-hover: var(--ui-danger-hover);
+  --color-ui-danger-ink: var(--ui-danger-ink);
+  --color-ui-danger-wash: var(--ui-danger-wash);
+}
+
 body {
   margin: 0;
+}
+
+.window-titlebar {
+  height: env(titlebar-area-height, 32px);
+  user-select: none;
+  app-region: drag;
+}
+
+.window-titlebar > span {
+  display: flex;
+  align-items: center;
+  width: env(titlebar-area-width, 100%);
+  height: 100%;
+  padding-inline: 12px;
+}
+
+.map-maker {
+  color-scheme: light;
+  --ui-surface: #ffffff;
+  --ui-field: #f8fafc;
+  --ui-line: #e2e8f0;
+  --ui-edge: #abb9ca;
+  --ui-ink: #172335;
+  --ui-muted: #536378;
+  --ui-hover: #eff4f8;
+  --ui-primary: #036b9c;
+  --ui-primary-hover: #075b87;
+  --ui-secondary: #283952;
+  --ui-secondary-hover: #182a41;
+  --ui-danger: #b52b3c;
+  --ui-danger-hover: #9c2333;
+  --ui-danger-ink: #ae2d3d;
+  --ui-danger-wash: #fff1f2;
+  --ui-focus: #147caf;
+  --ui-scroll-thumb: #71859f;
+  color: var(--ui-ink);
+  accent-color: var(--ui-focus);
+}
+
+.map-maker[data-theme='dark'] {
+  color-scheme: dark;
+  --ui-surface: #141e2c;
+  --ui-field: #1c293a;
+  --ui-line: #2c3b4e;
+  --ui-edge: #586a81;
+  --ui-ink: #edf4fc;
+  --ui-muted: #adbed2;
+  --ui-hover: #25354a;
+  --ui-primary: #1774a6;
+  --ui-primary-hover: #096795;
+  --ui-secondary: #3b516d;
+  --ui-secondary-hover: #465f7e;
+  --ui-danger: #a83348;
+  --ui-danger-hover: #b73b51;
+  --ui-danger-ink: #ffacb3;
+  --ui-danger-wash: #3e2430;
+  --ui-focus: #7dd3fc;
+  --ui-scroll-thumb: #8ca2bc;
+}
+
+.map-maker :where(button, input, select, .sidebar-viewport):focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.theme-toggle-track {
+  display: block;
+  width: 30px;
+  height: 16px;
+  border: 1px solid #899aaf;
+  border-radius: 999px;
+  background: #ccd8e5;
+}
+
+.theme-toggle-track::before {
+  display: block;
+  width: 10px;
+  height: 10px;
+  margin: 2px;
+  border-radius: 50%;
+  background: #ffffff;
+  content: '';
+  transition: transform 150ms ease;
+}
+
+[aria-checked='true'] .theme-toggle-track {
+  border-color: #60b4df;
+  background: #12719f;
+}
+
+[aria-checked='true'] .theme-toggle-track::before {
+  transform: translateX(14px);
+}
+
+.sidebar-viewport {
+  scrollbar-width: none;
+}
+
+.sidebar-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.map-maker .sidebar-viewport:focus-visible {
+  outline-offset: -2px;
+}
+
+.sidebar-scrollbar {
+  position: absolute;
+  inset: 5px 0 5px auto;
+  width: 10px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.sidebar-scrollbar-thumb {
+  position: absolute;
+  inset: 0 0 auto;
+  cursor: grab;
+  touch-action: none;
+}
+
+.sidebar-scrollbar-thumb::before {
+  position: absolute;
+  inset: 0 2px;
+  border-radius: 999px;
+  background: var(--ui-scroll-thumb);
+  content: '';
+}
+
+.sidebar-scroll-area:hover .sidebar-scrollbar,
+.sidebar-scroll-area:has(:focus-visible) .sidebar-scrollbar,
+.sidebar-scrollbar[data-scrolling],
+.sidebar-scrollbar[data-dragging] {
+  opacity: 1;
+}
+
+.sidebar-scroll-area:hover .sidebar-scrollbar-thumb,
+.sidebar-scrollbar[data-dragging] .sidebar-scrollbar-thumb {
+  pointer-events: auto;
+}
+
+.sidebar-scrollbar[data-dragging] .sidebar-scrollbar-thumb {
+  cursor: grabbing;
+}
+
+.map-maker[data-theme='dark'] .maplibregl-ctrl-attrib {
+  color: var(--ui-muted);
+  background-color: var(--ui-surface);
+}
+
+.map-maker[data-theme='dark'] .maplibregl-ctrl-attrib a {
+  color: var(--ui-ink);
+}
+
+.map-maker[data-theme='dark'] .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-scrollbar,
+  .theme-toggle-track::before {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .sidebar-scrollbar-thumb::before {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
 }

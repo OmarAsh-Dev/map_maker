@@ -1,10 +1,25 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'path'
 import { registerExportIpc } from './ipc'
-import { PresetStore } from './presets'
+import { PresetStore, validatePresetStyle } from './presets'
+
+const PRESET_FILTERS = [{ name: 'Style preset', extensions: ['json'] }]
+const TITLE_BAR_OVERLAY = { height: 32, color: '#00000000', symbolColor: '#edf4fc' }
 
 app.setName('Map Maker')
-app.userAgentFallback = 'MapMaker/1.1 (' + app.userAgentFallback + ')'
+app.userAgentFallback = `MapMaker/${app.getVersion()} (${app.userAgentFallback})`
+
+async function exportPresetFile(window: BrowserWindow, defaultPath: string, styleJson: string): Promise<boolean> {
+  const result = await dialog.showSaveDialog(window, {
+    title: 'Export style preset',
+    defaultPath,
+    filters: PRESET_FILTERS,
+  })
+  if (result.canceled || !result.filePath) return false
+  await writeFile(result.filePath, styleJson, 'utf8')
+  return true
+}
 
 function registerIpcHandlers(): void {
   const presets = new PresetStore(join(app.getPath('userData'), 'presets'))
@@ -15,6 +30,37 @@ function registerIpcHandlers(): void {
   ipcMain.handle('presets:list', () => presets.list())
   ipcMain.handle('presets:load', (_event, name: string) => presets.load(name))
   ipcMain.handle('presets:delete', (_event, name: string) => presets.remove(name))
+  ipcMain.handle('presets:import', async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window) return null
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Import style preset',
+      filters: PRESET_FILTERS,
+      properties: ['openFile'],
+    })
+    const filePath = result.filePaths[0]
+    return result.canceled || !filePath ? null : presets.importFile(filePath)
+  })
+  ipcMain.handle('presets:export', async (event, name: string) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window) return false
+    const styleJson = await presets.load(name)
+    if (styleJson === null) throw new Error('This preset no longer exists.')
+    return exportPresetFile(window, presets.fileName(name), styleJson)
+  })
+  ipcMain.handle('presets:export-current', (event, styleJson: string) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window) return false
+    validatePresetStyle(styleJson)
+    return exportPresetFile(window, 'map-style.json', styleJson)
+  })
+  ipcMain.on('window:set-theme', (event, theme: unknown) => {
+    if (process.platform !== 'win32' || (theme !== 'light' && theme !== 'dark')) return
+    BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay({
+      ...TITLE_BAR_OVERLAY,
+      symbolColor: theme === 'light' ? '#172335' : TITLE_BAR_OVERLAY.symbolColor,
+    })
+  })
 
   registerExportIpc()
 }
@@ -27,6 +73,7 @@ function createWindow(): void {
     title: 'Map Maker',
     icon: join(__dirname, '../../resources/icon.png'),
     autoHideMenuBar: true,
+    ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: TITLE_BAR_OVERLAY } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true

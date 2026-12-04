@@ -58,13 +58,13 @@ function Section({ title, eyeLabel, visible, available, onToggle, children }: Se
   return (
     <div className="mt-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">{title}</h3>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-ui-muted">{title}</h3>
         <button
           type="button"
           aria-label={eyeLabel}
           aria-pressed={!visible}
           disabled={!available}
-          className="rounded p-1 text-gray-500 hover:bg-gray-200 hover:text-gray-900 disabled:opacity-40"
+          className="rounded p-1 text-ui-muted hover:bg-ui-hover hover:text-ui-ink disabled:opacity-40"
           onClick={onToggle}
         >
           <EyeIcon visible={visible} />
@@ -89,17 +89,17 @@ function ColorField({ label, inputLabel, testId, value, available, onChange }: C
   const mixed = hex === null
   return (
     <div data-testid={testId} className="flex items-center justify-between gap-2">
-      <span className="text-sm text-gray-700">{label}</span>
+      <span className="text-sm text-ui-ink">{label}</span>
       <div className="flex items-center gap-2">
-        {!available && <span className="text-xs text-gray-500">Unavailable</span>}
+        {!available && <span className="text-xs text-ui-muted">Unavailable</span>}
         {available && mixed && (
           <>
-            <span className="text-xs text-gray-500">{MIXED_LABEL}</span>
+            <span className="text-xs text-ui-muted">{MIXED_LABEL}</span>
             <button
               type="button"
               aria-label={`Set ${inputLabel} to white`}
               onClick={() => onChange(NEUTRAL_COLOR)}
-              className="rounded px-1 py-0.5 text-xs text-slate-700 underline hover:bg-slate-100"
+              className="rounded px-1 py-0.5 text-xs text-ui-ink underline hover:bg-ui-hover"
             >
               Set white
             </button>
@@ -111,7 +111,7 @@ function ColorField({ label, inputLabel, testId, value, available, onChange }: C
           disabled={!available}
           value={mixed ? NEUTRAL_COLOR : hex}
           onChange={(event) => onChange(event.target.value)}
-          className="h-6 w-9 cursor-pointer rounded border border-gray-300 bg-white p-0.5 disabled:opacity-40"
+          className="h-6 w-9 cursor-pointer rounded border border-ui-edge bg-ui-field p-0.5 disabled:opacity-40"
         />
       </div>
     </div>
@@ -132,19 +132,19 @@ function OpacityField({ label, inputLabel, testId, value, available, onChange }:
   const mixed = percent === null
   return (
     <div data-testid={testId} className="flex items-center justify-between gap-2">
-      <span className="text-sm text-gray-700">{label}</span>
+      <span className="text-sm text-ui-ink">{label}</span>
       <div className="flex items-center gap-2">
         {!available || mixed ? (
-          <span className="text-xs text-gray-500">{available ? MIXED_LABEL : 'Unavailable'}</span>
+          <span className="text-xs text-ui-muted">{available ? MIXED_LABEL : 'Unavailable'}</span>
         ) : (
-          <span className="w-8 text-right text-xs tabular-nums text-gray-500">{percent}%</span>
+          <span className="w-8 text-right text-xs tabular-nums text-ui-muted">{percent}%</span>
         )}
         {available && mixed && (
           <button
             type="button"
             aria-label={`Set ${inputLabel} to 100%`}
             onClick={() => onChange(1)}
-            className="rounded px-1 py-0.5 text-xs text-slate-700 underline hover:bg-slate-100"
+            className="rounded px-1 py-0.5 text-xs text-ui-ink underline hover:bg-ui-hover"
           >
             Set 100%
           </button>
@@ -158,7 +158,7 @@ function OpacityField({ label, inputLabel, testId, value, available, onChange }:
           step={1}
           value={mixed ? 100 : percent}
           onChange={(event) => onChange(Number(event.target.value) / 100)}
-          className="w-24 accent-slate-700 disabled:opacity-40"
+          className="w-24 accent-ui-primary disabled:opacity-40"
         />
       </div>
     </div>
@@ -179,11 +179,11 @@ export default function CategoryDetailPanel() {
     <section
       data-testid="category-detail-panel"
       aria-label="Category details"
-      className="border-t border-gray-200 bg-white px-3 pb-4 pt-2"
+      className="border-t border-ui-line bg-ui-surface px-3 pb-4 pt-2"
     >
-      <h2 className="text-sm font-semibold text-gray-900">{categoryLabelOf(selectedId)}</h2>
+      <h2 className="text-sm font-semibold text-ui-ink">{categoryLabelOf(selectedId)}</h2>
       {!state.hasGeometry && !state.hasLabels && (
-        <p className="mt-2 text-xs text-gray-500">No layers in this basemap.</p>
+        <p className="mt-2 text-xs text-ui-muted">No layers in this basemap.</p>
       )}
 
       <Section

@@ -35,7 +35,7 @@ function ChevronIcon({ expanded }: { expanded: boolean }) {
   return (
     <svg
       viewBox="0 0 16 16"
-      className={`h-3.5 w-3.5 shrink-0 text-gray-400 transition-transform${expanded ? ' rotate-90' : ''}`}
+      className={`h-3.5 w-3.5 shrink-0 text-ui-muted transition-transform${expanded ? ' rotate-90' : ''}`}
       fill="none"
       stroke="currentColor"
       strokeWidth={2}
@@ -79,8 +79,8 @@ function CategoryRow({ id, label, depth, expandable, expanded, onToggleExpanded 
 
   return (
     <div
-      className={`${depth === 0 ? 'pl-3' : 'pl-8'} flex h-8 items-center gap-2 pr-2 text-sm text-gray-900 ${
-        selected ? 'bg-gray-100' : 'hover:bg-gray-100'
+      className={`${depth === 0 ? 'pl-3' : 'pl-8'} flex h-8 items-center gap-2 pr-3 text-sm text-ui-ink ${
+        selected ? 'bg-ui-hover' : 'hover:bg-ui-hover'
       } ${visible ? '' : 'opacity-50'}`}
     >
       <button
@@ -104,7 +104,7 @@ function CategoryRow({ id, label, depth, expandable, expanded, onToggleExpanded 
         aria-pressed={!visible}
         disabled={!available}
         title={style && !available ? 'No layers in this basemap' : undefined}
-        className="rounded p-1 text-gray-500 hover:bg-gray-200 hover:text-gray-900 disabled:opacity-40"
+        className="rounded p-1 text-ui-muted hover:bg-ui-hover hover:text-ui-ink disabled:opacity-40"
         onClick={handleEyeClick}
       >
         <EyeIcon visible={visible} />

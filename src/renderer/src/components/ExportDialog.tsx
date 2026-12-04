@@ -154,13 +154,13 @@ export default function ExportDialog() {
       aria-label="Export map"
       className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/50"
     >
-      <div className="relative w-[26rem] max-w-full rounded-lg bg-white p-5 shadow-xl">
-        <h2 className="text-base font-semibold text-slate-900">Export map</h2>
+      <div className="relative w-[26rem] max-w-full rounded-lg bg-ui-surface p-5 shadow-xl">
+        <h2 className="text-base font-semibold text-ui-ink">Export map</h2>
 
         <fieldset className="mt-4" aria-label="Export mode">
-          <legend className="text-xs font-medium uppercase tracking-wide text-gray-500">Mode</legend>
+          <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">Mode</legend>
           <div className="mt-1 flex gap-4">
-            <label className="flex items-center gap-1.5 text-sm text-gray-800">
+            <label className="flex items-center gap-1.5 text-sm text-ui-ink">
               <input
                 type="radio"
                 name="export-mode"
@@ -169,7 +169,7 @@ export default function ExportDialog() {
               />
               Flat
             </label>
-            <label className="flex items-center gap-1.5 text-sm text-gray-800">
+            <label className="flex items-center gap-1.5 text-sm text-ui-ink">
               <input
                 type="radio"
                 name="export-mode"
@@ -183,9 +183,9 @@ export default function ExportDialog() {
 
         {mode === 'layered' && (
           <fieldset className="mt-3" aria-label="Layered container">
-            <legend className="text-xs font-medium uppercase tracking-wide text-gray-500">Container</legend>
+            <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">Container</legend>
             <div className="mt-1 flex gap-4">
-              <label className="flex items-center gap-1.5 text-sm text-gray-800">
+              <label className="flex items-center gap-1.5 text-sm text-ui-ink">
                 <input
                   type="radio"
                   name="export-container"
@@ -194,7 +194,7 @@ export default function ExportDialog() {
                 />
                 PSD
               </label>
-              <label className="flex items-center gap-1.5 text-sm text-gray-800">
+              <label className="flex items-center gap-1.5 text-sm text-ui-ink">
                 <input
                   type="radio"
                   name="export-container"
@@ -208,10 +208,10 @@ export default function ExportDialog() {
         )}
 
         <fieldset className="mt-3" aria-label="Output size">
-          <legend className="text-xs font-medium uppercase tracking-wide text-gray-500">Size (long edge)</legend>
+          <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">Size (long edge)</legend>
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
             {SIZE_PRESETS.map((preset) => (
-              <label key={preset.id} className="flex items-center gap-1.5 text-sm text-gray-800">
+              <label key={preset.id} className="flex items-center gap-1.5 text-sm text-ui-ink">
                 <input
                   type="radio"
                   name="export-size"
@@ -221,7 +221,7 @@ export default function ExportDialog() {
                 {preset.label}
               </label>
             ))}
-            <label className="flex items-center gap-1.5 text-sm text-gray-800">
+            <label className="flex items-center gap-1.5 text-sm text-ui-ink">
               <input
                 type="radio"
                 name="export-size"
@@ -237,19 +237,19 @@ export default function ExportDialog() {
               max={MAX_EXPORT_PX}
               value={customLongEdge}
               onChange={handleCustomChange}
-              className="w-24 rounded border border-gray-300 px-2 py-1 text-sm"
+              className="w-24 rounded border border-ui-edge bg-ui-field px-2 py-1 text-sm"
             />
-            <span className="text-xs text-gray-500">px, max {MAX_EXPORT_PX}</span>
+            <span className="text-xs text-ui-muted">px, max {MAX_EXPORT_PX}</span>
           </div>
         </fieldset>
 
         <fieldset className="mt-3" aria-label="Aspect ratio">
-          <legend className="text-xs font-medium uppercase tracking-wide text-gray-500">
+          <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">
             Aspect ratio
           </legend>
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-2">
             {ASPECT_RATIO_PRESETS.map((preset) => (
-              <label key={preset.id} className="flex items-center gap-1.5 text-sm text-gray-800">
+              <label key={preset.id} className="flex items-center gap-1.5 text-sm text-ui-ink">
                 <input
                   type="radio"
                   name="export-ratio"
@@ -262,13 +262,13 @@ export default function ExportDialog() {
           </div>
         </fieldset>
 
-        <p className="mt-3 text-xs text-gray-500">
+        <p className="mt-3 text-xs text-ui-muted">
           {cropBounds && dims
             ? `Output ${dims.actualWidth} × ${dims.actualHeight} px. Preserves map styling and detail from the app preview.`
             : 'Select an export area on the map first. The output size derives from the crop aspect ratio.'}
         </p>
 
-        <label className="mt-3 flex items-center gap-2 text-sm text-gray-800">
+        <label className="mt-3 flex items-center gap-2 text-sm text-ui-ink">
           <input type="checkbox" checked={attribution} onChange={handleAttributionChange} />
           Include attribution
         </label>
@@ -276,16 +276,16 @@ export default function ExportDialog() {
         {(exporting || line) && (
           <div className="mt-4">
             <div
-              className={`h-2 w-full overflow-hidden rounded bg-gray-200 ${
+              className={`h-2 w-full overflow-hidden rounded bg-ui-line ${
                 indeterminate ? 'animate-pulse' : ''
               }`}
             >
               <div
-                className="h-full bg-sky-500 transition-[width]"
+                className="h-full bg-ui-primary transition-[width]"
                 style={{ width: `${percent ?? 100}%` }}
               />
             </div>
-            {line && <p className="mt-1 text-xs text-gray-600">{line}</p>}
+            {line && <p className="mt-1 text-xs text-ui-muted">{line}</p>}
           </div>
         )}
 
@@ -294,7 +294,7 @@ export default function ExportDialog() {
             type="button"
             onClick={() => useExportStore.getState().setDialogOpen(false)}
             disabled={exporting}
-            className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+            className="rounded-md border border-ui-edge px-3 py-1.5 text-sm text-ui-ink hover:bg-ui-hover disabled:opacity-40"
           >
             Close
           </button>
@@ -302,7 +302,7 @@ export default function ExportDialog() {
             <button
               type="button"
               onClick={handleCancel}
-              className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-500"
+              className="rounded-md bg-ui-danger px-3 py-1.5 text-sm font-medium text-white hover:bg-ui-danger-hover"
             >
               Cancel
             </button>
@@ -311,7 +311,7 @@ export default function ExportDialog() {
               type="button"
               onClick={() => void handleExport()}
               disabled={!cropBounds || !style}
-              className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-md bg-ui-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-ui-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               Export
             </button>
@@ -324,9 +324,9 @@ export default function ExportDialog() {
             aria-label="Attribution notice"
             className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-slate-950/60 p-4"
           >
-            <div className="rounded-lg bg-white p-4 shadow-xl">
-              <h3 className="text-sm font-semibold text-slate-900">Remove attribution?</h3>
-              <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            <div className="rounded-lg bg-ui-surface p-4 shadow-xl">
+              <h3 className="text-sm font-semibold text-ui-ink">Remove attribution?</h3>
+              <p className="mt-2 text-xs leading-relaxed text-ui-muted">
                 OpenStreetMap data is licensed under the Open Database License (ODbL), and
                 OpenFreeMap&apos;s terms likewise require visible attribution. Both require
                 attribution in published media, including still images and video. Removing it may
@@ -336,7 +336,7 @@ export default function ExportDialog() {
                 <button
                   type="button"
                   onClick={() => setWarnAttribution(false)}
-                  className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+                  className="rounded-md border border-ui-edge px-3 py-1.5 text-sm text-ui-ink hover:bg-ui-hover"
                 >
                   Keep attribution
                 </button>
@@ -346,7 +346,7 @@ export default function ExportDialog() {
                     useExportStore.getState().setAttribution(false)
                     setWarnAttribution(false)
                   }}
-                  className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-500"
+                  className="rounded-md bg-ui-danger px-3 py-1.5 text-sm font-medium text-white hover:bg-ui-danger-hover"
                 >
                   Remove attribution
                 </button>

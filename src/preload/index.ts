@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ExportJobSpec, ExportProgress } from '../main/export/exportSession'
+import type { ImportedPreset } from '../main/presets'
 
 export interface PresetMeta {
   name: string
@@ -9,6 +10,8 @@ export interface PresetMeta {
 export type ExportPathKind = 'psd' | 'png-folder' | 'png'
 
 const api = {
+  usesWindowTitleBar: process.platform === 'win32',
+  setWindowTheme: (theme: 'light' | 'dark'): void => ipcRenderer.send('window:set-theme', theme),
   savePreset: (name: string, styleJson: string): Promise<void> =>
     ipcRenderer.invoke('presets:save', name, styleJson),
   listPresets: (): Promise<PresetMeta[]> => ipcRenderer.invoke('presets:list'),
@@ -16,6 +19,10 @@ const api = {
     ipcRenderer.invoke('presets:load', name),
   deletePreset: (name: string): Promise<void> =>
     ipcRenderer.invoke('presets:delete', name),
+  importPreset: (): Promise<ImportedPreset | null> => ipcRenderer.invoke('presets:import'),
+  exportPreset: (name: string): Promise<boolean> => ipcRenderer.invoke('presets:export', name),
+  exportCurrentStyle: (styleJson: string): Promise<boolean> =>
+    ipcRenderer.invoke('presets:export-current', styleJson),
   beginExport: (spec: ExportJobSpec): void => {
     void ipcRenderer.invoke('export:begin', spec)
   },

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PresetStore } from './presets'
 
 const STYLE_JSON = JSON.stringify(
-  { version: 8, name: 'Test Style', layers: [{ id: 'bg', type: 'background' }] },
+  { version: 8, name: 'Test Style', sources: {}, layers: [{ id: 'bg', type: 'background' }] },
   null,
   2
 )
@@ -23,6 +23,27 @@ afterEach(async () => {
 })
 
 describe('PresetStore', () => {
+  it('imports valid styles without replacing an existing preset, even when imports overlap', async () => {
+    await store.save('Shared style', STYLE_JSON)
+    const nextStyle = STYLE_JSON.replace('Test Style', 'Imported Style')
+    const first = store.importStyle('Shared style.json', nextStyle)
+    const second = store.importStyle('Shared style.json', nextStyle)
+
+    expect((await Promise.all([first, second])).map(({ name }) => name).sort()).toEqual([
+      'Shared style (2)', 'Shared style (3)',
+    ])
+    expect(await store.load('Shared style')).toBe(STYLE_JSON)
+    expect(await store.load('Shared style (2)')).toBe(nextStyle)
+  })
+
+  it.each(['bad JSON', '{"version":8,"sources":{},"layers":[null]}'])(
+    'rejects malformed preset data without creating a local copy',
+    async (raw) => {
+      await expect(store.importStyle('broken.json', raw)).rejects.toThrow(/preset|style|json/i)
+      expect(await store.list()).toEqual([])
+    }
+  )
+
   it('save then list shows the entry', async () => {
     await store.save('My Preset', STYLE_JSON)
 

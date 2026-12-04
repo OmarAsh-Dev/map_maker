@@ -13,6 +13,9 @@ const api = {
   listPresets: vi.fn(async () => [] as { name: string; mtime: number }[]),
   loadPreset: vi.fn(async (_name: string) => null as string | null),
   deletePreset: vi.fn(async (_name: string) => {}),
+  importPreset: vi.fn<() => Promise<{ name: string; styleJson: string } | null>>(async () => null),
+  exportPreset: vi.fn(async (_name: string) => false),
+  exportCurrentStyle: vi.fn(async (_styleJson: string) => false),
 }
 
 const STYLE = {
@@ -29,7 +32,7 @@ const PRESET_STYLE = {
 
 beforeEach(() => {
   ;(window as unknown as { api: unknown }).api = api
-  vi.clearAllMocks()
+  vi.resetAllMocks()
   useMapStore.setState({
     style: STYLE,
     layerMap: {},
@@ -43,6 +46,49 @@ afterEach(() => {
 })
 
 describe('PresetsBar', () => {
+  it('imports, saves and applies a preset selected in the file picker', async () => {
+    api.listPresets.mockResolvedValueOnce([]).mockResolvedValue([{ name: 'Cairo', mtime: 1 }])
+    api.importPreset.mockResolvedValue({ name: 'Cairo', styleJson: JSON.stringify(PRESET_STYLE) })
+    render(<PresetsBar />)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Import JSON' }))
+
+    expect(await screen.findByRole('button', { name: 'Load preset Cairo' })).toBeVisible()
+    expect(useMapStore.getState().style).toEqual(PRESET_STYLE)
+  })
+
+  it('exports a selected saved preset and reports success', async () => {
+    api.listPresets.mockResolvedValue([{ name: 'Cairo', mtime: 1 }])
+    api.exportPreset.mockResolvedValue(true)
+    render(<PresetsBar />)
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Export preset Cairo' }))
+
+    expect(api.exportPreset).toHaveBeenCalledWith('Cairo')
+    expect(await screen.findByRole('status')).toHaveTextContent('Exported Cairo')
+  })
+
+  it('exports the current map style directly without saving a preset first', async () => {
+    api.exportCurrentStyle.mockResolvedValue(true)
+    render(<PresetsBar />)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Export style JSON' }))
+
+    expect(api.exportCurrentStyle).toHaveBeenCalledWith(JSON.stringify(STYLE))
+    expect(api.savePreset).not.toHaveBeenCalled()
+    expect(await screen.findByRole('status')).toHaveTextContent('Exported the current map style')
+  })
+
+  it('shows an import error without changing the current style', async () => {
+    api.importPreset.mockRejectedValue(new Error('The selected file is not valid JSON.'))
+    render(<PresetsBar />)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Import JSON' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('not valid JSON')
+    expect(useMapStore.getState().style).toEqual(STYLE)
+  })
+
   it('saves the current style json via savePreset', async () => {
     const user = userEvent.setup()
     render(<PresetsBar />)

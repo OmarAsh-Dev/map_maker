@@ -62,3 +62,12 @@ describe('preload export api wiring', () => {
     expect(ipcRenderer.send).toHaveBeenCalledWith('export:cancel')
   })
 })
+
+it('uses native dialogs for preset import and export without passing filesystem paths', () => {
+  api.importPreset()
+  expect(ipcRenderer.invoke).toHaveBeenCalledWith('presets:import')
+  api.exportPreset('Cairo')
+  expect(ipcRenderer.invoke).toHaveBeenCalledWith('presets:export', 'Cairo')
+  api.exportCurrentStyle('{}')
+  expect(ipcRenderer.invoke).toHaveBeenCalledWith('presets:export-current', '{}')
+})

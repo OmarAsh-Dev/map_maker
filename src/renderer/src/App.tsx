@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { Map as MaplibreMap } from 'maplibre-gl'
 import AppLogo from './components/AppLogo'
 import MapCanvas from './components/MapCanvas'
@@ -7,6 +7,7 @@ import ExportDialog from './components/ExportDialog'
 import PresetsBar from './components/PresetsBar'
 import CategoryDetailPanel from './components/sidebar/CategoryDetailPanel'
 import FeatureTree from './components/sidebar/FeatureTree'
+import SidebarScrollArea from './components/sidebar/SidebarScrollArea'
 import { MAX_DETAIL_LEVEL } from './lib/mapOptions'
 import type { LayerMap } from './lib/styleMap'
 import { useExportStore } from './stores/exportStore'
@@ -15,6 +16,17 @@ import LabelsToggle from './components/sidebar/LabelsToggle'
 
 const EMPTY_LAYER_MAP: LayerMap = {}
 const DETAIL_LEVELS = Array.from({ length: MAX_DETAIL_LEVEL }, (_, index) => index + 1)
+const THEME_STORAGE_KEY = 'map-maker-theme'
+const MAP_SETTINGS_ID = 'map-settings'
+type Theme = 'light' | 'dark'
+
+function readTheme(): Theme {
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
 
 export const BASEMAP_STYLES: { label: string; url: string }[] = [
   { label: 'Liberty', url: 'https://tiles.openfreemap.org/styles/liberty' },
@@ -25,88 +37,153 @@ export const BASEMAP_STYLES: { label: string; url: string }[] = [
 ]
 
 function App() {
+  const [theme, setTheme] = useState(readTheme)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [detailLevel, setDetailLevel] = useState(0)
   const selectedCategoryId = useMapStore((state) => state.selectedCategoryId)
   const basemapUrl = useMapStore((state) => state.basemapUrl)
   const cropMode = useExportStore((state) => state.cropMode)
+  const sidebarAction = sidebarCollapsed ? 'Expand map controls' : 'Collapse map controls'
+  const usesWindowTitleBar = window.api?.usesWindowTitleBar
+
+  useEffect(() => {
+    if (usesWindowTitleBar) window.api.setWindowTheme(theme)
+  }, [theme, usesWindowTitleBar])
+
+  function toggleTheme() {
+    const nextTheme = theme === 'light' ? 'dark' : 'light'
+    setTheme(nextTheme)
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme)
+    } catch {
+      // The current window can still use the theme when storage is unavailable.
+    }
+  }
 
   const handleMapReady = useCallback((map: MaplibreMap | null) => {
     useExportStore.getState().setMapInstance(map)
+    const { style: activeStyle, styleLoaded } = useMapStore.getState()
+    if (activeStyle) return
     const style = map?.getStyle()
-    if (!style) return
-    useMapStore.getState().styleLoaded(style)
+    if (style) styleLoaded(style)
   }, [])
 
   return (
-    <main className="flex h-screen w-screen overflow-hidden bg-slate-950">
-      <aside className="flex w-80 shrink-0 flex-col overflow-y-auto border-r border-gray-200 bg-white">
-        <div className="flex items-center gap-2.5 border-b border-slate-800 bg-slate-900 px-3.5 py-2.5 text-white">
+    <main data-theme={theme} className="map-maker grid h-screen w-screen grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-slate-950">
+      {usesWindowTitleBar && (
+        <div className="window-titlebar col-span-2 border-b border-ui-line bg-ui-field text-xs text-ui-ink">
+          <span>Map Maker</span>
+        </div>
+      )}
+      <aside
+        aria-label="Map controls"
+        className={`row-start-2 flex min-h-0 flex-col border-r border-ui-line bg-ui-surface ${sidebarCollapsed ? 'w-12' : 'w-80'}`}
+      >
+        <div className={`flex shrink-0 items-center gap-2 border-b border-ui-line bg-ui-field text-ui-ink ${
+          sidebarCollapsed ? 'flex-col py-2.5' : 'h-12 px-3'
+        }`}>
           <AppLogo className="h-6 w-6 shrink-0" />
-          <span className="text-sm font-semibold tracking-tight">Map Maker</span>
-          <span className="ml-auto rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300">
-            v1.1
-          </span>
+          <h1 className={sidebarCollapsed ? 'sr-only' : 'text-sm font-semibold tracking-tight'}>Map Maker</h1>
+          <button
+            type="button"
+            aria-controls={MAP_SETTINGS_ID}
+            aria-expanded={!sidebarCollapsed}
+            aria-label={sidebarAction}
+            title={sidebarAction}
+            onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+            className="grid size-8 shrink-0 place-items-center rounded-md text-ui-ink hover:bg-ui-hover"
+          >
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.7"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4.5" width="18" height="15" rx="2" />
+              <path d="M9 5v14" />
+              <path d={sidebarCollapsed ? 'm13 9 3 3-3 3' : 'm16 9-3 3 3 3'} />
+            </svg>
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-label="Dark mode"
+            aria-checked={theme === 'dark'}
+            title={sidebarCollapsed ? 'Dark mode' : undefined}
+            onClick={toggleTheme}
+            className={`flex items-center rounded-md text-ui-ink hover:bg-ui-hover ${
+              sidebarCollapsed
+                ? 'size-8 justify-center aria-checked:bg-sky-500/20 aria-checked:text-sky-200'
+                : 'ml-auto gap-2 px-2 py-1.5 text-xs font-medium'
+            }`}
+          >
+            {sidebarCollapsed ? (
+              <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"
+                strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M20.5 14a8.5 8.5 0 0 1-10.5-10.5A8.5 8.5 0 1 0 20.5 14Z" />
+              </svg>
+            ) : (
+              <>
+                Dark mode
+                <span className="theme-toggle-track" aria-hidden="true" />
+              </>
+            )}
+          </button>
         </div>
-        <div className="border-b border-gray-200 p-3">
-          <label
-            htmlFor="basemap-select"
-            className="block text-xs font-medium uppercase tracking-wide text-gray-500"
-          >
-            Basemap
-          </label>
-          <select
-            id="basemap-select"
-            aria-label="Basemap style"
-            value={basemapUrl}
-            onChange={(event) =>
-              useMapStore.getState().setBasemap(event.target.value, EMPTY_LAYER_MAP)
-            }
-            className="mt-1 w-full rounded border border-gray-300 px-2 py-1 text-sm"
-          >
-            {BASEMAP_STYLES.map((style) => (
-              <option key={style.url} value={style.url}>
-                {style.label}
-              </option>
-            ))}
-          </select>
-          <label
-            htmlFor="detail-level"
-            className="mt-3 block text-xs font-medium uppercase tracking-wide text-gray-500"
-          >
-            Level of detail
-          </label>
-          <select
-            id="detail-level"
-            aria-describedby="detail-level-help"
-            value={detailLevel}
-            onChange={(event) => setDetailLevel(Number(event.target.value))}
-            className="mt-1 w-full rounded border border-gray-500 px-2 py-1 text-sm focus-visible:outline-2 focus-visible:outline-sky-600"
-          >
-            <option value={0}>Match map zoom</option>
-            {DETAIL_LEVELS.map((level) => (
-              <option key={level} value={level}>+{level} {level === 1 ? 'level' : 'levels'}</option>
-            ))}
-          </select>
-          <p id="detail-level-help" className="mt-1 text-xs text-gray-600">
-            Adds detail to the preview and exports while keeping the same area.
-          </p>
-        </div>
-        <PresetsBar />
-        <LabelsToggle />
-        <FeatureTree />
-        {selectedCategoryId !== null && <CategoryDetailPanel />}
+        <SidebarScrollArea id={MAP_SETTINGS_ID} hidden={sidebarCollapsed}>
+          <div className="border-b border-ui-line p-3">
+            <label
+              htmlFor="basemap-select"
+              className="block text-xs font-medium uppercase tracking-wide text-ui-muted"
+            >
+              Basemap
+            </label>
+            <select
+              id="basemap-select"
+              aria-label="Basemap style"
+              value={basemapUrl}
+              onChange={(event) =>
+                useMapStore.getState().setBasemap(event.target.value, EMPTY_LAYER_MAP)
+              }
+              className="mt-1 w-full rounded border border-ui-edge bg-ui-field px-2 py-1 text-sm"
+            >
+              {BASEMAP_STYLES.map((style) => (
+                <option key={style.url} value={style.url}>
+                  {style.label}
+                </option>
+              ))}
+            </select>
+            <label
+              htmlFor="detail-level"
+              className="mt-3 block text-xs font-medium uppercase tracking-wide text-ui-muted"
+            >
+              Level of detail
+            </label>
+            <select
+              id="detail-level"
+              aria-describedby="detail-level-help"
+              value={detailLevel}
+              onChange={(event) => setDetailLevel(Number(event.target.value))}
+              className="mt-1 w-full rounded border border-ui-edge bg-ui-field px-2 py-1 text-sm"
+            >
+              <option value={0}>Match map zoom</option>
+              {DETAIL_LEVELS.map((level) => (
+                <option key={level} value={level}>+{level} {level === 1 ? 'level' : 'levels'}</option>
+              ))}
+            </select>
+            <p id="detail-level-help" className="mt-1 text-xs text-ui-muted">
+              Adds detail to the preview and exports while keeping the same area.
+            </p>
+          </div>
+          <PresetsBar />
+          <LabelsToggle />
+          <FeatureTree />
+          {selectedCategoryId !== null && <CategoryDetailPanel />}
+        </SidebarScrollArea>
       </aside>
-      <div className="relative min-w-0 flex-1">
+      <div className="relative row-start-2 min-w-0">
         <MapCanvas
           key={basemapUrl}
           styleUrl={basemapUrl}
           detailLevel={detailLevel}
           onMapReady={handleMapReady}
         />
-        <div className="pointer-events-none absolute left-4 top-4 z-10 flex items-center gap-2.5 rounded-xl border border-slate-700/60 bg-slate-900/90 px-3.5 py-2 shadow-lg backdrop-blur-sm">
-          <AppLogo className="h-8 w-8 shrink-0" />
-          <h1 className="text-xl font-bold tracking-tight text-white">Map Maker</h1>
-        </div>
         <div className="absolute right-4 top-4 z-30 flex items-center gap-2">
           <button
             type="button"
@@ -116,8 +193,8 @@ function App() {
             }}
             className={`rounded-md px-3 py-1.5 text-sm font-medium shadow ${
               cropMode
-                ? 'bg-sky-600 text-white hover:bg-sky-500'
-                : 'bg-white/90 text-slate-800 hover:bg-white'
+                ? 'bg-ui-primary text-white hover:bg-ui-primary-hover'
+                : 'bg-ui-surface text-ui-ink hover:bg-ui-hover'
             }`}
           >
             {cropMode ? 'Done selecting' : 'Select area'}
@@ -125,7 +202,7 @@ function App() {
           <button
             type="button"
             onClick={() => useExportStore.getState().setDialogOpen(true)}
-            className="rounded-md bg-white/90 px-3 py-1.5 text-sm font-medium text-slate-800 shadow hover:bg-white"
+            className="rounded-md bg-ui-surface px-3 py-1.5 text-sm font-medium text-ui-ink shadow hover:bg-ui-hover"
           >
             Export
           </button>

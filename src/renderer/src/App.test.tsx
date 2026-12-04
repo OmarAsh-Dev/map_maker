@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import type { StyleSpecification } from 'maplibre-gl'
@@ -26,9 +26,7 @@ const { mapInstances, FakeMap } = vi.hoisted(() => {
       this.container = container
       mapInstances.push(this)
     }
-    getStyle() {
-      return undefined
-    }
+    getStyle = vi.fn<() => StyleSpecification | undefined>(() => undefined)
     getContainer() {
       return this.container
     }
@@ -80,10 +78,13 @@ const STYLE_B = {
 
 beforeEach(() => {
   ;(window as unknown as { api: unknown }).api = {
+    usesWindowTitleBar: true,
+    setWindowTheme: vi.fn(),
     listPresets: async () => [],
     onExportProgress: () => () => {}
   }
   mapInstances.length = 0
+  window.localStorage.removeItem('map-maker-theme')
   useMapStore.setState({ style: null, layerMap: {}, selectedCategoryId: null })
 })
 
@@ -91,11 +92,68 @@ afterEach(() => {
   cleanup()
 })
 
-it('renders the Map Maker title and logo', () => {
+it('shows the Map Maker title and logo only in the sidebar header', () => {
   render(<App />)
-  expect(screen.getByRole('heading', { level: 1, name: 'Map Maker' })).toBeInTheDocument()
-  expect(screen.getAllByTestId('app-logo').length).toBeGreaterThanOrEqual(1)
+  const sidebar = within(screen.getByRole('complementary', { name: 'Map controls' }))
+  expect(sidebar.getByRole('heading', { level: 1, name: 'Map Maker' })).toBeInTheDocument()
+  expect(screen.getByTestId('app-logo')).toBe(sidebar.getByTestId('app-logo'))
+  expect(screen.getAllByText('Map Maker')).toHaveLength(2)
+  expect(screen.getByText('Map Maker', { selector: '.window-titlebar span' })).toBeVisible()
   expect(screen.queryByText('map_maker')).not.toBeInTheDocument()
+})
+
+it('starts in dark mode and remembers the theme selected from the sidebar', () => {
+  const first = render(<App />)
+  const toggle = screen.getByRole('switch', { name: 'Dark mode' })
+  expect(toggle).toBeChecked()
+  expect(screen.getByRole('main')).toHaveAttribute('data-theme', 'dark')
+
+  fireEvent.click(toggle)
+  expect(toggle).not.toBeChecked()
+  expect(screen.getByRole('main')).toHaveAttribute('data-theme', 'light')
+  expect(window.api.setWindowTheme).toHaveBeenLastCalledWith('light')
+
+  first.unmount()
+  render(<App />)
+  const savedToggle = screen.getByRole('switch', { name: 'Dark mode' })
+  expect(savedToggle).not.toBeChecked()
+  fireEvent.click(savedToggle)
+  expect(screen.getByRole('main')).toHaveAttribute('data-theme', 'dark')
+})
+
+it('keeps map settings keyboard focusable when using a custom scrollbar', () => {
+  render(<App />)
+  const scrollArea = screen.getByRole('region', { name: 'Map settings' })
+  expect(scrollArea).toContainElement(screen.getByLabelText('Basemap style'))
+  expect(scrollArea).toHaveAttribute('tabindex', '0')
+  expect(scrollArea).not.toContainElement(screen.getByRole('switch', { name: 'Dark mode' }))
+})
+
+it('collapses the sidebar without resetting the selected category or remounting the map', () => {
+  render(<App />)
+  const map = mapInstances[0]
+  fireEvent.click(screen.getByRole('button', { name: 'Road' }))
+  expect(screen.getByRole('button', { name: 'Highway' })).toBeVisible()
+
+  const collapse = screen.getByRole('button', { name: 'Collapse map controls' })
+  fireEvent.click(collapse)
+  const expand = screen.getByRole('button', { name: 'Expand map controls' })
+  expect(expand).toBe(collapse)
+  expect(expand).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('region', { name: 'Map settings' })).not.toBeInTheDocument()
+  expect(screen.getByTestId('app-logo')).toBeVisible()
+  const themeToggle = screen.getByRole('switch', { name: 'Dark mode' })
+  expect(themeToggle).toBeVisible()
+  fireEvent.click(themeToggle)
+  expect(screen.getByRole('main')).toHaveAttribute('data-theme', 'light')
+  expect(screen.getByRole('button', { name: 'Select area' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Export' })).toBeVisible()
+
+  fireEvent.click(expand)
+  expect(screen.getByRole('button', { name: 'Highway' })).toBeVisible()
+  expect(useMapStore.getState().selectedCategoryId).toBe('road')
+  expect(mapInstances).toEqual([map])
+  expect(map.remove).not.toHaveBeenCalled()
 })
 
 describe('crop mode toggle', () => {
@@ -130,6 +188,18 @@ describe('crop mode toggle', () => {
 })
 
 describe('store to map style sync', () => {
+  it('keeps an imported style when the map finishes loading', () => {
+    render(<App />)
+    const map = mapInstances[0]
+    act(() => useMapStore.getState().styleLoaded(STYLE_A, {}))
+    map.getStyle.mockReturnValue(STYLE_B)
+
+    act(() => map.load())
+
+    expect(useMapStore.getState().style).toBe(STYLE_A)
+    expect(useExportStore.getState().mapInstance).toBe(map)
+  })
+
   it('does not call setStyle while the store style is null', () => {
     render(<App />)
     const map = mapInstances[mapInstances.length - 1]

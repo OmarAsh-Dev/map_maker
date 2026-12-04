@@ -4,7 +4,7 @@
 
 Map Maker is an open-source Windows app for styling and cropping [OpenFreeMap](https://openfreemap.org/) maps. Export a flat PNG, a layered PSD, or separate transparent PNGs. No API key required.
 
-**[Download for Windows](https://github.com/OmarAsh-Dev/map_maker/releases/latest)** · **[Download the Cairo sample PSD and style preset](https://github.com/OmarAsh-Dev/map_maker/releases/download/v1.1.1/cairo-nile-sample.zip)**
+**[Download for Windows](https://github.com/OmarAsh-Dev/map_maker/releases/latest)** · **[Download the Cairo sample PSD and style preset](https://github.com/OmarAsh-Dev/map_maker/releases/download/v1.2.0/cairo-nile-sample.zip)**
 
 ![Map Maker demo showing an animation made from Cairo map layers, the styling controls, the crop selection, and the layered PSD export.](docs/media/map-maker-demo.gif)
 
@@ -16,14 +16,16 @@ Map Maker is an open-source Windows app for styling and cropping [OpenFreeMap](h
 
 For motion graphics, import the layered PSD into After Effects as a **Composition** to keep features such as roads, water, and labels on separate layers. The animation in the demo uses those exported layers. [Adobe’s PSD import guide](https://helpx.adobe.com/after-effects/desktop/import-files/import-still-images/preparing-importing-still-images.html)
 
-The Cairo sample includes a 1,280 × 720 PSD and the matching style preset. To load the preset, extract its `.json` file into `%APPDATA%\Map Maker\presets`, reopen Map Maker, and choose **Cairo - Nile at dusk** in the presets list. Pan to Cairo to see the styled area. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+The Cairo sample includes a 1,280 × 720 PSD and the matching style preset. Extract the ZIP, choose **Import JSON** in the sidebar, and select `Cairo - Nile at dusk.json`. Map Maker saves and applies the style. Pan to Cairo to see the sample area. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+In the v1.1.1 release, copy the JSON into `%APPDATA%\Map Maker\presets`, reopen Map Maker, and choose **Load** beside **Cairo - Nile at dusk**.
 
 ## Features
 
 - **Style every feature category** — Administrative, Landscape, Buildings, Points of interest, Road, Transit, Water, Background — each with fill/stroke/opacity and label text/icon controls, plus per-category visibility (matches the mapbuilder editing model)
 - **Labels master toggle** — hide every label layer at once
 - **Basemap switcher** — Liberty (default), Bright, Positron, Dark, Fiord, all hosted by OpenFreeMap
-- **Presets** — save/load your style locally as JSON
+- **Presets** — import shared JSON, save named presets locally, or export the current style as JSON
 - **Crop & export** — drag a rectangle on the map (with 8 resize handles, drag-to-move, and live pixel dimensions), pick 1080p / 4K / 8K / 16K (or custom, capped at 16,384 px), optional 16:9 / 9:16 / 1:1 ratio locks
 - **Two export modes**
   - **Flat** — one PNG
