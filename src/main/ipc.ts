@@ -3,6 +3,11 @@ import { ExportSession, type ExportJobSpec } from './export/exportSession'
 import { validateExportSpec } from './export/validateSpec'
 
 let activeSession: ExportSession | null = null
+let finishingExports = 0
+
+export function isMapExportActive(): boolean {
+  return activeSession !== null || finishingExports > 0
+}
 
 export type ExportPathKind = 'psd' | 'png-folder' | 'png'
 
@@ -45,15 +50,18 @@ export function registerExportIpc(): void {
   ipcMain.handle('export:finish', async () => {
     const session = activeSession
     if (!session) throw new Error('No active export session')
+    finishingExports++
     try {
       await session.finish()
     } finally {
-      activeSession = null
+      finishingExports--
+      if (activeSession === session) activeSession = null
     }
   })
 
   ipcMain.on('export:cancel', () => {
     activeSession?.cancel()
+    activeSession = null
   })
 
   ipcMain.handle('export:select-path', async (event, defaultName: string, kind?: ExportPathKind) => {

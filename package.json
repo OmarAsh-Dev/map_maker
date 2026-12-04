@@ -1,6 +1,6 @@
 {
   "name": "map-maker",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "High-resolution map customizer and exporter for After Effects workflows",
   "author": "Map Maker",
   "private": true,
@@ -10,11 +10,12 @@
     "build": "electron-vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
-    "dist": "electron-vite build && electron-builder --win"
+    "dist": "electron-vite build && electron-builder --win --publish never"
   },
   "dependencies": {
     "ag-psd": "^31.0.3",
     "canvas": "^3.2.3",
+    "electron-updater": "6.8.11",
     "maplibre-gl": "^6.15.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

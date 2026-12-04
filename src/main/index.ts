@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'path'
 import { registerExportIpc } from './ipc'
 import { PresetStore, validatePresetStyle } from './presets'
+import { registerUpdateIpc } from './updates'
 
 const PRESET_FILTERS = [{ name: 'Style preset', extensions: ['json'] }]
 const TITLE_BAR_OVERLAY = { height: 32, color: '#00000000', symbolColor: '#edf4fc' }
@@ -63,6 +64,7 @@ function registerIpcHandlers(): void {
   })
 
   registerExportIpc()
+  registerUpdateIpc()
 }
 
 function createWindow(): void {

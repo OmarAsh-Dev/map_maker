@@ -8,6 +8,7 @@ import PresetsBar from './components/PresetsBar'
 import CategoryDetailPanel from './components/sidebar/CategoryDetailPanel'
 import FeatureTree from './components/sidebar/FeatureTree'
 import SidebarScrollArea from './components/sidebar/SidebarScrollArea'
+import UpdateControl from './components/UpdateControl'
 import { MAX_DETAIL_LEVEL } from './lib/mapOptions'
 import type { LayerMap } from './lib/styleMap'
 import { useExportStore } from './stores/exportStore'
@@ -185,6 +186,7 @@ function App() {
           onMapReady={handleMapReady}
         />
         <div className="absolute right-4 top-4 z-30 flex items-center gap-2">
+          <UpdateControl />
           <button
             type="button"
             onClick={() => {

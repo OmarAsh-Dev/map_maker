@@ -10,7 +10,7 @@ Map Maker is an open-source Windows app for styling and cropping [OpenFreeMap](h
 
 ## Quick start
 
-1. Download the Windows ZIP from the release’s **Assets** section, extract it, and run `Map Maker.exe` from the extracted folder. The executable is unsigned, so Windows SmartScreen may show a prompt.
+1. Download and run the Windows setup executable from the release’s **Assets** section. You can also extract the portable ZIP and run `Map Maker.exe` from the extracted folder. Windows SmartScreen may show a prompt for the unsigned executable.
 2. Choose a basemap and style the feature categories in the sidebar. Click **Select area** and drag a crop rectangle on the map.
 3. Click **Export**, choose your format and dimensions, and save the map.
 
@@ -19,6 +19,10 @@ For motion graphics, import the layered PSD into After Effects as a **Compositio
 The Cairo sample includes a 1,280 × 720 PSD and the matching style preset. Extract the ZIP, choose **Import JSON** in the sidebar, and select `Cairo - Nile at dusk.json`. Map Maker saves and applies the style. Pan to Cairo to see the sample area. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 In the v1.1.1 release, copy the JSON into `%APPDATA%\Map Maker\presets`, reopen Map Maker, and choose **Load** beside **Cairo - Nile at dusk**.
+
+## Updates
+
+Starting with v1.2.1, the installed app checks GitHub for updates and downloads new versions in the background. Open **Updates** to check manually or choose **Restart and install** when an update is ready. Save your map style as a preset before restarting. To move from a previous ZIP release, run the new setup executable once. Portable ZIP users can download each release manually.
 
 ## Features
 
@@ -44,7 +48,7 @@ In the v1.1.1 release, copy the JSON into `%APPDATA%\Map Maker\presets`, reopen 
 | State | zustand |
 | Export imaging | sharp (compositing) + ag-psd/node-canvas (PSD/PSB) |
 | Tests | Vitest + Testing Library |
-| Packaging | electron-builder packages the unsigned Windows executable and its supporting files in a ZIP |
+| Packaging | electron-builder produces a per-user Windows installer and a portable ZIP |
 
 ## Commands
 
@@ -53,8 +57,10 @@ npm run dev        # dev app with HMR
 npm run build      # build to out/
 npm test           # vitest suite
 npm run typecheck  # tsc on web + node configs
-npm run dist       # build + package → release/Map Maker-<version>-win.zip
+npm run dist       # build + package locally → Windows setup, ZIP, latest.yml and installer blockmap in release/
 ```
+
+When publishing a Windows release, upload the setup executable, its `.blockmap`, the generated `latest.yml`, and the portable ZIP together. The installed app reads the metadata and installer from the public GitHub release.
 
 ## Project layout
 
