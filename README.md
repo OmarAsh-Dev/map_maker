@@ -1,10 +1,22 @@
 # Map Maker
 
-<p align="center">
-  <img src="build/icon.png" width="96" height="96" alt="Map Maker Logo" />
-</p>
+**Style custom maps and export them at up to 16K.**
 
-A Windows desktop map customizer and high-resolution exporter — a desktop take on [mapbuilder.app](https://mapbuilder.app/map), built on **OpenFreeMap** tiles (free, no API key) with **all map features editable** and exports up to **16k**, designed for After Effects workflows.
+Map Maker is an open-source Windows app for styling and cropping [OpenFreeMap](https://openfreemap.org/) maps. Export a flat PNG, a layered PSD, or separate transparent PNGs. No API key required.
+
+**[Download for Windows](https://github.com/OmarAsh-Dev/map_maker/releases/latest)** · **[Download the Cairo sample PSD and style preset](https://github.com/OmarAsh-Dev/map_maker/releases/download/v1.1.1/cairo-nile-sample.zip)**
+
+![Map Maker demo showing an animation made from Cairo map layers, the styling controls, the crop selection, and the layered PSD export.](docs/media/map-maker-demo.gif)
+
+## Quick start
+
+1. Download the Windows ZIP from the release’s **Assets** section, extract it, and run `Map Maker.exe` from the extracted folder. The executable is unsigned, so Windows SmartScreen may show a prompt.
+2. Choose a basemap and style the feature categories in the sidebar. Click **Select area** and drag a crop rectangle on the map.
+3. Click **Export**, choose your format and dimensions, and save the map.
+
+For motion graphics, import the layered PSD into After Effects as a **Composition** to keep features such as roads, water, and labels on separate layers. The animation in the demo uses those exported layers. [Adobe’s PSD import guide](https://helpx.adobe.com/after-effects/desktop/import-files/import-still-images/preparing-importing-still-images.html)
+
+The Cairo sample includes a 1,280 × 720 PSD and the matching style preset. To load the preset, extract its `.json` file into `%APPDATA%\Map Maker\presets`, reopen Map Maker, and choose **Cairo - Nile at dusk** in the presets list. Pan to Cairo to see the styled area. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 ## Features
 
@@ -15,7 +27,7 @@ A Windows desktop map customizer and high-resolution exporter — a desktop take
 - **Crop & export** — drag a rectangle on the map (with 8 resize handles, drag-to-move, and live pixel dimensions), pick 1080p / 4K / 8K / 16K (or custom, capped at 16,384 px), optional 16:9 / 9:16 / 1:1 ratio locks
 - **Two export modes**
   - **Flat** — one PNG
-  - **Layered** — After Effects-ready PSD (or a folder of transparent PNGs) with each category as geometry + labels layers, ordered bottom→top like the map
+  - **Layered** — PSD or a folder of transparent PNGs with separate geometry and label layers for each category
 - **WYSIWYG exports** — line widths, text and icon sizes are scaled by the export/view ratio so the output proportions match what you see in the app
 - **Attribution** — © OpenStreetMap contributors burned in by default; removable after an explicit license warning
 - 16k exports are tile-stitched offscreen in chunks, so they work on any GPU, with progress and cancel
@@ -25,12 +37,12 @@ A Windows desktop map customizer and high-resolution exporter — a desktop take
 | Layer | Choice |
 | --- | --- |
 | Shell | Electron (electron-vite) |
-| UI | React 18 + TypeScript + Tailwind CSS v4 |
+| UI | React + TypeScript + Tailwind CSS v4 |
 | Map | MapLibre GL JS + OpenFreeMap vector tiles |
 | State | zustand |
 | Export imaging | sharp (compositing) + ag-psd/node-canvas (PSD/PSB) |
 | Tests | Vitest + Testing Library |
-| Packaging | electron-builder → **zip containing a standalone unsigned exe** (no installer) |
+| Packaging | electron-builder packages the unsigned Windows executable and its supporting files in a ZIP |
 
 ## Commands
 
@@ -57,7 +69,6 @@ docs/superpowers/plans/  v1 & v1.1–v2.0 implementation plans
 ## Notes
 
 - **No API key, ever** — OpenFreeMap is free and keyless. Tile source max zoom is 14; smaller crops exported very large derive higher zooms and are upscaled (the export dialog warns when this happens).
-- The exe ships unsigned — Windows shows a one-time SmartScreen prompt.
 - OSM data is ODbL-licensed: keep attribution in published work.
 - See `AGENTS.md` for agent-facing conventions and machine quirks.
 
