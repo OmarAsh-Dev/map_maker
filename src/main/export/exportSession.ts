@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import sharp from 'sharp'
 import { renderAttributionPng } from './attribution'
-import { compositeChunks, type CompositorChunk } from './compositor'
+import { compositeChunks, hasVisibleChunkPixels, type CompositorChunk } from './compositor'
 import { assemblePsd } from './psd'
 import { writeLargePsd } from './largePsd'
 
@@ -43,7 +43,7 @@ export class ExportSession {
   private readonly spec: ExportJobSpec
   private readonly onProgress: (p: ExportProgress) => void
   private readonly buckets = new Map<string, CompositorChunk[]>()
-  private readonly composited = new Map<string, Buffer>()
+  private readonly composited = new Map<string, Buffer | null>()
   private readonly inFlight = new Map<string, Promise<void>>()
   private readonly totalGroups: number
   private groupsDone = 0
@@ -77,14 +77,11 @@ export class ExportSession {
 
   private async compositeGroup(key: string, bucket: CompositorChunk[]): Promise<void> {
     try {
-      const png = await compositeChunks(
-        bucket,
-        this.spec.cols,
-        this.spec.rows,
-        this.spec.chunkPx,
-        this.spec.outWidth,
-        this.spec.outHeight
-      )
+      const { mode, container, cols, rows, chunkPx, outWidth, outHeight } = this.spec
+      const empty = mode === 'layered' && container === 'png-folder' &&
+        !(await hasVisibleChunkPixels(bucket, chunkPx, outWidth, outHeight))
+      if (this.cancelled) return
+      const png = empty ? null : await compositeChunks(bucket, cols, rows, chunkPx, outWidth, outHeight)
       if (this.cancelled) return
       this.composited.set(key, png)
       this.buckets.delete(key)
@@ -169,16 +166,22 @@ export class ExportSession {
       return
     }
 
+    const visibleGroups = this.spec.groups.filter((group) => this.composited.get(group.label) !== null)
+    if (visibleGroups.length === 0) {
+      const message = 'No visible layers in the selected area.'
+      this.fail(message)
+      throw new Error(message)
+    }
     await mkdir(this.spec.outPath, { recursive: true })
     const credit = this.spec.attribution
-    for (const group of this.spec.groups) {
+    for (const group of visibleGroups) {
       const png = this.composited.get(group.label)!
       await writeFile(
         join(this.spec.outPath, `${slugify(group.label)}.png`),
         group.embedAttribution && credit !== null ? await this.compositeAttribution(png, credit) : png
       )
     }
-    if (credit !== null && !this.spec.groups.some((group) => group.embedAttribution)) {
+    if (credit !== null && !visibleGroups.some((group) => group.embedAttribution)) {
       await writeFile(
         join(this.spec.outPath, 'Attribution.png'),
         await renderAttributionPng(

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readPsd } from 'ag-psd'
@@ -23,6 +23,13 @@ async function solidPng(r: number, g: number, b: number, size = 64): Promise<Buf
   })
     .png()
     .toBuffer()
+}
+
+function sparsePng(size: number, pixel?: { x: number; y: number; alpha: number }): Promise<Buffer> {
+  const rgba = Buffer.alloc(size * size * 4)
+  for (let i = 0; i < rgba.length; i += 4) rgba[i] = 200
+  if (pixel) rgba[(pixel.y * size + pixel.x) * 4 + 3] = pixel.alpha
+  return sharp(rgba, { raw: { width: size, height: size, channels: 4 } }).png().toBuffer()
 }
 
 async function writePng(name: string, r: number, g: number, b: number, size = 64): Promise<Buffer> {
@@ -170,6 +177,39 @@ describe('ExportSession layered mode', () => {
     const meta = await sharp(await readFile(join(outPath, 'Roads.png'))).metadata()
     expect(meta.width).toBe(32)
     expect(meta.height).toBe(32)
+  })
+
+  it('writes only PNG layers with visible pixels inside the crop, including faint pixels', async () => {
+    const outPath = join(dir, 'cropped-layers')
+    const spec = {
+      ...layeredSpec('png-folder', outPath), actualWidth: 16, actualHeight: 16, outWidth: 16, outHeight: 16,
+      groups: [
+        { id: 'road', label: 'Roads' }, { id: 'road', label: 'Roads labels' }, { id: 'water', label: 'Water' },
+      ],
+    }
+    const session = new ExportSession(spec, () => {})
+    await session.addChunk('Roads', { col: 0, row: 0, png: await sparsePng(32, { x: 8, y: 8, alpha: 1 }) })
+    await session.addChunk('Roads labels', { col: 0, row: 0, png: await sparsePng(32) })
+    await session.addChunk('Water', { col: 0, row: 0, png: await sparsePng(32, { x: 7, y: 8, alpha: 255 }) })
+    await session.finish()
+
+    expect(await readdir(outPath)).toEqual(['Roads.png'])
+    const road = await sharp(join(outPath, 'Roads.png')).raw().toBuffer()
+    expect(road[3]).toBe(1)
+  })
+
+  it('reports an empty PNG export when the crop has no visible layers', async () => {
+    const outPath = join(dir, 'empty-layers')
+    const spec = { ...layeredSpec('png-folder', outPath), attribution: 'Map credits' }
+    const events: ExportProgress[] = []
+    const session = new ExportSession(spec, collector(events))
+    const transparent = await sparsePng(32)
+    await session.addChunk('Roads', { col: 0, row: 0, png: transparent })
+    await session.addChunk('Roads labels', { col: 0, row: 0, png: transparent })
+
+    await expect(session.finish()).rejects.toThrow(/no visible layers/i)
+    expect(events.at(-1)).toMatchObject({ stage: 'error', message: 'No visible layers in the selected area.' })
+    await expect(stat(outPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('emits compositing per group, then assembling, then done', async () => {
@@ -424,6 +464,21 @@ describe('ExportSession attribution', () => {
     expect(satellite.subarray(0, 160 * 65 * 4)).toEqual(road.subarray(0, 160 * 65 * 4))
     expect(satellite.equals(road)).toBe(false)
     await expect(stat(join(outPath, 'Attribution.png'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('png-folder: keeps credits when the layer meant to contain them has no pixels', async () => {
+    const outPath = join(dir, 'satellite-layers')
+    const spec: ExportJobSpec = {
+      ...layeredSpec('png-folder', outPath),
+      groups: [{ id: 'background', label: 'Satellite', embedAttribution: true }, { id: 'road', label: 'Road' }],
+      attribution: 'Map credits',
+    }
+    const session = new ExportSession(spec, () => {})
+    await session.addChunk('Satellite', { png: await sparsePng(32), col: 0, row: 0 })
+    await session.addChunk('Road', { png: await solidPng(20, 40, 60, 32), col: 0, row: 0 })
+    await session.finish()
+
+    expect((await readdir(outPath)).sort()).toEqual(['Attribution.png', 'Road.png'])
   })
 
   it('png-folder: attribution null writes no Attribution.png', async () => {
