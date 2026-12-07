@@ -7,6 +7,7 @@ import CropOverlay from './CropOverlay'
 import { useExportStore } from '../stores/exportStore'
 
 function createFakeMap(scale = 1) {
+  const canvasContainer = document.createElement('div')
   // Simple linear projection: 1 deg lng = 100 px from x=500, 1 deg lat = -100 px from y=500
   return {
     project: vi.fn(([lng, lat]: [number, number]) => ({
@@ -18,6 +19,7 @@ function createFakeMap(scale = 1) {
       lat: (500 - y / scale) / 100,
     })),
     getZoom: vi.fn(() => 10),
+    getCanvasContainer: () => canvasContainer,
     on: vi.fn(),
     off: vi.fn(),
   } as unknown as MaplibreMap
@@ -47,6 +49,41 @@ afterEach(() => {
 })
 
 describe('CropOverlay', () => {
+  it('passes wheel zoom in either direction to the map while selecting an area', () => {
+    const { mapInstance, setCropBounds } = useExportStore.getState()
+    const bounds = { west: -1, north: 1, east: 1, south: -1 }
+    setCropBounds(bounds, 10)
+    const received = vi.fn((event: Event) => event.preventDefault())
+    mapInstance!.getCanvasContainer().addEventListener('wheel', received)
+    render(<CropOverlay />)
+
+    const handle = screen.getByTestId('crop-handle-se')
+    for (const deltaY of [-120, 120]) {
+      expect(fireEvent.wheel(handle, { deltaY, deltaMode: 1, clientX: 600, clientY: 550, shiftKey: true })).toBe(false)
+      expect(received).toHaveBeenLastCalledWith(expect.objectContaining({
+        deltaY, deltaMode: 1, clientX: 600, clientY: 550, shiftKey: true,
+      }))
+    }
+    expect(useExportStore.getState()).toMatchObject({ cropMode: true, cropBounds: bounds, cropZoom: 10 })
+  })
+
+  it('holds framing while a crop handle is dragged and resumes wheel zoom after cancellation', () => {
+    const { mapInstance, setCropBounds } = useExportStore.getState()
+    setCropBounds({ west: -1, north: 1, east: 1, south: -1 }, 10)
+    const received = vi.fn()
+    mapInstance!.getCanvasContainer().addEventListener('wheel', received)
+    render(<CropOverlay />)
+
+    const handle = screen.getByTestId('crop-handle-se')
+    fireEvent.pointerDown(handle, { button: 0, clientX: 600, clientY: 600, pointerId: 1 })
+    fireEvent.wheel(handle, { deltaY: -120 })
+    expect(received).not.toHaveBeenCalled()
+
+    fireEvent.pointerCancel(handle, { pointerId: 1 })
+    fireEvent.wheel(handle, { deltaY: 120 })
+    expect(received).toHaveBeenCalledOnce()
+  })
+
   it('renders 8 resize handles and live pixel dimensions when cropBounds is set in cropMode', () => {
     act(() => {
       useExportStore.getState().setCropBounds(

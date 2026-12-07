@@ -86,6 +86,29 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
   const [savedRect, setSavedRect] = useState<ScreenRect | null>(null)
 
   useLayoutEffect(() => {
+    if (!cropMode) {
+      dragStateRef.current = null
+      setDragRect(null)
+      return
+    }
+    const overlay = containerRef.current
+    if (!map || !overlay) return
+
+    const forwardWheel = (event: WheelEvent) => {
+      if (event.defaultPrevented) return
+      if (dragStateRef.current) {
+        event.preventDefault()
+        return
+      }
+      // MapLibre normally receives wheel events on the canvas under this overlay.
+      const zoomEvent = new WheelEvent('wheel', event)
+      if (!map.getCanvasContainer().dispatchEvent(zoomEvent)) event.preventDefault()
+    }
+    overlay.addEventListener('wheel', forwardWheel, { passive: false })
+    return () => overlay.removeEventListener('wheel', forwardWheel)
+  }, [cropMode, map])
+
+  useLayoutEffect(() => {
     if (!map || !bounds) {
       setSavedRect(null)
       return
@@ -154,10 +177,14 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
     setDragRect(computeDragRect(state, point))
   }
 
-  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const state = dragStateRef.current
+  const clearDrag = () => {
     dragStateRef.current = null
     setDragRect(null)
+  }
+
+  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = dragStateRef.current
+    clearDrag()
     if (!cropMode || !state) return
     const point = localPoint(event)
     const nextRect = computeDragRect(state, point)
@@ -192,6 +219,8 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
       onPointerDown={cropMode ? handlePointerDown : undefined}
       onPointerMove={cropMode ? handlePointerMove : undefined}
       onPointerUp={cropMode ? handlePointerUp : undefined}
+      onPointerCancel={clearDrag}
+      onLostPointerCapture={clearDrag}
     >
       {rect && (
         <div
@@ -225,9 +254,10 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
       {cropMode && !dragRect && (
         <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center">
           <span className="rounded bg-slate-900/80 px-3 py-1.5 text-sm text-white">
-            {savedRect
+            <span>{savedRect
               ? 'Drag handles to resize, drag inside to move, or drag outside to redraw'
-              : 'Drag on the map to select the export area'}
+              : 'Drag on the map to select the export area'}</span>
+            {' · Scroll to zoom'}
           </span>
         </div>
       )}
