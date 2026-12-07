@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import type { StyleSpecification } from 'maplibre-gl'
+import type { MapArea } from '../../main/mapArea'
 import App from './App'
 import { useMapStore } from './stores/mapStore'
 import { useExportStore } from './stores/exportStore'
@@ -18,14 +19,17 @@ const { mapInstances, FakeMap } = vi.hoisted(() => {
     setStyle = vi.fn()
     setMissingStyleImageResolver = vi.fn()
     setPixelRatio = vi.fn()
+    fitBounds = vi.fn(() => { this.zoom = 10 })
     jumpTo = vi.fn(({ zoom }: { zoom: number }) => {
       this.zoom = zoom
     })
     remove = vi.fn()
-    constructor({ container }: { container: HTMLElement }) {
+    constructor({ container, style }: { container: HTMLElement; style: unknown }) {
       this.container = container
+      this.initialStyle = style
       mapInstances.push(this)
     }
+    initialStyle: unknown
     getStyle = vi.fn<() => StyleSpecification | undefined>(() => undefined)
     getContainer() {
       return this.container
@@ -91,11 +95,86 @@ beforeEach(() => {
   }
   mapInstances.length = 0
   window.localStorage.removeItem('map-maker-theme')
-  useMapStore.setState({ style: null, layerMap: {}, selectedCategoryId: null })
+  useMapStore.setState(useMapStore.getInitialState())
+  useExportStore.setState(useExportStore.getInitialState())
 })
 
 afterEach(() => {
   cleanup()
+})
+
+describe('map area files', () => {
+  const bounds = { west: 31.20123456789, south: 30.011, east: 31.278, north: 30.05 }
+
+  it('saves and reopens the exact crop and style across a new map instance', async () => {
+    const saveMapArea = vi.fn(async (_area: MapArea) => true)
+    const openMapArea = vi.fn(async () => saveMapArea.mock.calls[0]?.[0])
+    Object.assign(window.api, { saveMapArea, openMapArea })
+    useMapStore.getState().setBasemap('satellite-labels', {})
+    useMapStore.getState().styleLoaded(STYLE_A, {})
+    const initial = render(<App />)
+    expect(screen.getByRole('button', { name: 'Save Map Area' })).toBeDisabled()
+    act(() => mapInstances[0].load())
+    fireEvent.change(screen.getByLabelText('Level of detail'), { target: { value: '2' } })
+    act(() => useExportStore.setState({ cropBounds: bounds, aspectRatio: '16:9' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save Map Area' }))
+    await screen.findByText('Map area saved.')
+    expect(saveMapArea).toHaveBeenCalledWith({
+      kind: 'map-maker-area', version: 1, bounds, style: STYLE_A, basemapUrl: 'satellite-labels',
+      detailLevel: 2, aspectRatio: '16:9', longEdgePx: 3840, referenceZoom: 14,
+    })
+
+    initial.unmount()
+    useMapStore.setState(useMapStore.getInitialState())
+    useExportStore.setState(useExportStore.getInitialState())
+    render(<App />)
+    act(() => mapInstances[1].load())
+    fireEvent.click(screen.getByRole('button', { name: 'Open Map Area' }))
+    await screen.findByText('Map area opened.')
+    expect(screen.getByLabelText('Basemap style')).toHaveValue('satellite-labels')
+    expect(screen.getByLabelText('Level of detail')).toHaveValue('2')
+    expect(useExportStore.getState()).toMatchObject({ cropBounds: bounds, aspectRatio: '16:9', sizePreset: '4K' })
+    expect(useMapStore.getState().style).toEqual(STYLE_A)
+    expect(mapInstances[1].fitBounds).not.toHaveBeenCalled()
+    expect(mapInstances[2].initialStyle).toEqual(STYLE_A)
+    act(() => mapInstances[2].load())
+    await waitFor(() => expect(mapInstances[2].fitBounds).toHaveBeenCalledWith(
+      [[bounds.west, bounds.south], [bounds.east, bounds.north]], expect.objectContaining({ duration: 0 })
+    ))
+    fireEvent.click(screen.getByRole('button', { name: 'Save Map Area' }))
+    await waitFor(() => expect(saveMapArea).toHaveBeenCalledTimes(2))
+    expect(saveMapArea.mock.calls[1][0]).toEqual(saveMapArea.mock.calls[0][0])
+  })
+
+  it('leaves the current crop and style in place when the area file is invalid', async () => {
+    Object.assign(window.api, { openMapArea: vi.fn().mockRejectedValue(new Error('Invalid map area bounds.')) })
+    useMapStore.getState().styleLoaded(STYLE_B, {})
+    useExportStore.getState().setCropBounds(bounds, 12)
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open Map Area' }))
+    expect(await screen.findByText('Invalid map area bounds.')).toHaveAttribute('role', 'alert')
+    expect(useMapStore.getState().style).toBe(STYLE_B)
+    expect(useExportStore.getState().cropBounds).toBe(bounds)
+  })
+
+  it('opens a saved area while the same basemap is still loading', async () => {
+    const area: MapArea = {
+      kind: 'map-maker-area', version: 1, bounds, style: STYLE_B,
+      basemapUrl: useMapStore.getState().basemapUrl, detailLevel: 0,
+      aspectRatio: 'free', longEdgePx: 2500, referenceZoom: 12,
+    }
+    Object.assign(window.api, { openMapArea: vi.fn().mockResolvedValue(area) })
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Map Area' }))
+    await screen.findByText('Map area opened.')
+    expect(mapInstances).toHaveLength(2)
+    expect(mapInstances[0].remove).toHaveBeenCalled()
+    expect(mapInstances[1].initialStyle).toEqual(STYLE_B)
+    act(() => mapInstances[1].load())
+    expect(mapInstances[1].fitBounds).toHaveBeenCalledOnce()
+    expect(useExportStore.getState()).toMatchObject({ sizePreset: 'custom', customLongEdge: 2500 })
+  })
 })
 
 it('shows the Map Maker title and logo only in the sidebar header', () => {

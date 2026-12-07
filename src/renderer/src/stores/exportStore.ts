@@ -2,22 +2,15 @@ import type { Map as MaplibreMap } from 'maplibre-gl'
 import { create } from 'zustand'
 import { MAX_EXPORT_PX, adjustBoundsToRatio } from '../lib/chunkPlan'
 import type { CropBounds } from '../lib/chunkPlan'
+import { ASPECT_RATIO_PRESETS } from '../lib/mapSettings'
+import type { AspectRatioId } from '../lib/mapSettings'
+
+export { ASPECT_RATIO_PRESETS } from '../lib/mapSettings'
+export type { AspectRatioId } from '../lib/mapSettings'
 
 export type ExportMode = 'flat' | 'layered'
 export type ExportContainer = 'psd' | 'png-folder'
 export type SizePresetId = '1080p' | '4K' | '8K' | '16K' | 'custom'
-export type AspectRatioId = 'free' | '16:9' | '9:16' | '1:1'
-
-export const ASPECT_RATIO_PRESETS: {
-  id: AspectRatioId
-  label: string
-  ratio: number | null
-}[] = [
-  { id: 'free', label: 'Free', ratio: null },
-  { id: '16:9', label: '16:9', ratio: 16 / 9 },
-  { id: '9:16', label: '9:16', ratio: 9 / 16 },
-  { id: '1:1', label: '1:1', ratio: 1 },
-]
 
 export const SIZE_PRESETS: { id: Exclude<SizePresetId, 'custom'>; label: string; longEdge: number }[] = [
   { id: '1080p', label: '1080p', longEdge: 1920 },
@@ -36,6 +29,10 @@ export function effectiveLongEdge(
 ): number {
   if (state.sizePreset === 'custom') return clampLongEdge(state.customLongEdge)
   return SIZE_PRESETS.find((preset) => preset.id === state.sizePreset)?.longEdge ?? 1920
+}
+
+export function effectiveCropZoom(state: Pick<ExportState, 'areaReferenceZoom' | 'mapInstance' | 'cropZoom'>): number | null {
+  return state.areaReferenceZoom ?? state.mapInstance?.getZoom() ?? state.cropZoom
 }
 
 export type ExportStatus =
@@ -58,6 +55,7 @@ export interface ExportState {
   cropMode: boolean
   cropBounds: CropBounds | null
   cropZoom: number | null
+  areaReferenceZoom: number | null
   dialogOpen: boolean
   mode: ExportMode
   container: ExportContainer
@@ -95,6 +93,7 @@ export const useExportStore = create<ExportState>()((set, get) => ({
   cropMode: false,
   cropBounds: null,
   cropZoom: null,
+  areaReferenceZoom: null,
   dialogOpen: false,
   mode: 'flat',
   container: 'psd',
@@ -115,7 +114,7 @@ export const useExportStore = create<ExportState>()((set, get) => ({
   setCropMode: (active) => set({ cropMode: active }),
   setCropBounds: (bounds, zoom) => {
     if (!bounds) {
-      set({ cropBounds: null, cropZoom: null })
+      set({ cropBounds: null, cropZoom: null, areaReferenceZoom: null })
       return
     }
     const preset = ASPECT_RATIO_PRESETS.find((entry) => entry.id === get().aspectRatio)
@@ -123,6 +122,7 @@ export const useExportStore = create<ExportState>()((set, get) => ({
       cropBounds:
         preset && preset.ratio !== null ? adjustBoundsToRatio(bounds, preset.ratio) : bounds,
       cropZoom: zoom ?? get().cropZoom,
+      areaReferenceZoom: null,
     })
   },
   setDialogOpen: (open) => set({ dialogOpen: open }),

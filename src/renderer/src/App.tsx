@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Map as MaplibreMap } from 'maplibre-gl'
+import type { MapArea } from '../../main/mapArea'
 import AppLogo from './components/AppLogo'
+import MapAreaControls from './components/MapAreaControls'
 import MapCanvas from './components/MapCanvas'
 import CropOverlay from './components/CropOverlay'
 import ExportDialog from './components/ExportDialog'
@@ -9,10 +11,11 @@ import CategoryDetailPanel from './components/sidebar/CategoryDetailPanel'
 import FeatureTree from './components/sidebar/FeatureTree'
 import SidebarScrollArea from './components/sidebar/SidebarScrollArea'
 import UpdateControl from './components/UpdateControl'
-import { MAX_DETAIL_LEVEL } from './lib/mapOptions'
-import { POSITRON_STYLE_URL, SATELLITE_BASEMAP, SATELLITE_LABELS_BASEMAP } from './lib/satelliteBasemaps'
+import type { CropBounds } from './lib/chunkPlan'
+import { buildLayerMapFromStyle } from './lib/layerMapBuilder'
+import { BASEMAP_STYLES, MAX_DETAIL_LEVEL } from './lib/mapSettings'
 import type { LayerMap } from './lib/styleMap'
-import { useExportStore } from './stores/exportStore'
+import { SIZE_PRESETS, useExportStore } from './stores/exportStore'
 import { useMapStore } from './stores/mapStore'
 import StyleVisibilityToggle from './components/sidebar/StyleVisibilityToggle'
 
@@ -30,30 +33,59 @@ function readTheme(): Theme {
   }
 }
 
-export const BASEMAP_STYLES: { label: string; url: string }[] = [
-  { label: 'Liberty', url: 'https://tiles.openfreemap.org/styles/liberty' },
-  { label: 'Bright', url: 'https://tiles.openfreemap.org/styles/bright' },
-  { label: 'Positron', url: POSITRON_STYLE_URL },
-  { label: 'Dark', url: 'https://tiles.openfreemap.org/styles/dark' },
-  { label: 'Fiord', url: 'https://tiles.openfreemap.org/styles/fiord' },
-  { label: 'Satellite', url: SATELLITE_BASEMAP },
-  { label: 'Satellite + Labels', url: SATELLITE_LABELS_BASEMAP },
-]
-
 function App() {
   const [theme, setTheme] = useState(readTheme)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [detailLevel, setDetailLevel] = useState(0)
+  const [areaToFrame, setAreaToFrame] = useState<CropBounds | null>(null)
+  const [mapAreaRevision, setMapAreaRevision] = useState(0)
   const selectedCategoryId = useMapStore((state) => state.selectedCategoryId)
   const basemapUrl = useMapStore((state) => state.basemapUrl)
   const cropMode = useExportStore((state) => state.cropMode)
   const cropBounds = useExportStore((state) => state.cropBounds)
+  const mapInstance = useExportStore((state) => state.mapInstance)
   const sidebarAction = sidebarCollapsed ? 'Expand map controls' : 'Collapse map controls'
   const usesWindowTitleBar = window.api?.usesWindowTitleBar
 
   useEffect(() => {
     if (usesWindowTitleBar) window.api.setWindowTheme(theme)
   }, [theme, usesWindowTitleBar])
+
+  useEffect(() => {
+    if (!mapInstance || !areaToFrame) return
+    const { west, south, east, north } = areaToFrame
+    mapInstance.fitBounds([[west, south], [east, north]], { bearing: 0, duration: 0, padding: 24 * 2 ** detailLevel })
+    setAreaToFrame(null)
+  }, [mapInstance, areaToFrame, detailLevel])
+
+  function changeDetailLevel(level: number) {
+    const { areaReferenceZoom } = useExportStore.getState()
+    if (areaReferenceZoom !== null) {
+      useExportStore.setState({ areaReferenceZoom: areaReferenceZoom + level - detailLevel })
+    }
+    setDetailLevel(level)
+  }
+
+  function openMapArea(area: MapArea) {
+    const map = useMapStore.getState()
+    const layerMap = buildLayerMapFromStyle(area.style)
+    const sizePreset = SIZE_PRESETS.find(({ longEdge }) => longEdge === area.longEdgePx)?.id ?? 'custom'
+    useExportStore.setState({
+      mapInstance: null,
+      cropMode: false,
+      cropBounds: area.bounds,
+      cropZoom: area.referenceZoom,
+      areaReferenceZoom: area.referenceZoom,
+      aspectRatio: area.aspectRatio,
+      sizePreset,
+      customLongEdge: area.longEdgePx,
+    })
+    map.styleLoaded(area.style, layerMap, area.basemapUrl)
+    setDetailLevel(area.detailLevel)
+    setAreaToFrame(area.bounds)
+    // Start with the saved style even if the previous basemap was still loading.
+    setMapAreaRevision((revision) => revision + 1)
+  }
 
   function toggleTheme() {
     const nextTheme = theme === 'light' ? 'dark' : 'light'
@@ -165,7 +197,7 @@ function App() {
               id="detail-level"
               aria-describedby="detail-level-help"
               value={detailLevel}
-              onChange={(event) => setDetailLevel(Number(event.target.value))}
+              onChange={(event) => changeDetailLevel(Number(event.target.value))}
               className="mt-1 w-full rounded border border-ui-edge bg-ui-field px-2 py-1 text-sm"
             >
               <option value={0}>Match map zoom</option>
@@ -177,6 +209,7 @@ function App() {
               Adds detail to the preview and exports while keeping the same area.
             </p>
           </div>
+          <MapAreaControls detailLevel={detailLevel} onOpen={openMapArea} />
           <PresetsBar />
           <StyleVisibilityToggle feature="Labels" />
           <StyleVisibilityToggle feature="Strokes" />
@@ -186,7 +219,7 @@ function App() {
       </aside>
       <div className="relative row-start-2 min-w-0">
         <MapCanvas
-          key={basemapUrl}
+          key={`${basemapUrl}:${mapAreaRevision}`}
           styleUrl={basemapUrl}
           detailLevel={detailLevel}
           onMapReady={handleMapReady}

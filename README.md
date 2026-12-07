@@ -14,6 +14,8 @@ Map Maker is an open-source Windows app for styling and cropping [OpenFreeMap](h
 2. Choose a basemap and style the feature categories in the sidebar. Click **Select area** and drag a crop rectangle on the map. Use **Clear selection** to remove the crop while keeping your map style.
 3. Click **Export**, choose your format and dimensions, and save the map.
 
+To reopen a crop later or share it with someone, choose **Save Map Area** after selecting it. **Open Map Area** restores the crop, style, detail level, and export dimensions from the `.mapmaker.json` file.
+
 For motion graphics, import the layered PSD into After Effects as a **Composition** to keep features such as roads, water, and labels on separate layers. The animation in the demo uses those exported layers. [Adobe’s PSD import guide](https://helpx.adobe.com/after-effects/desktop/import-files/import-still-images/preparing-importing-still-images.html)
 
 The Cairo sample includes a 1,280 × 720 PSD and the matching style preset. Extract the ZIP, choose **Import JSON** in the sidebar, and select `Cairo - Nile at dusk.json`. Map Maker saves and applies the style. Pan to Cairo to see the sample area. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).

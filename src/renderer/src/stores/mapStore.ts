@@ -4,8 +4,9 @@ import type { StoreApi, UseBoundStore } from 'zustand'
 import { applyCategoryPatch, areLabelsHidden, areStrokesHidden, withLabelsHidden, withStrokesHidden } from '../lib/styleMap'
 import type { CategoryPatch, LayerMap } from '../lib/styleMap'
 import { buildLayerMapFromStyle, prepareEditableStyle } from '../lib/layerMapBuilder'
+import { DEFAULT_STYLE_URL } from '../lib/mapSettings'
 
-export const DEFAULT_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
+export { DEFAULT_STYLE_URL } from '../lib/mapSettings'
 
 export interface MapStore {
   style: StyleSpecification | null
@@ -14,7 +15,7 @@ export interface MapStore {
   selectedCategoryId: string | null
   labelsHidden: boolean
   strokesHidden: boolean
-  styleLoaded(style: StyleSpecification, layerMap?: LayerMap): void
+  styleLoaded(style: StyleSpecification, layerMap?: LayerMap, basemapUrl?: string): void
   selectCategory(id: string | null): void
   patchCategory(categoryId: string, patch: CategoryPatch): void
   setBasemap(url: string, layerMap: LayerMap): void
@@ -29,13 +30,14 @@ export const useMapStore: UseBoundStore<StoreApi<MapStore>> = create<MapStore>()
   selectedCategoryId: null,
   labelsHidden: false,
   strokesHidden: false,
-  styleLoaded: (style, layerMap) => {
+  styleLoaded: (style, layerMap, basemapUrl) => {
     const editable = layerMap ? style : prepareEditableStyle(style)
     set({
       style: editable,
       layerMap: layerMap ?? buildLayerMapFromStyle(editable),
       labelsHidden: areLabelsHidden(editable),
       strokesHidden: areStrokesHidden(editable),
+      ...(basemapUrl !== undefined && { basemapUrl, selectedCategoryId: null }),
     })
   },
   selectCategory: (id) => set({ selectedCategoryId: id }),

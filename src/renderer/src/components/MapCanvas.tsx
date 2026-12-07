@@ -71,7 +71,10 @@ export default function MapCanvas({ styleUrl, detailLevel, onMapReady }: MapCanv
         onMapReadyRef.current(map)
       })
     }
-    if (styleUrl === SATELLITE_LABELS_BASEMAP) {
+    const activeStyle = useMapStore.getState().style
+    if (activeStyle) {
+      mount(activeStyle)
+    } else if (styleUrl === SATELLITE_LABELS_BASEMAP) {
       void fetch(POSITRON_STYLE_URL, { signal: controller.signal })
         .then((response) => {
           if (!response.ok) throw new Error('OpenFreeMap style request failed.')

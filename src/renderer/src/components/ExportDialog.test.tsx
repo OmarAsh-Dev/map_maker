@@ -63,6 +63,7 @@ beforeEach(() => {
     cropMode: false,
     cropBounds: null,
     cropZoom: null,
+    areaReferenceZoom: null,
     dialogOpen: true,
     mode: 'flat',
     container: 'psd',
@@ -229,10 +230,14 @@ describe('ExportDialog', () => {
     expect(useExportStore.getState().status).toBe('done')
   })
 
-  it('exports using the current preview zoom if the map was zoomed after selecting the crop', async () => {
+  it.each([
+    ['a new crop uses the current preview zoom', null, 12],
+    ['a reopened area uses its saved reference zoom', 10, 10],
+  ] as const)('%s', async (_case, areaReferenceZoom, expectedZoom) => {
     useExportStore.setState({
       cropBounds: BOUNDS,
       cropZoom: 10,
+      areaReferenceZoom,
       mapInstance: { getZoom: () => 12 } as NonNullable<ReturnType<typeof useExportStore.getState>['mapInstance']>,
     })
     const user = userEvent.setup()
@@ -241,7 +246,7 @@ describe('ExportDialog', () => {
     await waitFor(() => expect(useExportStore.getState().status).toBe('done'))
     expect(rendererOptionsMock).toHaveBeenLastCalledWith({
       chunkPx: 2048,
-      pixelRatio: Math.pow(2, planChunks(BOUNDS, 3840).zoom - 12),
+      pixelRatio: Math.pow(2, planChunks(BOUNDS, 3840).zoom - expectedZoom),
     })
   })
 

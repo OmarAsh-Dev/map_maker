@@ -1,9 +1,7 @@
 import type { RasterSourceSpecification, StyleSpecification } from 'maplibre-gl'
 import { buildLayerMapFromStyle } from './layerMapBuilder'
 
-export const SATELLITE_BASEMAP = 'satellite'
-export const SATELLITE_LABELS_BASEMAP = 'satellite-labels'
-export const POSITRON_STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
+export { POSITRON_STYLE_URL, SATELLITE_BASEMAP, SATELLITE_LABELS_BASEMAP } from './mapSettings'
 export const SATELLITE_SOURCE_ID = 'eox-satellite-2016'
 export const OSM_ATTRIBUTION = '© OpenStreetMap contributors'
 

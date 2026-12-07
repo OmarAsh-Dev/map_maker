@@ -6,6 +6,7 @@ import { buildLayerMapFromStyle } from '../lib/layerMapBuilder'
 import { createSatelliteStyle, isSatelliteImageryVisible, satelliteWillUpscale } from '../lib/satelliteBasemaps'
 import {
   ASPECT_RATIO_PRESETS,
+  effectiveCropZoom,
   effectiveLongEdge,
   SIZE_PRESETS,
   useExportStore,
@@ -137,7 +138,7 @@ export default function ExportDialog() {
         layerMap: satelliteOnly ? buildLayerMapFromStyle(exportStyle) : layerMap,
         outPath,
         attribution: state.attribution,
-        cropZoom: state.mapInstance?.getZoom() ?? state.cropZoom,
+        cropZoom: effectiveCropZoom(state),
         onProgress: (done, total) => useExportStore.getState().setRenderProgress(done, total),
         signal: controller.signal,
       })

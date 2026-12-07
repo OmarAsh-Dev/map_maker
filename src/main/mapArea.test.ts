@@ -1,0 +1,53 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { parseMapArea, readMapAreaFile, serializeMapArea, writeMapAreaFile } from './mapArea'
+
+const AREA = {
+  kind: 'map-maker-area',
+  version: 1,
+  basemapUrl: 'https://tiles.openfreemap.org/styles/liberty',
+  detailLevel: 2,
+  bounds: { west: 31.20123456789, south: 30.011, east: 31.278, north: 30.05 },
+  referenceZoom: 14.25,
+  aspectRatio: '16:9',
+  longEdgePx: 3840,
+  style: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background' }] },
+}
+
+describe('Map Maker area files', () => {
+  it('round-trips the crop and the complete style without changing the bounds', () => {
+    expect(parseMapArea(`\uFEFF${serializeMapArea(AREA)}`)).toEqual(AREA)
+  })
+
+  it('reopens one portable file and can replace a previously saved area', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'map-maker-area-'))
+    try {
+      const path = join(directory, 'Nile at dusk.mapmaker.json')
+      await writeMapAreaFile(path, serializeMapArea(AREA))
+      expect(await readMapAreaFile(path)).toEqual(AREA)
+      const updated = { ...AREA, longEdgePx: 1920 }
+      await writeMapAreaFile(path, serializeMapArea(updated))
+      expect(await readMapAreaFile(path)).toEqual(updated)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    [{ version: 2 }, /version/],
+    [{ bounds: { ...AREA.bounds, east: AREA.bounds.west } }, /bounds/],
+    [{ basemapUrl: 'https://example.com' }, /basemap/],
+    [{ detailLevel: 5 }, /detail/],
+    [{ referenceZoom: Infinity }, /zoom/],
+    [{ longEdgePx: 16385 }, /size/],
+    [{ style: { ...AREA.style, layers: [null] } }, /layer/],
+  ])('rejects invalid area data %j', (patch, error) => {
+    expect(() => serializeMapArea({ ...AREA, ...patch })).toThrow(error)
+  })
+
+  it('distinguishes the existing style preset format from an area file', () => {
+    expect(() => parseMapArea(JSON.stringify(AREA.style))).toThrow(/style preset/)
+  })
+})

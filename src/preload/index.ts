@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ExportJobSpec, ExportProgress } from '../main/export/exportSession'
 import type { ImportedPreset } from '../main/presets'
+import type { MapArea } from '../main/mapArea'
 import type { UpdateStatus } from '../main/updateController'
 
 export interface PresetMeta {
@@ -34,6 +35,8 @@ const api = {
   exportPreset: (name: string): Promise<boolean> => ipcRenderer.invoke('presets:export', name),
   exportCurrentStyle: (styleJson: string): Promise<boolean> =>
     ipcRenderer.invoke('presets:export-current', styleJson),
+  saveMapArea: (area: MapArea): Promise<boolean> => ipcRenderer.invoke('map-area:save', area),
+  openMapArea: (): Promise<MapArea | null> => ipcRenderer.invoke('map-area:open'),
   beginExport: (spec: ExportJobSpec): void => {
     void ipcRenderer.invoke('export:begin', spec)
   },

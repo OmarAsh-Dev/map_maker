@@ -71,3 +71,11 @@ it('uses native dialogs for preset import and export without passing filesystem 
   api.exportCurrentStyle('{}')
   expect(ipcRenderer.invoke).toHaveBeenCalledWith('presets:export-current', '{}')
 })
+
+it('sends map area data through the dedicated save and open channels', () => {
+  const area = { kind: 'map-maker-area', version: 1 }
+  api.saveMapArea(area)
+  expect(ipcRenderer.invoke).toHaveBeenCalledWith('map-area:save', area)
+  api.openMapArea()
+  expect(ipcRenderer.invoke).toHaveBeenCalledWith('map-area:open')
+})

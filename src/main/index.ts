@@ -2,10 +2,12 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'path'
 import { registerExportIpc } from './ipc'
+import { readMapAreaFile, serializeMapArea, writeMapAreaFile } from './mapArea'
 import { PresetStore, validatePresetStyle } from './presets'
 import { registerUpdateIpc } from './updates'
 
 const PRESET_FILTERS = [{ name: 'Style preset', extensions: ['json'] }]
+const MAP_AREA_FILTERS = [{ name: 'Map Maker area', extensions: ['json'] }]
 const TITLE_BAR_OVERLAY = { height: 32, color: '#00000000', symbolColor: '#edf4fc' }
 
 app.setName('Map Maker')
@@ -54,6 +56,30 @@ function registerIpcHandlers(): void {
     if (!window) return false
     validatePresetStyle(styleJson)
     return exportPresetFile(window, 'map-style.json', styleJson)
+  })
+  ipcMain.handle('map-area:save', async (event, area: unknown) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window) return false
+    const json = serializeMapArea(area)
+    const result = await dialog.showSaveDialog(window, {
+      title: 'Save Map Area',
+      defaultPath: 'map-area.mapmaker.json',
+      filters: MAP_AREA_FILTERS,
+    })
+    if (result.canceled || !result.filePath) return false
+    await writeMapAreaFile(result.filePath, json)
+    return true
+  })
+  ipcMain.handle('map-area:open', async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window) return null
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Open Map Area',
+      filters: MAP_AREA_FILTERS,
+      properties: ['openFile'],
+    })
+    const filePath = result.filePaths[0]
+    return result.canceled || !filePath ? null : readMapAreaFile(filePath)
   })
   ipcMain.on('window:set-theme', (event, theme: unknown) => {
     if (process.platform !== 'win32' || (theme !== 'light' && theme !== 'dark')) return
