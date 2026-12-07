@@ -117,6 +117,22 @@ describe('ExportDialog', () => {
     expect(screen.getByText(/exceeds the satellite imagery’s native detail/)).toBeVisible()
   })
 
+  it('keeps the Esri source and its required credit when exporting imagery only', async () => {
+    const style = createSatelliteStyle(undefined, 'esri')
+    useMapStore.setState({ style })
+    useExportStore.setState({ cropBounds: BOUNDS, attribution: false })
+    const user = userEvent.setup()
+    render(<ExportDialog />)
+
+    await user.click(screen.getByRole('checkbox', { name: 'Satellite imagery only' }))
+    expect(screen.getByRole('checkbox', { name: 'Include attribution' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Export' }))
+
+    await waitFor(() => expect(api.finishExport).toHaveBeenCalledTimes(1))
+    expect(ensureStyleMock).toHaveBeenLastCalledWith(style, expect.any(AbortSignal))
+    expect(api.beginExport.mock.calls[0][0].attribution).toMatch(/^Source: Esri, Vantor/)
+  })
+
   it('describes matching the preview even when output resolution derives a higher zoom', () => {
     useExportStore.setState({ cropBounds: BOUNDS, cropZoom: 10 })
     render(<ExportDialog />)

@@ -379,7 +379,23 @@ describe('basemap selection', () => {
     const select = screen.getByLabelText('Basemap style') as HTMLSelectElement
     expect(select.value).toBe('https://tiles.openfreemap.org/styles/liberty')
     const labels = Array.from(select.options).map((option) => option.textContent)
-    expect(labels).toEqual(['Liberty', 'Bright', 'Positron', 'Dark', 'Fiord', 'Satellite', 'Satellite + Labels'])
+    expect(labels).toEqual([
+      'Liberty', 'Bright', 'Positron', 'Dark', 'Fiord', 'Satellite', 'Satellite + Labels',
+      'Esri World Imagery', 'Esri World Imagery + Labels',
+    ])
+  })
+
+  it('mounts the satellite preview with the Esri style and shows its imagery credit', () => {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText('Basemap style'), { target: { value: 'esri-satellite' } })
+
+    const map = mapInstances.at(-1)!
+    expect(map.initialStyle).toMatchObject({
+      sources: { 'esri-world-imagery': { type: 'raster' } },
+    })
+    map.getStyle.mockReturnValue(map.initialStyle as StyleSpecification)
+    act(() => map.load())
+    expect(screen.getByText(/Source: Esri, Vantor/)).toBeVisible()
   })
 
   it('remounts MapCanvas for the chosen style and resets the store overrides', () => {

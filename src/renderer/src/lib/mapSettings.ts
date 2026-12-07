@@ -8,14 +8,22 @@ export const MIN_MAP_ZOOM = -2
 export const MAX_MAP_ZOOM = 22
 export const MAX_RENDER_ZOOM = MAX_MAP_ZOOM + MAX_DETAIL_LEVEL
 
+export const SATELLITE_BASEMAPS = [
+  { label: 'Satellite', url: SATELLITE_BASEMAP, provider: 'eox', withLabels: false },
+  { label: 'Satellite + Labels', url: SATELLITE_LABELS_BASEMAP, provider: 'eox', withLabels: true },
+  { label: 'Esri World Imagery', url: 'esri-satellite', provider: 'esri', withLabels: false },
+  { label: 'Esri World Imagery + Labels', url: 'esri-satellite-labels', provider: 'esri', withLabels: true },
+] as const
+
+export type SatelliteProvider = (typeof SATELLITE_BASEMAPS)[number]['provider']
+
 export const BASEMAP_STYLES = [
   { label: 'Liberty', url: DEFAULT_STYLE_URL },
   { label: 'Bright', url: 'https://tiles.openfreemap.org/styles/bright' },
   { label: 'Positron', url: POSITRON_STYLE_URL },
   { label: 'Dark', url: 'https://tiles.openfreemap.org/styles/dark' },
   { label: 'Fiord', url: 'https://tiles.openfreemap.org/styles/fiord' },
-  { label: 'Satellite', url: SATELLITE_BASEMAP },
-  { label: 'Satellite + Labels', url: SATELLITE_LABELS_BASEMAP },
+  ...SATELLITE_BASEMAPS,
 ]
 
 export const ASPECT_RATIO_PRESETS = [

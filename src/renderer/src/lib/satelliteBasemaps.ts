@@ -1,25 +1,43 @@
 import type { RasterSourceSpecification, StyleSpecification } from 'maplibre-gl'
 import { buildLayerMapFromStyle } from './layerMapBuilder'
+import type { SatelliteProvider } from './mapSettings'
 
 export { POSITRON_STYLE_URL, SATELLITE_BASEMAP, SATELLITE_LABELS_BASEMAP } from './mapSettings'
 export const SATELLITE_SOURCE_ID = 'eox-satellite-2016'
 export const OSM_ATTRIBUTION = '© OpenStreetMap contributors'
 
-const SATELLITE_ATTRIBUTION = 'EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)'
-const SATELLITE_SOURCE: RasterSourceSpecification = {
-  type: 'raster',
-  tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg'],
-  tileSize: 256,
-  maxzoom: 14,
-  attribution: SATELLITE_ATTRIBUTION,
-}
+const SATELLITE_PROVIDERS = {
+  eox: {
+    id: SATELLITE_SOURCE_ID,
+    name: 'Satellite',
+    source: {
+      type: 'raster',
+      tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg'],
+      tileSize: 256,
+      maxzoom: 14,
+      attribution: 'EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)',
+    },
+  },
+  esri: {
+    id: 'esri-world-imagery',
+    name: 'Esri World Imagery',
+    source: {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256,
+      maxzoom: 23,
+      attribution: 'Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community',
+    },
+  },
+} satisfies Record<SatelliteProvider, { id: string; name: string; source: RasterSourceSpecification }>
 
-export function createSatelliteStyle(overlay?: StyleSpecification): StyleSpecification {
+export function createSatelliteStyle(overlay?: StyleSpecification, provider: SatelliteProvider = 'eox'): StyleSpecification {
+  const { id, name, source } = SATELLITE_PROVIDERS[provider]
   const style: StyleSpecification = {
     version: 8,
-    name: overlay ? 'Satellite + Labels' : 'Satellite',
-    sources: { [SATELLITE_SOURCE_ID]: SATELLITE_SOURCE },
-    layers: [{ id: 'satellite-imagery', type: 'raster', source: SATELLITE_SOURCE_ID }],
+    name: overlay ? `${name} + Labels` : name,
+    sources: { [id]: source },
+    layers: [{ id: 'satellite-imagery', type: 'raster', source: id }],
   }
   if (!overlay) return style
 
@@ -42,9 +60,22 @@ export function createSatelliteStyle(overlay?: StyleSpecification): StyleSpecifi
   return style
 }
 
+export function createSatelliteOnlyStyle(style: StyleSpecification | null): StyleSpecification {
+  const provider = (Object.keys(SATELLITE_PROVIDERS) as SatelliteProvider[]).find(
+    (key) => style?.sources[SATELLITE_PROVIDERS[key].id]?.type === 'raster',
+  )
+  return createSatelliteStyle(undefined, provider)
+}
+
+function visibleSatelliteProviders(style: StyleSpecification | null) {
+  return Object.values(SATELLITE_PROVIDERS).filter(({ id }) =>
+    style?.layers.some((layer) =>
+      layer.type === 'raster' && layer.source === id &&
+      layer.layout?.visibility !== 'none' && layer.paint?.['raster-opacity'] !== 0))
+}
+
 export function isSatelliteImageryVisible(style: StyleSpecification | null): boolean {
-  return Boolean(style?.layers.some((layer) => layer.type === 'raster' && layer.source === SATELLITE_SOURCE_ID &&
-    layer.layout?.visibility !== 'none' && layer.paint?.['raster-opacity'] !== 0))
+  return visibleSatelliteProviders(style).length > 0
 }
 
 export function isSatelliteImageryOnly(style: StyleSpecification): boolean {
@@ -53,19 +84,24 @@ export function isSatelliteImageryOnly(style: StyleSpecification): boolean {
 }
 
 export function satelliteExportAttribution(style: StyleSpecification | null): string | null {
-  if (!style || !isSatelliteImageryVisible(style)) return null
+  if (!style) return null
+  const credits = visibleSatelliteProviders(style).map(({ source }) => source.attribution)
+  if (credits.length === 0) return null
   const hasOpenFreeMap = style.layers.some((layer) => {
     if (!('source' in layer) || layer.layout?.visibility === 'none') return false
     const source = style.sources[layer.source]
     return source?.type === 'vector' && source.url?.startsWith('https://tiles.openfreemap.org/')
   })
-  return hasOpenFreeMap ? `${SATELLITE_ATTRIBUTION}\n${OSM_ATTRIBUTION}` : SATELLITE_ATTRIBUTION
+  if (hasOpenFreeMap) credits.push(`© OpenMapTiles · ${OSM_ATTRIBUTION}`)
+  return credits.join('\n')
 }
 
 export function satelliteWillUpscale(style: StyleSpecification | null, exportZoom: number): boolean {
-  const source = style?.sources[SATELLITE_SOURCE_ID]
-  if (source?.type !== 'raster' || !isSatelliteImageryVisible(style)) return false
-  // The export planner uses a 512px zoom-zero world. The EOX pyramid starts with 256px.
-  const nativeZoom = (source.maxzoom ?? 14) + Math.log2((source.tileSize ?? 256) / 512)
-  return exportZoom > nativeZoom
+  return visibleSatelliteProviders(style).some(({ id, source: defaults }) => {
+    const source = style?.sources[id]
+    if (source?.type !== 'raster') return false
+    // The export planner uses a 512px zoom-zero world.
+    const nativeZoom = (source.maxzoom ?? defaults.maxzoom) + Math.log2((source.tileSize ?? defaults.tileSize) / 512)
+    return exportZoom > nativeZoom
+  })
 }

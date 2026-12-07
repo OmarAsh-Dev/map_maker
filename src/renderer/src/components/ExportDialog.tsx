@@ -3,7 +3,7 @@ import type { ChangeEvent } from 'react'
 import { MAX_EXPORT_PX, planChunks } from '../lib/chunkPlan'
 import { runExport } from '../lib/exportEngine'
 import { buildLayerMapFromStyle } from '../lib/layerMapBuilder'
-import { createSatelliteStyle, isSatelliteImageryVisible, satelliteWillUpscale } from '../lib/satelliteBasemaps'
+import { createSatelliteOnlyStyle, isSatelliteImageryVisible, satelliteWillUpscale } from '../lib/satelliteBasemaps'
 import {
   ASPECT_RATIO_PRESETS,
   effectiveCropZoom,
@@ -90,7 +90,7 @@ export default function ExportDialog({ exportZoomOffset = 0 }: { exportZoomOffse
 
   const longEdge = effectiveLongEdge({ sizePreset, customLongEdge })
   const dims = cropBounds ? planChunks(cropBounds, longEdge) : null
-  const exportStyle = satelliteOnly ? createSatelliteStyle() : style
+  const exportStyle = satelliteOnly ? createSatelliteOnlyStyle(style) : style
   const includeRequiredAttribution = isSatelliteImageryVisible(exportStyle)
   const percent = progressPercent(status, renderDone, renderTotal, compositeDone, compositeTotal)
   const line = statusText(status, renderDone, renderTotal, compositeDone, compositeTotal, outputPath, message)

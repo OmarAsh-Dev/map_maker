@@ -4,7 +4,8 @@ import type { StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { createMapOptions } from '../lib/mapOptions'
-import { createSatelliteStyle, POSITRON_STYLE_URL, satelliteExportAttribution, SATELLITE_BASEMAP, SATELLITE_LABELS_BASEMAP } from '../lib/satelliteBasemaps'
+import { POSITRON_STYLE_URL, SATELLITE_BASEMAPS } from '../lib/mapSettings'
+import { createSatelliteStyle, satelliteExportAttribution } from '../lib/satelliteBasemaps'
 import { styleForRendering } from '../lib/styleMap'
 import { registerSpriteTint } from '../lib/spriteTint'
 import { useMapStore } from '../stores/mapStore'
@@ -72,20 +73,21 @@ export default function MapCanvas({ styleUrl, detailLevel, onMapReady }: MapCanv
       })
     }
     const activeStyle = useMapStore.getState().style
+    const satellite = SATELLITE_BASEMAPS.find(({ url }) => url === styleUrl)
     if (activeStyle) {
       mount(activeStyle)
-    } else if (styleUrl === SATELLITE_LABELS_BASEMAP) {
+    } else if (satellite?.withLabels) {
       void fetch(POSITRON_STYLE_URL, { signal: controller.signal })
         .then((response) => {
           if (!response.ok) throw new Error('OpenFreeMap style request failed.')
           return response.json() as Promise<StyleSpecification>
         })
-        .then((overlay) => mount(createSatelliteStyle(overlay)))
+        .then((overlay) => mount(createSatelliteStyle(overlay, satellite.provider)))
         .catch(() => {
           if (!controller.signal.aborted) setOverlayError(true)
         })
     } else {
-      mount(styleUrl === SATELLITE_BASEMAP ? createSatelliteStyle() : styleUrl)
+      mount(satellite ? createSatelliteStyle(undefined, satellite.provider) : styleUrl)
     }
     return () => {
       controller.abort()

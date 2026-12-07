@@ -42,7 +42,7 @@ describe('satellite basemaps', () => {
   it('requires credit for the satellite source and adds OpenStreetMap credit for the overlay', () => {
     expect(satelliteExportAttribution(createSatelliteStyle())?.split('\n')).toHaveLength(1)
     const style = createSatelliteStyle(OVERLAY)
-    expect(satelliteExportAttribution(style)).toMatch(/EOxCloudless.+2016 & 2017\)\n© OpenStreetMap contributors/)
+    expect(satelliteExportAttribution(style)).toMatch(/EOxCloudless.+2016 & 2017\)\n© OpenMapTiles · © OpenStreetMap contributors/)
     style.layers[0] = { ...style.layers[0], layout: { visibility: 'none' } }
     expect(satelliteExportAttribution(style)).toBeNull()
   })
@@ -52,5 +52,22 @@ describe('satellite basemaps', () => {
     expect(satelliteWillUpscale(style, 13)).toBe(false)
     expect(satelliteWillUpscale(style, 13.1)).toBe(true)
     expect(satelliteWillUpscale(OVERLAY, 20)).toBe(false)
+  })
+
+  it('adds keyless Esri imagery with optional editable overlays and source-specific attribution', () => {
+    const plain = createSatelliteStyle(undefined, 'esri')
+    expect(plain.sources['esri-world-imagery']).toMatchObject({
+      type: 'raster', tileSize: 256, maxzoom: 23,
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+    })
+    expect(plain.layers).toEqual([{ id: 'satellite-imagery', type: 'raster', source: 'esri-world-imagery' }])
+    expect(satelliteExportAttribution(plain)).toBe('Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community')
+    expect(satelliteWillUpscale(plain, 22)).toBe(false)
+    expect(satelliteWillUpscale(plain, 22.1)).toBe(true)
+
+    const hybrid = createSatelliteStyle(OVERLAY, 'esri')
+    expect(hybrid.layers.map(({ id }) => id)).toEqual(['satellite-imagery', 'highway_major', 'label_city'])
+    expect(exportGroups(buildLayerMapFromStyle(hybrid), hybrid)[0]).toEqual({ id: 'background', label: 'Satellite', geometryOnly: true })
+    expect(satelliteExportAttribution(hybrid)).toContain('\n© OpenMapTiles · © OpenStreetMap contributors')
   })
 })
