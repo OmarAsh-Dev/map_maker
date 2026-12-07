@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import { CATEGORY_GROUPS } from './categories'
-import { applyCategoryPatch, normalizeColorToHex, readCategory, styleForRendering } from './styleMap'
+import { applyCategoryPatch, normalizeColorToHex, readCategory, styleForRendering, withStrokesHidden } from './styleMap'
 import type { LayerMap } from './styleMap'
 
 const FIXTURE_MAP: LayerMap = {
@@ -27,6 +27,29 @@ function layoutOf(style: StyleSpecification, id: string): Record<string, unknown
   const layer = style.layers.find((entry) => entry.id === id) as unknown as { layout?: Record<string, unknown> }
   return layer?.layout ?? {}
 }
+
+it('suppresses native and generated outlines without removing their map features', () => {
+  const style: StyleSpecification = {
+    ...baseStyle,
+    layers: [...baseStyle.layers,
+      { id: 'river', type: 'line', source: 'osm' },
+      { id: 'poi-circle', type: 'circle', source: 'osm', paint: { 'circle-stroke-width': 2 } },
+    ],
+  }
+  const layerMap = { ...FIXTURE_MAP, water: { ...FIXTURE_MAP.water, fill: ['water-fill', 'river'] } }
+  const edited = applyCategoryPatch(style, layerMap, 'water', { geometryStroke: '#aabbcc' })
+  const saved = withStrokesHidden(edited, true)
+  const rendered = styleForRendering(saved)
+
+  expect(rendered.layers.map((layer) => layer.id)).toEqual(style.layers.map((layer) => layer.id))
+  expect(layoutOf(rendered, 'road-highway-casing').visibility).toBe('none')
+  expect(layoutOf(rendered, 'road-highway').visibility).toBeUndefined()
+  expect(paintOf(rendered, 'water-fill')).toEqual(paintOf(style, 'water-fill'))
+  expect(paintOf(rendered, 'poi-circle')['circle-stroke-width']).toBeUndefined()
+  expect(paintOf(rendered, 'water-label')['text-halo-color']).toBeUndefined()
+  expect(layoutOf(rendered, 'water-label')['text-field']).toBe('{name}')
+  expect(styleForRendering(withStrokesHidden(saved, false)).layers).toEqual(styleForRendering(edited).layers)
+})
 
 describe('background layer type mapping', () => {
   const bgStyle = {

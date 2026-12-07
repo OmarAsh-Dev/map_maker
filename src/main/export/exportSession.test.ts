@@ -405,6 +405,27 @@ describe('ExportSession attribution', () => {
     expect(lit).toBeGreaterThan(0)
   })
 
+  it('png-folder: credits the satellite image directly without altering the road layer', async () => {
+    const outPath = join(dir, 'satellite-layers')
+    const spec: ExportJobSpec = {
+      ...layeredSpec('png-folder', outPath), cols: 1, rows: 1, chunkPx: 160,
+      actualWidth: 160, actualHeight: 160, outWidth: 160, outHeight: 160,
+      groups: [{ id: 'background', label: 'Satellite', embedAttribution: true }, { id: 'road', label: 'Road' }],
+      attribution: 'EOxCloudless by EOX\n© OpenStreetMap contributors',
+    }
+    const session = new ExportSession(spec, () => {})
+    const tile = await solidPng(20, 40, 60, 160)
+    await session.addChunk('Satellite', { png: tile, col: 0, row: 0 })
+    await session.addChunk('Road', { png: tile, col: 0, row: 0 })
+    await session.finish()
+
+    const satellite = await sharp(join(outPath, 'Satellite.png')).raw().toBuffer()
+    const road = await sharp(join(outPath, 'Road.png')).raw().toBuffer()
+    expect(satellite.subarray(0, 160 * 65 * 4)).toEqual(road.subarray(0, 160 * 65 * 4))
+    expect(satellite.equals(road)).toBe(false)
+    await expect(stat(join(outPath, 'Attribution.png'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('png-folder: attribution null writes no Attribution.png', async () => {
     const outPath = join(dir, 'layers')
     await mkdir(outPath)

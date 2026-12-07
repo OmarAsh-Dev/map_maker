@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import type { StyleSpecification } from 'maplibre-gl'
-import LabelsToggle from './LabelsToggle'
+import StyleVisibilityToggle from './StyleVisibilityToggle'
 import { useMapStore } from '../../stores/mapStore'
 import { styleForRendering } from '../../lib/styleMap'
 
@@ -52,13 +52,13 @@ describe('LabelsToggle', () => {
   })
 
   it('renders a checked Labels toggle by default (labels visible)', () => {
-    render(<LabelsToggle />)
+    render(<StyleVisibilityToggle feature="Labels" />)
     const box = screen.getByRole('checkbox', { name: /labels/i }) as HTMLInputElement
     expect(box.checked).toBe(true)
   })
 
   it('hides every category label layer when checked', () => {
-    render(<LabelsToggle />)
+    render(<StyleVisibilityToggle feature="Labels" />)
     const box = screen.getByRole('checkbox', { name: /labels/i })
     act(() => {
       box.click()
@@ -79,7 +79,7 @@ describe('LabelsToggle', () => {
     act(() => {
       hidden(true)
     })
-    render(<LabelsToggle />)
+    render(<StyleVisibilityToggle feature="Labels" />)
     const box = screen.getByRole('checkbox', { name: /labels/i })
     act(() => {
       box.click()

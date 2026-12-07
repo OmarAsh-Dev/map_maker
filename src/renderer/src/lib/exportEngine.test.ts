@@ -14,6 +14,8 @@ import type { PassKind } from './maskPasses'
 import { exportScaleFactor, runExport } from './exportEngine'
 import type { ExportChunkImage, ExportRenderer } from './exportEngine'
 import { ExportSession } from '../../../main/export/exportSession'
+import { buildLayerMapFromStyle } from './layerMapBuilder'
+import { createSatelliteStyle } from './satelliteBasemaps'
 import type { ExportJobSpec } from '../../../main/export/exportSession'
 
 const { createChunkRenderer } = vi.hoisted(() => ({ createChunkRenderer: vi.fn() }))
@@ -101,6 +103,20 @@ function baseOpts(overrides?: Partial<Parameters<typeof runExport>[0]>) {
 }
 
 describe('runExport', () => {
+  it.each(['flat', 'layered'] as const)('embeds the required satellite credit in a %s export', async (mode) => {
+    const { renderer, calls } = createFakeRenderer()
+    const style = createSatelliteStyle()
+    await runExport(baseOpts({ mode, style, layerMap: buildLayerMapFromStyle(style), renderer, attribution: false }))
+
+    expect(fakeApi.beginExport.mock.calls[0][0].attribution).toMatch(/^EOxCloudless /)
+    if (mode === 'layered') {
+      expect(fakeApi.beginExport.mock.calls[0][0].groups).toEqual([
+        { id: 'background', label: 'Satellite', embedAttribution: true },
+      ])
+      expect(calls.every(({ pass }) => pass.type === 'geometry')).toBe(true)
+    }
+  })
+
   it.each([
     [4096, undefined],
     [8192, 300_000],

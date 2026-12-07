@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Map as MaplibreMap, setWorkerUrl } from 'maplibre-gl'
 import type { StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { createMapOptions } from '../lib/mapOptions'
+import { createSatelliteStyle, POSITRON_STYLE_URL, satelliteExportAttribution, SATELLITE_BASEMAP, SATELLITE_LABELS_BASEMAP } from '../lib/satelliteBasemaps'
 import { styleForRendering } from '../lib/styleMap'
 import { registerSpriteTint } from '../lib/spriteTint'
 import { useMapStore } from '../stores/mapStore'
@@ -46,28 +47,52 @@ export default function MapCanvas({ styleUrl, detailLevel, onMapReady }: MapCanv
   const appliedDetailRef = useRef<number | null>(null)
   const appliedStyleRef = useRef<StyleSpecification | null>(null)
   const style = useMapStore((state) => state.style)
+  const [overlayError, setOverlayError] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const satelliteCredit = satelliteExportAttribution(style)
 
   useEffect(() => {
     const container = containerRef.current
     if (!container) {
       return
     }
-    const map = new MaplibreMap(createMapOptions(container, styleUrl))
-    registerSpriteTint(map)
-    mapRef.current = map
-    map.on('load', () => {
-      const level = requestedDetailRef.current
-      setMapDetailLevel(map, 0, level)
-      appliedDetailRef.current = level
-      onMapReadyRef.current(map)
-    })
+    const controller = new AbortController()
+    function mount(initialStyle: string | StyleSpecification) {
+      if (!container || controller.signal.aborted) return
+      const activeStyle = useMapStore.getState().style
+      const map = new MaplibreMap(createMapOptions(container, activeStyle ? styleForRendering(activeStyle) : initialStyle))
+      registerSpriteTint(map)
+      mapRef.current = map
+      appliedStyleRef.current = activeStyle
+      map.on('load', () => {
+        const level = requestedDetailRef.current
+        setMapDetailLevel(map, 0, level)
+        appliedDetailRef.current = level
+        onMapReadyRef.current(map)
+      })
+    }
+    if (styleUrl === SATELLITE_LABELS_BASEMAP) {
+      void fetch(POSITRON_STYLE_URL, { signal: controller.signal })
+        .then((response) => {
+          if (!response.ok) throw new Error('OpenFreeMap style request failed.')
+          return response.json() as Promise<StyleSpecification>
+        })
+        .then((overlay) => mount(createSatelliteStyle(overlay)))
+        .catch(() => {
+          if (!controller.signal.aborted) setOverlayError(true)
+        })
+    } else {
+      mount(styleUrl === SATELLITE_BASEMAP ? createSatelliteStyle() : styleUrl)
+    }
     return () => {
+      controller.abort()
+      const map = mapRef.current
       mapRef.current = null
       if (appliedDetailRef.current !== null) onMapReadyRef.current(null)
       appliedDetailRef.current = null
-      map.remove()
+      map?.remove()
     }
-  }, [styleUrl])
+  }, [styleUrl, retry])
 
   useLayoutEffect(() => {
     requestedDetailRef.current = detailLevel
@@ -89,8 +114,22 @@ export default function MapCanvas({ styleUrl, detailLevel, onMapReady }: MapCanv
   }, [style])
 
   return (
-    <div className="h-full w-full overflow-hidden">
+    <div className="relative h-full w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full origin-top-left" />
+      {overlayError && (
+        <div role="alert" className="absolute inset-x-4 top-20 mx-auto w-fit max-w-[90%] rounded bg-ui-surface p-3 text-sm shadow">
+          Could not load the OpenFreeMap overlays.
+          <button type="button" className="ml-2 underline" onClick={() => {
+            setOverlayError(false)
+            setRetry((attempt) => attempt + 1)
+          }}>Retry</button>
+        </div>
+      )}
+      {satelliteCredit && (
+        <div className="pointer-events-none absolute bottom-0 right-0 max-w-full whitespace-pre-line bg-ui-surface/90 px-2 py-1 text-right text-xs leading-tight text-ui-ink">
+          {satelliteCredit}
+        </div>
+      )}
     </div>
   )
 }

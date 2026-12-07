@@ -10,11 +10,11 @@ export function applyRequestCaps(): void {
   setMaxParallelImageRequests(MAX_PARALLEL_REQUESTS)
 }
 
-export function createMapOptions(container: HTMLElement, styleUrl: string): MapOptions {
+export function createMapOptions(container: HTMLElement, style: MapOptions['style']): MapOptions {
   applyRequestCaps()
   const options = {
     container,
-    style: styleUrl,
+    style,
     pitch: 0,
     maxPitch: 0,
     maxZoom: MAX_MAP_ZOOM,

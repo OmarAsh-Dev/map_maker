@@ -8,18 +8,20 @@ import { useExportStore } from '../stores/exportStore'
 import type { ExportMainProgress } from '../stores/exportStore'
 import { useMapStore } from '../stores/mapStore'
 import { planChunks, worldPxToLngLat } from '../lib/chunkPlan'
+import { createSatelliteStyle } from '../lib/satelliteBasemaps'
 import type { CropBounds } from '../lib/chunkPlan'
 import type { StyleSpecification } from 'maplibre-gl'
 
-const { renderChunkMock, rendererOptionsMock } = vi.hoisted(() => ({
+const { renderChunkMock, rendererOptionsMock, ensureStyleMock } = vi.hoisted(() => ({
   renderChunkMock: vi.fn(),
   rendererOptionsMock: vi.fn(),
+  ensureStyleMock: vi.fn(async (_style: StyleSpecification) => {}),
 }))
 
 vi.mock('../lib/chunkRenderer', () => ({
   ChunkRenderer: class {
     constructor(options: unknown) { rendererOptionsMock(options) }
-    ensureStyle = async () => {}
+    ensureStyle = ensureStyleMock
     renderChunk = renderChunkMock
     destroy = vi.fn()
   },
@@ -84,6 +86,36 @@ afterEach(() => {
 })
 
 describe('ExportDialog', () => {
+  it('exports the selected crop as a fresh satellite image even when the preview uses a vector style', async () => {
+    useExportStore.setState({ cropBounds: BOUNDS, attribution: false })
+    const user = userEvent.setup()
+    render(<ExportDialog />)
+
+    await user.click(screen.getByRole('checkbox', { name: 'Satellite imagery only' }))
+    const credit = screen.getByRole('checkbox', { name: 'Include attribution' })
+    expect(credit).toBeChecked()
+    expect(credit).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Export' }))
+
+    await waitFor(() => expect(api.finishExport).toHaveBeenCalledTimes(1))
+    expect(ensureStyleMock).toHaveBeenLastCalledWith(createSatelliteStyle(), expect.any(AbortSignal))
+    const spec = api.beginExport.mock.calls[0][0]
+    expect(spec.attribution).toContain('EOxCloudless')
+    expect(spec.attribution).not.toContain('OpenStreetMap')
+    expect(useMapStore.getState().style).toBe(STYLE)
+    expect(useExportStore.getState().cropBounds).toBe(BOUNDS)
+  })
+
+  it('requires satellite attribution and explains upscaling for a detailed crop', () => {
+    useMapStore.setState({ style: createSatelliteStyle() })
+    useExportStore.setState({ cropBounds: BOUNDS, sizePreset: '16K', attribution: false })
+    render(<ExportDialog />)
+    const credit = screen.getByRole('checkbox', { name: /include attribution/i })
+    expect(credit).toBeChecked()
+    expect(credit).toBeDisabled()
+    expect(screen.getByText(/exceeds the satellite imagery’s native detail/)).toBeVisible()
+  })
+
   it('describes matching the preview even when output resolution derives a higher zoom', () => {
     useExportStore.setState({ cropBounds: BOUNDS, cropZoom: 10 })
     render(<ExportDialog />)

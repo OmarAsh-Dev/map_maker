@@ -16,7 +16,7 @@ export interface ExportJobSpec {
   actualHeight: number
   outWidth: number
   outHeight: number
-  groups: { id: string; label: string }[]
+  groups: { id: string; label: string; embedAttribution?: boolean }[]
   outPath: string
   attribution: string | null
 }
@@ -121,15 +121,7 @@ export class ExportSession {
       await mkdir(dirname(this.spec.outPath), { recursive: true })
       let png = this.composited.get(FLAT_GROUP)!
       if (this.spec.attribution !== null) {
-        const overlay = await renderAttributionPng(
-          this.spec.outWidth,
-          this.spec.outHeight,
-          this.spec.attribution
-        )
-        png = await sharp(this.composited.get(FLAT_GROUP)!, { limitInputPixels: false })
-          .composite([{ input: overlay, left: 0, top: 0, limitInputPixels: false }])
-          .png()
-          .toBuffer()
+        png = await this.compositeAttribution(png, this.spec.attribution)
       }
       await writeFile(this.spec.outPath, png)
       this.finished = true
@@ -178,24 +170,34 @@ export class ExportSession {
     }
 
     await mkdir(this.spec.outPath, { recursive: true })
+    const credit = this.spec.attribution
     for (const group of this.spec.groups) {
+      const png = this.composited.get(group.label)!
       await writeFile(
         join(this.spec.outPath, `${slugify(group.label)}.png`),
-        this.composited.get(group.label)!
+        group.embedAttribution && credit !== null ? await this.compositeAttribution(png, credit) : png
       )
     }
-    if (this.spec.attribution !== null) {
+    if (credit !== null && !this.spec.groups.some((group) => group.embedAttribution)) {
       await writeFile(
         join(this.spec.outPath, 'Attribution.png'),
         await renderAttributionPng(
           this.spec.outWidth,
           this.spec.outHeight,
-          this.spec.attribution
+          credit
         )
       )
     }
     this.finished = true
     this.onProgress({ stage: 'done', path: this.spec.outPath })
+  }
+
+  private async compositeAttribution(png: Buffer, text: string): Promise<Buffer> {
+    const overlay = await renderAttributionPng(this.spec.outWidth, this.spec.outHeight, text)
+    return sharp(png, { limitInputPixels: false })
+      .composite([{ input: overlay, left: 0, top: 0, limitInputPixels: false }])
+      .png()
+      .toBuffer()
   }
 
   cancel(): void {

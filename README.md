@@ -11,7 +11,7 @@ Map Maker is an open-source Windows app for styling and cropping [OpenFreeMap](h
 ## Quick start
 
 1. Download and run the Windows setup executable from the release’s **Assets** section. You can also extract the portable ZIP and run `Map Maker.exe` from the extracted folder. Windows SmartScreen may show a prompt for the unsigned executable.
-2. Choose a basemap and style the feature categories in the sidebar. Click **Select area** and drag a crop rectangle on the map.
+2. Choose a basemap and style the feature categories in the sidebar. Click **Select area** and drag a crop rectangle on the map. Use **Clear selection** to remove the crop while keeping your map style.
 3. Click **Export**, choose your format and dimensions, and save the map.
 
 For motion graphics, import the layered PSD into After Effects as a **Composition** to keep features such as roads, water, and labels on separate layers. The animation in the demo uses those exported layers. [Adobe’s PSD import guide](https://helpx.adobe.com/after-effects/desktop/import-files/import-still-images/preparing-importing-still-images.html)
@@ -22,13 +22,14 @@ In the v1.1.1 release, copy the JSON into `%APPDATA%\Map Maker\presets`, reopen 
 
 ## Updates
 
-Starting with v1.2.1, the installed app checks GitHub for updates and downloads new versions in the background. Open **Updates** to check manually or choose **Restart and install** when an update is ready. Save your map style as a preset before restarting. To move from a previous ZIP release, run the new setup executable once. Portable ZIP users can download each release manually.
+Starting with v1.2.1, the installed app checks GitHub for updates and downloads new versions in the background. Open the **Updates** icon in the sidebar header to check manually or choose **Restart and install** when an update is ready. Save your map style as a preset before restarting. To move from a previous ZIP release, run the new setup executable once. Portable ZIP users can download each release manually.
 
 ## Features
 
 - **Style every feature category** — Administrative, Landscape, Buildings, Points of interest, Road, Transit, Water, Background — each with fill/stroke/opacity and label text/icon controls, plus per-category visibility (matches the mapbuilder editing model)
-- **Labels master toggle** — hide every label layer at once
+- **Labels and Strokes toggles** — hide labels or map outlines independently. Turning strokes back on restores the outline colors and widths from your style.
 - **Basemap switcher** — Liberty (default), Bright, Positron, Dark, Fiord, all hosted by OpenFreeMap
+- **Satellite basemaps** — EOX Sentinel-2 Cloudless 2016 imagery with optional editable OpenFreeMap roads and labels. Choose **Satellite imagery only** in the Export dialog to export the current crop with the original satellite imagery and its required credits. Tight crops can upscale the imagery. [EOX license and attribution](https://cloudless.eox.at/documentation/faq)
 - **Presets** — import shared JSON, save named presets locally, or export the current style as JSON
 - **Crop & export** — drag a rectangle on the map (with 8 resize handles, drag-to-move, and live pixel dimensions), pick 1080p / 4K / 8K / 16K (or custom, capped at 16,384 px), optional 16:9 / 9:16 / 1:1 ratio locks
 - **Two export modes**

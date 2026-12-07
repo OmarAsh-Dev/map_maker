@@ -49,8 +49,8 @@ const ADMIN_TRIGGERS = ['boundary', 'label_country', 'label_state', 'label_city'
 
 const LANDSCAPE_TRIGGERS = ['landcover', 'landuse', 'park', 'forest', 'natural', 'wetland', 'wood', 'grass', 'sand', 'ice_', 'ice-', 'glacier']
 
-function isCasingId(id: string): boolean {
-  return /(?:^|[-_])(casing|outline|subtle|hatching|dashline)(?:$|[-_])/.test(id)
+export function isCasingId(id: string): boolean {
+  return /(?:^|[-_])(casing|outline|subtle|hatching|dashline)(?:$|[-_])/.test(id.toLowerCase().split(SPLIT_ID)[0])
 }
 
 function slotFor(type: string, id: string): Slot | null {

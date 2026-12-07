@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { MAX_EXPORT_PX, planChunks } from '../lib/chunkPlan'
 import { runExport } from '../lib/exportEngine'
+import { buildLayerMapFromStyle } from '../lib/layerMapBuilder'
+import { createSatelliteStyle, isSatelliteImageryVisible, satelliteWillUpscale } from '../lib/satelliteBasemaps'
 import {
   ASPECT_RATIO_PRESETS,
   effectiveLongEdge,
@@ -74,6 +76,7 @@ export default function ExportDialog() {
   const style = useMapStore((state) => state.style)
   const layerMap = useMapStore((state) => state.layerMap)
   const [warnAttribution, setWarnAttribution] = useState(false)
+  const [satelliteOnly, setSatelliteOnly] = useState(false)
 
   useEffect(() => {
     if (typeof window.api === 'undefined') return
@@ -86,6 +89,8 @@ export default function ExportDialog() {
 
   const longEdge = effectiveLongEdge({ sizePreset, customLongEdge })
   const dims = cropBounds ? planChunks(cropBounds, longEdge) : null
+  const exportStyle = satelliteOnly ? createSatelliteStyle() : style
+  const includeRequiredAttribution = isSatelliteImageryVisible(exportStyle)
   const percent = progressPercent(status, renderDone, renderTotal, compositeDone, compositeTotal)
   const line = statusText(status, renderDone, renderTotal, compositeDone, compositeTotal, outputPath, message)
   const indeterminate = status === 'assembling'
@@ -114,7 +119,7 @@ export default function ExportDialog() {
 
   const handleExport = async () => {
     const state = useExportStore.getState()
-    if (!state.cropBounds || !style || state.exporting || typeof window.api === 'undefined') {
+    if (!state.cropBounds || !exportStyle || state.exporting || typeof window.api === 'undefined') {
       return
     }
     const kind = state.mode === 'flat' ? 'png' : state.container
@@ -128,8 +133,8 @@ export default function ExportDialog() {
         longEdgePx: longEdge,
         mode: state.mode,
         container: state.container,
-        style,
-        layerMap,
+        style: exportStyle,
+        layerMap: satelliteOnly ? buildLayerMapFromStyle(exportStyle) : layerMap,
         outPath,
         attribution: state.attribution,
         cropZoom: state.mapInstance?.getZoom() ?? state.cropZoom,
@@ -154,7 +159,7 @@ export default function ExportDialog() {
       aria-label="Export map"
       className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/50"
     >
-      <div className="relative w-[26rem] max-w-full rounded-lg bg-ui-surface p-5 shadow-xl">
+      <div className="relative max-h-full w-[26rem] max-w-full overflow-y-auto rounded-lg bg-ui-surface p-5 shadow-xl">
         <h2 className="text-base font-semibold text-ui-ink">Export map</h2>
 
         <fieldset className="mt-4" aria-label="Export mode">
@@ -262,16 +267,27 @@ export default function ExportDialog() {
           </div>
         </fieldset>
 
+        <label className="mt-3 flex items-center gap-2 text-sm text-ui-ink">
+          <input type="checkbox" checked={satelliteOnly} disabled={exporting} onChange={(event) => setSatelliteOnly(event.target.checked)} />
+          Satellite imagery only
+        </label>
+
         <p className="mt-3 text-xs text-ui-muted">
           {cropBounds && dims
-            ? `Output ${dims.actualWidth} × ${dims.actualHeight} px. Preserves map styling and detail from the app preview.`
+            ? `Output ${dims.actualWidth} × ${dims.actualHeight} px.${satelliteOnly ? '' : ' Preserves map styling and detail from the app preview.'}`
             : 'Select an export area on the map first. The output size derives from the crop aspect ratio.'}
         </p>
+        {dims && satelliteWillUpscale(exportStyle, dims.zoom) && (
+          <p className="mt-2 text-xs text-ui-muted">
+            This crop exceeds the satellite imagery’s native detail. The export scales up the imagery.
+          </p>
+        )}
 
         <label className="mt-3 flex items-center gap-2 text-sm text-ui-ink">
-          <input type="checkbox" checked={attribution} onChange={handleAttributionChange} />
+          <input type="checkbox" checked={attribution || includeRequiredAttribution} disabled={includeRequiredAttribution} onChange={handleAttributionChange} />
           Include attribution
         </label>
+        {includeRequiredAttribution && <p className="mt-1 text-xs text-ui-muted">Satellite imagery requires visible attribution.</p>}
 
         {(exporting || line) && (
           <div className="mt-4">
@@ -310,7 +326,7 @@ export default function ExportDialog() {
             <button
               type="button"
               onClick={() => void handleExport()}
-              disabled={!cropBounds || !style}
+              disabled={!cropBounds || !exportStyle}
               className="rounded-md bg-ui-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-ui-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               Export

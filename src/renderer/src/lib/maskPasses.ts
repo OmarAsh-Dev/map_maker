@@ -2,6 +2,7 @@ import type { StyleSpecification } from 'maplibre-gl'
 import { CATEGORY_GROUPS } from './categories'
 import { geometryOpacityProp, type LayerMap } from './styleMap'
 import { STROKE_SOURCE } from './geometryStroke'
+import { isSatelliteImageryVisible } from './satelliteBasemaps'
 
 export type PassKind =
   | { type: 'flat' }
@@ -98,10 +99,16 @@ export function applyPassMask(
 
 const TOP_LEVEL_IDS = new Set(CATEGORY_GROUPS.map((group) => group.id))
 
+export interface ExportGroup {
+  id: string
+  label: string
+  geometryOnly?: boolean
+}
+
 export function exportGroups(
   layerMap: LayerMap,
   style: StyleSpecification
-): { id: string; label: string }[] {
+): ExportGroup[] {
   const layers = layersOf(style)
   const indexOf = new Map(layers.map((layer, index): [string, number] => [layer.id, index]))
 
@@ -127,5 +134,7 @@ export function exportGroups(
 
   return [...firstIndex.entries()]
     .sort((a, b) => a[1] - b[1])
-    .map(([id]) => ({ id, label: labelOf.get(id) ?? id }))
+    .map(([id]) => id === 'background' && isSatelliteImageryVisible(style)
+      ? { id, label: 'Satellite', geometryOnly: true }
+      : { id, label: labelOf.get(id) ?? id })
 }

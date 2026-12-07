@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { UpdateStatus } from '../../../main/updateController'
 import { useExportStore } from '../stores/exportStore'
 
@@ -14,9 +14,10 @@ function describeStatus(status: UpdateStatus): string {
   }
 }
 
-export default function UpdateControl() {
+export default function UpdateControl({ sidebarCollapsed = false }: { sidebarCollapsed?: boolean }) {
   const updates = window.api?.updates
   const panelId = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
   const [status, setStatus] = useState<UpdateStatus | null>(null)
   const [open, setOpen] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -44,6 +45,7 @@ export default function UpdateControl() {
   if (!updates || !status || status.state === 'unsupported') return null
 
   const ready = status.state === 'ready'
+  const label = ready ? 'Update ready' : 'Updates'
   const busy = status.state === 'checking' || status.state === 'downloading' || status.state === 'installing'
 
   async function check() {
@@ -66,25 +68,36 @@ export default function UpdateControl() {
   }
 
   return (
-    <div className="relative" onKeyDown={(event) => {
-      if (event.key === 'Escape') setOpen(false)
+    <div className="relative z-40 shrink-0" onKeyDown={(event) => {
+      if (open && event.key === 'Escape') {
+        setOpen(false)
+        trigger.current?.focus()
+      }
     }}>
       <button
+        ref={trigger}
         type="button"
+        aria-label={label}
         aria-controls={panelId}
         aria-expanded={open}
+        title={label}
         onClick={() => setOpen((value) => !value)}
-        className={`rounded-md px-3 py-1.5 text-sm font-medium shadow ${ready
+        className={`grid size-8 place-items-center rounded-md ${ready
           ? 'bg-ui-primary text-white hover:bg-ui-primary-hover'
-          : 'bg-ui-surface text-ui-ink hover:bg-ui-hover'}`}
+          : 'text-ui-ink hover:bg-ui-hover'}`}
       >
-        {ready ? 'Update ready' : 'Updates'}
+        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
+        </svg>
       </button>
       <section
         id={panelId}
         hidden={!open}
         aria-label="App updates"
-        className="absolute right-0 top-full mt-2 w-64 rounded-lg border border-ui-line bg-ui-surface p-3 text-sm text-ui-ink shadow-lg"
+        className={`absolute w-64 rounded-lg border border-ui-line bg-ui-surface p-3 text-sm text-ui-ink shadow-lg ${
+          sidebarCollapsed ? 'left-full top-0 ml-3' : 'right-0 top-full mt-2'
+        }`}
       >
         <p role="status">{describeStatus(status)}</p>
         {status.state === 'downloading' && (

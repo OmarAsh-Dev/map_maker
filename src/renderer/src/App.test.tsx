@@ -30,6 +30,12 @@ const { mapInstances, FakeMap } = vi.hoisted(() => {
     getContainer() {
       return this.container
     }
+    project([x, y]: [number, number]) {
+      return { x, y }
+    }
+    off() {
+      return this
+    }
     getCenter() {
       return this.center
     }
@@ -129,6 +135,40 @@ it('keeps map settings keyboard focusable when using a custom scrollbar', () => 
   expect(scrollArea).not.toContainElement(screen.getByRole('switch', { name: 'Dark mode' }))
 })
 
+it('keeps Updates in the sidebar header when the sidebar collapses', async () => {
+  Object.assign(window.api, {
+    updates: { getStatus: async () => ({ state: 'idle' }), onStatus: () => () => {} },
+  })
+  render(<App />)
+  const sidebar = within(screen.getByRole('complementary', { name: 'Map controls' }))
+  const updates = await sidebar.findByRole('button', { name: 'Updates' })
+  expect(screen.getByRole('region', { name: 'Map settings' })).not.toContainElement(updates)
+  fireEvent.click(sidebar.getByRole('button', { name: 'Collapse map controls' }))
+  fireEvent.click(updates)
+  expect(sidebar.getByRole('region', { name: 'App updates' })).toBeVisible()
+})
+
+it('toggles strokes independently from labels and restores the original strokes', () => {
+  const style: StyleSpecification = {
+    ...STYLE_A,
+    layers: [{ id: 'water-fill', type: 'fill', source: 'osm', paint: {
+      'fill-color': '#1191bd', 'fill-outline-color': '#770011',
+    } }],
+  }
+  useMapStore.getState().styleLoaded(style, {})
+  render(<App />)
+  const strokes = screen.getByRole('checkbox', { name: 'Show strokes' })
+  expect(strokes).toBeChecked()
+  fireEvent.click(strokes)
+  expect(strokes).not.toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Show labels' })).toBeChecked()
+  expect(mapInstances[0].setStyle.mock.lastCall?.[0].layers[0].paint).toEqual({ 'fill-color': '#1191bd' })
+  fireEvent.click(strokes)
+  expect(mapInstances[0].setStyle.mock.lastCall?.[0].layers[0].paint).toEqual({
+    'fill-color': '#1191bd', 'fill-outline-color': '#770011',
+  })
+})
+
 it('collapses the sidebar without resetting the selected category or remounting the map', () => {
   render(<App />)
   const map = mapInstances[0]
@@ -159,6 +199,19 @@ it('collapses the sidebar without resetting the selected category or remounting 
 describe('crop mode toggle', () => {
   afterEach(() => {
     useExportStore.setState({ cropMode: false, cropBounds: null, dialogOpen: false })
+  })
+
+  it('clears the crop and its zoom without changing the active style or leaving selection mode', () => {
+    useMapStore.getState().styleLoaded(STYLE_A, {})
+    useExportStore.getState().setCropBounds({ west: 0, south: 0, east: 1, north: 1 }, 10)
+    useExportStore.getState().setCropMode(true)
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
+
+    expect(useExportStore.getState()).toMatchObject({ cropBounds: null, cropZoom: null, cropMode: true })
+    expect(useMapStore.getState().style).toBe(STYLE_A)
+    expect(screen.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument()
   })
 
   it('toggles crop mode off via the Done selecting button', () => {
@@ -245,7 +298,7 @@ describe('basemap selection', () => {
     const select = screen.getByLabelText('Basemap style') as HTMLSelectElement
     expect(select.value).toBe('https://tiles.openfreemap.org/styles/liberty')
     const labels = Array.from(select.options).map((option) => option.textContent)
-    expect(labels).toEqual(['Liberty', 'Bright', 'Positron', 'Dark', 'Fiord'])
+    expect(labels).toEqual(['Liberty', 'Bright', 'Positron', 'Dark', 'Fiord', 'Satellite', 'Satellite + Labels'])
   })
 
   it('remounts MapCanvas for the chosen style and resets the store overrides', () => {

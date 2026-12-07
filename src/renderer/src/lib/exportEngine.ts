@@ -2,7 +2,8 @@ import type { StyleSpecification } from 'maplibre-gl'
 import { planChunks } from './chunkPlan'
 import type { Chunk, ChunkPlan, CropBounds } from './chunkPlan'
 import { exportGroups } from './maskPasses'
-import type { PassKind } from './maskPasses'
+import type { ExportGroup, PassKind } from './maskPasses'
+import { OSM_ATTRIBUTION, satelliteExportAttribution } from './satelliteBasemaps'
 import type { LayerMap } from './styleMap'
 import { styleForRendering } from './styleMap'
 
@@ -10,7 +11,7 @@ const FLAT_GROUP = 'Flat'
 const LARGE_EXPORT_EDGE_PX = 8192
 const LARGE_EXPORT_MAP_WAIT_MS = 5 * 60_000
 
-export const ATTRIBUTION_TEXT = '© OpenStreetMap contributors'
+export const ATTRIBUTION_TEXT = OSM_ATTRIBUTION
 
 export interface ExportChunkImage {
   col: number
@@ -38,7 +39,7 @@ export interface EnginePass {
 
 export function computePasses(
   mode: 'flat' | 'layered',
-  groups: { id: string; label: string }[]
+  groups: ExportGroup[]
 ): EnginePass[] {
   if (mode === 'flat') {
     return [{ pass: { type: 'flat' }, groupLabel: FLAT_GROUP }]
@@ -46,18 +47,21 @@ export function computePasses(
   const passes: EnginePass[] = []
   for (const group of groups) {
     passes.push({ pass: { type: 'geometry', groupId: group.id }, groupLabel: group.label })
-    passes.push({ pass: { type: 'labels', groupId: group.id }, groupLabel: `${group.label} labels` })
+    if (!group.geometryOnly) {
+      passes.push({ pass: { type: 'labels', groupId: group.id }, groupLabel: `${group.label} labels` })
+    }
   }
   return passes
 }
 
 export function flattenGroupsForExport(
-  groups: { id: string; label: string }[]
-): { id: string; label: string }[] {
-  const entries: { id: string; label: string }[] = []
+  groups: ExportGroup[],
+  embedSatelliteCredit = false
+): { id: string; label: string; embedAttribution?: boolean }[] {
+  const entries: { id: string; label: string; embedAttribution?: boolean }[] = []
   for (const group of groups) {
-    entries.push({ id: group.id, label: group.label })
-    entries.push({ id: group.id, label: `${group.label} labels` })
+    entries.push({ id: group.id, label: group.label, ...(embedSatelliteCredit && group.geometryOnly && { embedAttribution: true }) })
+    if (!group.geometryOnly) entries.push({ id: group.id, label: `${group.label} labels` })
   }
   return entries
 }
@@ -102,9 +106,9 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
     actualHeight: plan.actualHeight,
     outWidth: plan.actualWidth,
     outHeight: plan.actualHeight,
-    groups: flattenGroupsForExport(groups),
+    groups: flattenGroupsForExport(groups, opts.container === 'png-folder'),
     outPath: opts.outPath,
-    attribution: opts.attribution ? ATTRIBUTION_TEXT : null,
+    attribution: satelliteExportAttribution(style) ?? (opts.attribution ? ATTRIBUTION_TEXT : null),
   })
 
   let renderer = opts.renderer

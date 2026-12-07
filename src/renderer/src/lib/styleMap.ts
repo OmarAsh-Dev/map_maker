@@ -1,7 +1,8 @@
 import type { StyleSpecification } from 'maplibre-gl'
 import { CATEGORY_GROUPS } from './categories'
 import { addSpriteTint } from './spriteTint'
-import { addGeometryStrokes, STROKE_COLOR } from './geometryStroke'
+import { addGeometryStrokes, STROKE_COLOR, STROKE_SOURCE } from './geometryStroke'
+import { isCasingId } from './layerMapBuilder'
 
 export interface CategoryLayers {
   fill: string[]
@@ -235,6 +236,7 @@ function setFilterVisibility(layers: LooseLayer[], filter: string, visible: bool
 }
 
 const HIDE_LABELS = 'map-maker:hide-labels'
+const HIDE_STROKES = 'map-maker:hide-strokes'
 
 export function withLabelsHidden(style: StyleSpecification, hidden: boolean): StyleSpecification {
   return { ...style, metadata: { ...(style.metadata as object | undefined), [HIDE_LABELS]: hidden } }
@@ -244,14 +246,39 @@ export function areLabelsHidden(style: StyleSpecification): boolean {
   return (style.metadata as Record<string, unknown> | undefined)?.[HIDE_LABELS] === true
 }
 
+export function withStrokesHidden(style: StyleSpecification, hidden: boolean): StyleSpecification {
+  return { ...style, metadata: { ...(style.metadata as object | undefined), [HIDE_STROKES]: hidden } }
+}
+
+export function areStrokesHidden(style: StyleSpecification): boolean {
+  return (style.metadata as Record<string, unknown> | undefined)?.[HIDE_STROKES] === true
+}
+
+function hideStrokes(layer: LooseLayer): void {
+  const { type, paint } = layer
+  if (type === 'line' && (isCasingId(layer.id) || layer.metadata?.[STROKE_SOURCE])) {
+    setVisibility(layer, false)
+  }
+  if (!paint) return
+  if (type === 'fill') delete paint['fill-outline-color']
+  if (type === 'circle') delete paint['circle-stroke-width']
+  if (type === 'symbol') {
+    delete paint['text-halo-color']
+    delete paint['icon-halo-color']
+  }
+}
+
 export function styleForRendering(style: StyleSpecification): StyleSpecification {
-  const outlined = addGeometryStrokes(style)
-  if (!areLabelsHidden(outlined)) return addSpriteTint(outlined)
+  const labelsHidden = areLabelsHidden(style)
+  const strokesHidden = areStrokesHidden(style)
+  const outlined = strokesHidden ? style : addGeometryStrokes(style)
+  if (!labelsHidden && !strokesHidden) return addSpriteTint(outlined)
   const next = cloneStyle(outlined)
   for (const layer of layersOf(next)) {
-    if (layer.type === 'symbol') setVisibility(layer, false)
+    if (labelsHidden && layer.type === 'symbol') setVisibility(layer, false)
+    if (strokesHidden) hideStrokes(layer)
   }
-  return next
+  return labelsHidden ? next : addSpriteTint(next)
 }
 
 type SymbolField = 'text-field' | 'icon-image'

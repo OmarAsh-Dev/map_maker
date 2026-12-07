@@ -10,10 +10,11 @@ import FeatureTree from './components/sidebar/FeatureTree'
 import SidebarScrollArea from './components/sidebar/SidebarScrollArea'
 import UpdateControl from './components/UpdateControl'
 import { MAX_DETAIL_LEVEL } from './lib/mapOptions'
+import { POSITRON_STYLE_URL, SATELLITE_BASEMAP, SATELLITE_LABELS_BASEMAP } from './lib/satelliteBasemaps'
 import type { LayerMap } from './lib/styleMap'
 import { useExportStore } from './stores/exportStore'
 import { useMapStore } from './stores/mapStore'
-import LabelsToggle from './components/sidebar/LabelsToggle'
+import StyleVisibilityToggle from './components/sidebar/StyleVisibilityToggle'
 
 const EMPTY_LAYER_MAP: LayerMap = {}
 const DETAIL_LEVELS = Array.from({ length: MAX_DETAIL_LEVEL }, (_, index) => index + 1)
@@ -32,9 +33,11 @@ function readTheme(): Theme {
 export const BASEMAP_STYLES: { label: string; url: string }[] = [
   { label: 'Liberty', url: 'https://tiles.openfreemap.org/styles/liberty' },
   { label: 'Bright', url: 'https://tiles.openfreemap.org/styles/bright' },
-  { label: 'Positron', url: 'https://tiles.openfreemap.org/styles/positron' },
+  { label: 'Positron', url: POSITRON_STYLE_URL },
   { label: 'Dark', url: 'https://tiles.openfreemap.org/styles/dark' },
   { label: 'Fiord', url: 'https://tiles.openfreemap.org/styles/fiord' },
+  { label: 'Satellite', url: SATELLITE_BASEMAP },
+  { label: 'Satellite + Labels', url: SATELLITE_LABELS_BASEMAP },
 ]
 
 function App() {
@@ -44,6 +47,7 @@ function App() {
   const selectedCategoryId = useMapStore((state) => state.selectedCategoryId)
   const basemapUrl = useMapStore((state) => state.basemapUrl)
   const cropMode = useExportStore((state) => state.cropMode)
+  const cropBounds = useExportStore((state) => state.cropBounds)
   const sidebarAction = sidebarCollapsed ? 'Expand map controls' : 'Collapse map controls'
   const usesWindowTitleBar = window.api?.usesWindowTitleBar
 
@@ -126,6 +130,7 @@ function App() {
               </>
             )}
           </button>
+          <UpdateControl sidebarCollapsed={sidebarCollapsed} />
         </div>
         <SidebarScrollArea id={MAP_SETTINGS_ID} hidden={sidebarCollapsed}>
           <div className="border-b border-ui-line p-3">
@@ -173,7 +178,8 @@ function App() {
             </p>
           </div>
           <PresetsBar />
-          <LabelsToggle />
+          <StyleVisibilityToggle feature="Labels" />
+          <StyleVisibilityToggle feature="Strokes" />
           <FeatureTree />
           {selectedCategoryId !== null && <CategoryDetailPanel />}
         </SidebarScrollArea>
@@ -186,7 +192,6 @@ function App() {
           onMapReady={handleMapReady}
         />
         <div className="absolute right-4 top-4 z-30 flex items-center gap-2">
-          <UpdateControl />
           <button
             type="button"
             onClick={() => {
@@ -201,6 +206,15 @@ function App() {
           >
             {cropMode ? 'Done selecting' : 'Select area'}
           </button>
+          {cropBounds && (
+            <button
+              type="button"
+              onClick={() => useExportStore.getState().setCropBounds(null)}
+              className="rounded-md bg-ui-surface px-3 py-1.5 text-sm font-medium text-ui-ink shadow hover:bg-ui-hover"
+            >
+              Clear selection
+            </button>
+          )}
           <button
             type="button"
             onClick={() => useExportStore.getState().setDialogOpen(true)}

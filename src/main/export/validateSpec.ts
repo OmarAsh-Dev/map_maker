@@ -50,6 +50,9 @@ export function validateExportSpec(spec: unknown): void {
     ) {
       throw new Error('export spec: each group must have non-empty string id and label')
     }
+    if (g.embedAttribution !== undefined && typeof g.embedAttribution !== 'boolean') {
+      throw new Error('export spec: embedAttribution must be a boolean')
+    }
   }
   if (typeof s.outPath !== 'string' || !isAbsolute(s.outPath)) {
     throw new Error(`export spec: outPath must be an absolute path, got ${String(s.outPath)}`)
