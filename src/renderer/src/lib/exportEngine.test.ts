@@ -103,6 +103,16 @@ function baseOpts(overrides?: Partial<Parameters<typeof runExport>[0]>) {
 }
 
 describe('runExport', () => {
+  it('renders satellite-only imagery at the output zoom instead of enlarging the preview tiles', async () => {
+    const { renderer } = createFakeRenderer()
+    createChunkRenderer.mockReturnValueOnce(renderer)
+    const style = createSatelliteStyle()
+
+    await runExport(baseOpts({ style, layerMap: buildLayerMapFromStyle(style), cropZoom: 7 }))
+
+    expect(createChunkRenderer).toHaveBeenCalledWith(expect.objectContaining({ pixelRatio: 1 }))
+  })
+
   it.each(['flat', 'layered'] as const)('embeds the required satellite credit in a %s export', async (mode) => {
     const { renderer, calls } = createFakeRenderer()
     const style = createSatelliteStyle()

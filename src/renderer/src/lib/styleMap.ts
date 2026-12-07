@@ -263,8 +263,9 @@ function hideStrokes(layer: LooseLayer): void {
   if (type === 'fill') delete paint['fill-outline-color']
   if (type === 'circle') delete paint['circle-stroke-width']
   if (type === 'symbol') {
-    delete paint['text-halo-color']
-    delete paint['icon-halo-color']
+    // MapLibre uses halo width to choose whether to draw a separate halo pass.
+    if ('text-halo-width' in paint) paint['text-halo-width'] = 0
+    if ('icon-halo-width' in paint) paint['icon-halo-width'] = 0
   }
 }
 

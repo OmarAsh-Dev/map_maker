@@ -3,6 +3,10 @@ export const POSITRON_STYLE_URL = 'https://tiles.openfreemap.org/styles/positron
 export const SATELLITE_BASEMAP = 'satellite'
 export const SATELLITE_LABELS_BASEMAP = 'satellite-labels'
 export const MAX_DETAIL_LEVEL = 4
+export const MAX_PREVIEW_DETAIL_LEVEL = 2
+export const MIN_MAP_ZOOM = -2
+export const MAX_MAP_ZOOM = 22
+export const MAX_RENDER_ZOOM = MAX_MAP_ZOOM + MAX_DETAIL_LEVEL
 
 export const BASEMAP_STYLES = [
   { label: 'Liberty', url: DEFAULT_STYLE_URL },

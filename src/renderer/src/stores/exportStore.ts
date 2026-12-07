@@ -31,8 +31,13 @@ export function effectiveLongEdge(
   return SIZE_PRESETS.find((preset) => preset.id === state.sizePreset)?.longEdge ?? 1920
 }
 
-export function effectiveCropZoom(state: Pick<ExportState, 'areaReferenceZoom' | 'mapInstance' | 'cropZoom'>): number | null {
-  return state.areaReferenceZoom ?? state.mapInstance?.getZoom() ?? state.cropZoom
+export function effectiveCropZoom(
+  state: Pick<ExportState, 'areaReferenceZoom' | 'mapInstance' | 'cropZoom'>,
+  exportZoomOffset = 0,
+): number | null {
+  if (state.areaReferenceZoom !== null) return state.areaReferenceZoom
+  const liveZoom = state.mapInstance?.getZoom() ?? state.cropZoom
+  return liveZoom === null ? null : liveZoom + exportZoomOffset
 }
 
 export type ExportStatus =
@@ -114,7 +119,7 @@ export const useExportStore = create<ExportState>()((set, get) => ({
   setCropMode: (active) => set({ cropMode: active }),
   setCropBounds: (bounds, zoom) => {
     if (!bounds) {
-      set({ cropBounds: null, cropZoom: null, areaReferenceZoom: null })
+      set({ cropBounds: null, cropZoom: null, areaReferenceZoom: null, cropMode: false })
       return
     }
     const preset = ASPECT_RATIO_PRESETS.find((entry) => entry.id === get().aspectRatio)

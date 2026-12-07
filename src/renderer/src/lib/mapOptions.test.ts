@@ -24,7 +24,7 @@ beforeEach(() => {
 })
 
 describe('createMapOptions', () => {
-  it('returns openfreemap options with pitch locked and drawing buffer preserved', () => {
+  it('uses the normal WebGL buffer lifecycle for the interactive map', () => {
     const container = document.createElement('div')
     const options = createMapOptions(container, OPENFREEMAP_LIBERTY) as CreatedOptions
 
@@ -32,8 +32,8 @@ describe('createMapOptions', () => {
     expect(options.style).toBe(OPENFREEMAP_LIBERTY)
     expect(options.pitch).toBe(0)
     expect(options.maxPitch).toBe(0)
-    expect(options.preserveDrawingBuffer).toBe(true)
-    expect(options.canvasContextAttributes?.preserveDrawingBuffer).toBe(true)
+    expect(options.preserveDrawingBuffer).toBeUndefined()
+    expect(options.canvasContextAttributes?.preserveDrawingBuffer).not.toBe(true)
     expect(options.renderWorldCopies).toBe(false)
     expect(options.attributionControl).toBe(false)
   })

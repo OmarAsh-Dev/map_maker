@@ -12,7 +12,7 @@ const FIXTURE_MAP: LayerMap = {
 const baseStyle = { version: 8, sources: {}, layers: [
   { id: 'bg', type: 'background' },
   { id: 'water-fill', type: 'fill', paint: { 'fill-color': '#aaaaaa', 'fill-opacity': 1 } },
-  { id: 'water-label', type: 'symbol', layout: { visibility: 'visible', 'text-field': '{name}', 'icon-image': 'water' }, paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-opacity': 1, 'icon-color': '#000000' } },
+  { id: 'water-label', type: 'symbol', layout: { visibility: 'visible', 'text-field': '{name}', 'icon-image': 'water' }, paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2, 'text-opacity': 1, 'icon-color': '#000000', 'icon-halo-width': 2 } },
   { id: 'road-highway-casing', type: 'line', paint: { 'line-color': '#777777', 'line-opacity': 1 } },
   { id: 'road-highway', type: 'line', paint: { 'line-color': '#eecc66', 'line-opacity': 1 } },
   { id: 'road-highway-label', type: 'symbol', layout: { 'text-field': '{name}' }, paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-opacity': 1 } },
@@ -46,7 +46,10 @@ it('suppresses native and generated outlines without removing their map features
   expect(layoutOf(rendered, 'road-highway').visibility).toBeUndefined()
   expect(paintOf(rendered, 'water-fill')).toEqual(paintOf(style, 'water-fill'))
   expect(paintOf(rendered, 'poi-circle')['circle-stroke-width']).toBeUndefined()
-  expect(paintOf(rendered, 'water-label')['text-halo-color']).toBeUndefined()
+  expect(paintOf(rendered, 'water-label')).toMatchObject({
+    'text-color': '#000000', 'text-opacity': 1, 'text-halo-width': 0, 'icon-halo-width': 0,
+  })
+  expect(layoutOf(rendered, 'water-label').visibility).toBe('visible')
   expect(layoutOf(rendered, 'water-label')['text-field']).toBe('{name}')
   expect(styleForRendering(withStrokesHidden(saved, false)).layers).toEqual(styleForRendering(edited).layers)
 })

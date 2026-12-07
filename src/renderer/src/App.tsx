@@ -13,7 +13,7 @@ import SidebarScrollArea from './components/sidebar/SidebarScrollArea'
 import UpdateControl from './components/UpdateControl'
 import type { CropBounds } from './lib/chunkPlan'
 import { buildLayerMapFromStyle } from './lib/layerMapBuilder'
-import { BASEMAP_STYLES, MAX_DETAIL_LEVEL } from './lib/mapSettings'
+import { BASEMAP_STYLES, MAX_DETAIL_LEVEL, MAX_PREVIEW_DETAIL_LEVEL } from './lib/mapSettings'
 import type { LayerMap } from './lib/styleMap'
 import { SIZE_PRESETS, useExportStore } from './stores/exportStore'
 import { useMapStore } from './stores/mapStore'
@@ -37,6 +37,8 @@ function App() {
   const [theme, setTheme] = useState(readTheme)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [detailLevel, setDetailLevel] = useState(0)
+  const previewDetailLevel = Math.min(detailLevel, MAX_PREVIEW_DETAIL_LEVEL)
+  const exportZoomOffset = detailLevel - previewDetailLevel
   const [areaToFrame, setAreaToFrame] = useState<CropBounds | null>(null)
   const [mapAreaRevision, setMapAreaRevision] = useState(0)
   const selectedCategoryId = useMapStore((state) => state.selectedCategoryId)
@@ -54,9 +56,9 @@ function App() {
   useEffect(() => {
     if (!mapInstance || !areaToFrame) return
     const { west, south, east, north } = areaToFrame
-    mapInstance.fitBounds([[west, south], [east, north]], { bearing: 0, duration: 0, padding: 24 * 2 ** detailLevel })
+    mapInstance.fitBounds([[west, south], [east, north]], { bearing: 0, duration: 0, padding: 24 * 2 ** previewDetailLevel })
     setAreaToFrame(null)
-  }, [mapInstance, areaToFrame, detailLevel])
+  }, [mapInstance, areaToFrame, previewDetailLevel])
 
   function changeDetailLevel(level: number) {
     const { areaReferenceZoom } = useExportStore.getState()
@@ -206,10 +208,10 @@ function App() {
               ))}
             </select>
             <p id="detail-level-help" className="mt-1 text-xs text-ui-muted">
-              Adds detail to the preview and exports while keeping the same area.
+              The preview shows up to +{MAX_PREVIEW_DETAIL_LEVEL} levels. Exports use the selected level.
             </p>
           </div>
-          <MapAreaControls detailLevel={detailLevel} onOpen={openMapArea} />
+          <MapAreaControls detailLevel={detailLevel} exportZoomOffset={exportZoomOffset} onOpen={openMapArea} />
           <PresetsBar />
           <StyleVisibilityToggle feature="Labels" />
           <StyleVisibilityToggle feature="Strokes" />
@@ -221,7 +223,7 @@ function App() {
         <MapCanvas
           key={`${basemapUrl}:${mapAreaRevision}`}
           styleUrl={basemapUrl}
-          detailLevel={detailLevel}
+          detailLevel={previewDetailLevel}
           onMapReady={handleMapReady}
         />
         <div className="absolute right-4 top-4 z-30 flex items-center gap-2">
@@ -256,8 +258,8 @@ function App() {
             Export
           </button>
         </div>
-        <CropOverlay detailScale={2 ** detailLevel} />
-        <ExportDialog />
+        <CropOverlay detailScale={2 ** previewDetailLevel} />
+        <ExportDialog exportZoomOffset={exportZoomOffset} />
       </div>
     </main>
   )

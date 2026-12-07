@@ -57,7 +57,7 @@ function statusText(
   }
 }
 
-export default function ExportDialog() {
+export default function ExportDialog({ exportZoomOffset = 0 }: { exportZoomOffset?: number }) {
   const dialogOpen = useExportStore((state) => state.dialogOpen)
   const mode = useExportStore((state) => state.mode)
   const container = useExportStore((state) => state.container)
@@ -138,7 +138,7 @@ export default function ExportDialog() {
         layerMap: satelliteOnly ? buildLayerMapFromStyle(exportStyle) : layerMap,
         outPath,
         attribution: state.attribution,
-        cropZoom: effectiveCropZoom(state),
+        cropZoom: effectiveCropZoom(state, exportZoomOffset),
         onProgress: (done, total) => useExportStore.getState().setRenderProgress(done, total),
         signal: controller.signal,
       })
@@ -275,7 +275,8 @@ export default function ExportDialog() {
 
         <p className="mt-3 text-xs text-ui-muted">
           {cropBounds && dims
-            ? `Output ${dims.actualWidth} × ${dims.actualHeight} px.${satelliteOnly ? '' : ' Preserves map styling and detail from the app preview.'}`
+            ? `Output ${dims.actualWidth} × ${dims.actualHeight} px.${satelliteOnly ? '' : exportZoomOffset > 0
+              ? ' Uses the selected detail level for export.' : ' Preserves map styling and detail from the app preview.'}`
             : 'Select an export area on the map first. The output size derives from the crop aspect ratio.'}
         </p>
         {dims && satelliteWillUpscale(exportStyle, dims.zoom) && (

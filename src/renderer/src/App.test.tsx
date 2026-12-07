@@ -280,7 +280,7 @@ describe('crop mode toggle', () => {
     useExportStore.setState({ cropMode: false, cropBounds: null, dialogOpen: false })
   })
 
-  it('clears the crop and its zoom without changing the active style or leaving selection mode', () => {
+  it('clears the crop and exits selection mode while keeping the active style', () => {
     useMapStore.getState().styleLoaded(STYLE_A, {})
     useExportStore.getState().setCropBounds({ west: 0, south: 0, east: 1, north: 1 }, 10)
     useExportStore.getState().setCropMode(true)
@@ -288,9 +288,11 @@ describe('crop mode toggle', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
 
-    expect(useExportStore.getState()).toMatchObject({ cropBounds: null, cropZoom: null, cropMode: true })
+    expect(useExportStore.getState()).toMatchObject({ cropBounds: null, cropZoom: null, cropMode: false })
     expect(useMapStore.getState().style).toBe(STYLE_A)
     expect(screen.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Select area' })).toBeVisible()
+    expect(screen.queryByText('Drag on the map to select the export area')).not.toBeInTheDocument()
   })
 
   it('toggles crop mode off via the Done selecting button', () => {
@@ -400,9 +402,11 @@ describe('basemap selection', () => {
 
 describe('level of detail', () => {
   it.each([
-    [3, 8],
-    [4, 16],
-  ])('applies +%i detail and preserves subsequent camera changes', (level, scale) => {
+    [1, 1, 2],
+    [2, 2, 4],
+    [3, 2, 4],
+    [4, 2, 4],
+  ])('bounds preview work at +%i detail and preserves subsequent camera changes', (level, previewLevel, scale) => {
     render(<App />)
     const map = mapInstances[0]
     act(() => map.load())
@@ -412,17 +416,17 @@ describe('level of detail', () => {
 
     fireEvent.change(select, { target: { value: String(level) } })
     expect(select).toHaveValue(String(level))
-    expect(map.jumpTo).toHaveBeenLastCalledWith({ center: map.center, zoom: 12 + level })
+    expect(map.jumpTo).toHaveBeenLastCalledWith({ center: map.center, zoom: 12 + previewLevel })
     expect(map.container).toHaveStyle({
       width: `${scale * 100}%`,
       height: `${scale * 100}%`,
       transform: `scale(${1 / scale})`,
     })
     expect(map.setPixelRatio).toHaveBeenLastCalledWith(window.devicePixelRatio / scale)
-    expect(map.minZoom).toBe(-2 + level)
-    expect(map.maxZoom).toBe(22 + level)
+    expect(map.minZoom).toBe(-2 + previewLevel)
+    expect(map.maxZoom).toBe(22 + previewLevel)
 
-    map.zoom = 13 + level
+    map.zoom = 13 + previewLevel
     fireEvent.change(select, { target: { value: '0' } })
     expect(map.jumpTo).toHaveBeenLastCalledWith({ center: map.center, zoom: 13 })
     expect(map.container).toHaveStyle({ width: '100%', height: '100%' })

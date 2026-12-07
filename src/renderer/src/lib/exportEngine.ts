@@ -3,7 +3,8 @@ import { planChunks } from './chunkPlan'
 import type { Chunk, ChunkPlan, CropBounds } from './chunkPlan'
 import { exportGroups } from './maskPasses'
 import type { ExportGroup, PassKind } from './maskPasses'
-import { OSM_ATTRIBUTION, satelliteExportAttribution } from './satelliteBasemaps'
+import { isSatelliteImageryOnly, OSM_ATTRIBUTION, satelliteExportAttribution } from './satelliteBasemaps'
+import { MAX_RENDER_ZOOM, MIN_MAP_ZOOM } from './mapSettings'
 import type { LayerMap } from './styleMap'
 import { styleForRendering } from './styleMap'
 
@@ -88,8 +89,12 @@ export function exportScaleFactor(planZoom: number, cropZoom: number | null | un
 
 export async function runExport(opts: RunExportOptions): Promise<void> {
   const plan = planChunks(opts.bounds, opts.longEdgePx)
-  const factor = exportScaleFactor(plan.zoom, opts.cropZoom)
   const style = styleForRendering(opts.style)
+  // A satellite plate has no vector styling to preserve at the preview zoom.
+  const referenceZoom = isSatelliteImageryOnly(style)
+    ? Math.min(MAX_RENDER_ZOOM, Math.max(MIN_MAP_ZOOM, plan.zoom))
+    : opts.cropZoom
+  const factor = exportScaleFactor(plan.zoom, referenceZoom)
   const groups = opts.mode === 'flat' ? [] : exportGroups(opts.layerMap, style)
   const passes = computePasses(opts.mode, groups)
   if (opts.signal.aborted) {

@@ -5,12 +5,13 @@ import { useMapStore } from '../stores/mapStore'
 
 interface MapAreaControlsProps {
   detailLevel: number
+  exportZoomOffset: number
   onOpen(area: MapArea): void
 }
 
 const buttonClass = 'h-7 rounded border border-ui-edge px-2 text-xs font-medium text-ui-ink hover:bg-ui-hover disabled:opacity-40'
 
-export default function MapAreaControls({ detailLevel, onOpen }: MapAreaControlsProps) {
+export default function MapAreaControls({ detailLevel, exportZoomOffset, onOpen }: MapAreaControlsProps) {
   const hasStyle = useMapStore((state) => state.style !== null)
   const hasCrop = useExportStore((state) => state.cropBounds !== null)
   const exporting = useExportStore((state) => state.exporting)
@@ -47,7 +48,7 @@ export default function MapAreaControls({ detailLevel, onOpen }: MapAreaControls
       detailLevel,
       aspectRatio: state.aspectRatio,
       longEdgePx: effectiveLongEdge(state),
-      referenceZoom: effectiveCropZoom(state),
+      referenceZoom: effectiveCropZoom(state, exportZoomOffset),
     }
     void run(async () => {
       if (await window.api.saveMapArea(area)) return 'Map area saved.'

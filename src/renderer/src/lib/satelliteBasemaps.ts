@@ -47,6 +47,11 @@ export function isSatelliteImageryVisible(style: StyleSpecification | null): boo
     layer.layout?.visibility !== 'none' && layer.paint?.['raster-opacity'] !== 0))
 }
 
+export function isSatelliteImageryOnly(style: StyleSpecification): boolean {
+  return isSatelliteImageryVisible(style) && style.layers.every((layer) =>
+    layer.type === 'raster' || layer.type === 'background' || layer.layout?.visibility === 'none')
+}
+
 export function satelliteExportAttribution(style: StyleSpecification | null): string | null {
   if (!style || !isSatelliteImageryVisible(style)) return null
   const hasOpenFreeMap = style.layers.some((layer) => {
