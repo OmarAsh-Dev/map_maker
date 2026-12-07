@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Map as MaplibreMap, setWorkerUrl } from 'maplibre-gl'
-import type { StyleSpecification } from 'maplibre-gl'
+import type { JumpToOptions, StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { createMapOptions } from '../lib/mapOptions'
@@ -47,6 +47,7 @@ export default function MapCanvas({ styleUrl, detailLevel, onMapReady }: MapCanv
   const requestedDetailRef = useRef(detailLevel)
   const appliedDetailRef = useRef<number | null>(null)
   const appliedStyleRef = useRef<StyleSpecification | null>(null)
+  const cameraRef = useRef<JumpToOptions | null>(null)
   const style = useMapStore((state) => state.style)
   const [overlayError, setOverlayError] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -58,10 +59,13 @@ export default function MapCanvas({ styleUrl, detailLevel, onMapReady }: MapCanv
       return
     }
     const controller = new AbortController()
+    setOverlayError(false)
     function mount(initialStyle: string | StyleSpecification) {
       if (!container || controller.signal.aborted) return
       const activeStyle = useMapStore.getState().style
       const map = new MaplibreMap(createMapOptions(container, activeStyle ? styleForRendering(activeStyle) : initialStyle))
+      const camera = cameraRef.current
+      if (camera) map.jumpTo(camera)
       registerSpriteTint(map)
       mapRef.current = map
       appliedStyleRef.current = activeStyle
@@ -93,7 +97,19 @@ export default function MapCanvas({ styleUrl, detailLevel, onMapReady }: MapCanv
       controller.abort()
       const map = mapRef.current
       mapRef.current = null
-      if (appliedDetailRef.current !== null) onMapReadyRef.current(null)
+      const appliedDetail = appliedDetailRef.current
+      if (map && (appliedDetail !== null || cameraRef.current)) {
+        // The next map reapplies preview detail after loading. Save the base zoom.
+        cameraRef.current = {
+          center: map.getCenter(),
+          zoom: map.getZoom() - (appliedDetail ?? 0),
+          bearing: map.getBearing(),
+          pitch: map.getPitch(),
+          roll: map.getRoll(),
+          padding: map.getPadding(),
+        }
+      }
+      if (appliedDetail !== null) onMapReadyRef.current(null)
       appliedDetailRef.current = null
       map?.remove()
     }
@@ -120,14 +136,11 @@ export default function MapCanvas({ styleUrl, detailLevel, onMapReady }: MapCanv
 
   return (
     <div className="relative h-full w-full overflow-hidden">
-      <div ref={containerRef} className="h-full w-full origin-top-left" />
+      <div key={styleUrl} ref={containerRef} className="h-full w-full origin-top-left" />
       {overlayError && (
         <div role="alert" className="absolute inset-x-4 top-20 mx-auto w-fit max-w-[90%] rounded bg-ui-surface p-3 text-sm shadow">
           Could not load the OpenFreeMap overlays.
-          <button type="button" className="ml-2 underline" onClick={() => {
-            setOverlayError(false)
-            setRetry((attempt) => attempt + 1)
-          }}>Retry</button>
+          <button type="button" className="ml-2 underline" onClick={() => setRetry((attempt) => attempt + 1)}>Retry</button>
         </div>
       )}
       {satelliteCredit && (

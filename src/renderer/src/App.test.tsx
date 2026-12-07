@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
-import type { StyleSpecification } from 'maplibre-gl'
+import type { JumpToOptions, StyleSpecification } from 'maplibre-gl'
 import type { MapArea } from '../../main/mapArea'
 import App from './App'
 import { useMapStore } from './stores/mapStore'
@@ -15,13 +15,22 @@ const { mapInstances, FakeMap } = vi.hoisted(() => {
     minZoom = -2
     maxZoom = 22
     center = { lng: 31.49, lat: 30.02 }
+    bearing = 0
+    pitch = 0
+    roll = 0
+    padding = { top: 0, bottom: 0, left: 0, right: 0 }
     load = () => {}
     setStyle = vi.fn()
     setMissingStyleImageResolver = vi.fn()
     setPixelRatio = vi.fn()
     fitBounds = vi.fn(() => { this.zoom = 10 })
-    jumpTo = vi.fn(({ zoom }: { zoom: number }) => {
-      this.zoom = zoom
+    jumpTo = vi.fn(({ center, zoom, bearing, pitch, roll, padding }: JumpToOptions) => {
+      if (center && 'lng' in center) this.center = center
+      if (zoom !== undefined) this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, zoom))
+      if (bearing !== undefined) this.bearing = bearing
+      if (pitch !== undefined) this.pitch = pitch
+      if (roll !== undefined) this.roll = roll
+      if (padding) this.padding = { ...this.padding, ...padding }
     })
     remove = vi.fn()
     constructor({ container, style }: { container: HTMLElement; style: unknown }) {
@@ -45,6 +54,18 @@ const { mapInstances, FakeMap } = vi.hoisted(() => {
     }
     getZoom() {
       return this.zoom
+    }
+    getBearing() {
+      return this.bearing
+    }
+    getPitch() {
+      return this.pitch
+    }
+    getRoll() {
+      return this.roll
+    }
+    getPadding() {
+      return this.padding
     }
     getMinZoom() {
       return this.minZoom
@@ -398,7 +419,7 @@ describe('basemap selection', () => {
     expect(screen.getByText(/Source: Esri, Vantor/)).toBeVisible()
   })
 
-  it('remounts MapCanvas for the chosen style and resets the store overrides', () => {
+  it('loads a fresh MapLibre instance and clears the previous style overrides', () => {
     render(<App />)
     const instancesBefore = mapInstances.length
 
@@ -413,6 +434,30 @@ describe('basemap selection', () => {
     expect(useMapStore.getState().layerMap).toEqual({})
     expect(mapInstances.length).toBe(instancesBefore + 1)
     expect(mapInstances[instancesBefore - 1].remove).toHaveBeenCalled()
+  })
+
+  it('keeps the crop and camera across basemap switches, including an unfinished load', () => {
+    render(<App />)
+    const map = mapInstances[0]
+    act(() => map.load())
+    fireEvent.change(screen.getByLabelText('Level of detail'), { target: { value: '3' } })
+    const camera = {
+      center: { lng: 31.23, lat: 30.06 }, zoom: 23.75, bearing: 27, pitch: 0, roll: 0,
+      padding: { top: 10, bottom: 10, left: 20, right: 20 },
+    }
+    const cropBounds = { west: 31.21, south: 30.04, east: 31.25, north: 30.08 }
+    map.jumpTo(camera)
+    act(() => useExportStore.getState().setCropBounds(cropBounds, camera.zoom))
+    const select = screen.getByLabelText('Basemap style')
+
+    fireEvent.change(select, { target: { value: 'esri-satellite' } })
+    fireEvent.change(select, { target: { value: 'https://tiles.openfreemap.org/styles/bright' } })
+    const replacement = mapInstances[2]
+    act(() => replacement.load())
+
+    expect(replacement).toMatchObject(camera)
+    expect(useExportStore.getState().cropBounds).toEqual(cropBounds)
+    expect(screen.getByLabelText('Level of detail')).toHaveValue('3')
   })
 })
 

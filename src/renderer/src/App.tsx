@@ -221,7 +221,7 @@ function App() {
       </aside>
       <div className="relative row-start-2 min-w-0">
         <MapCanvas
-          key={`${basemapUrl}:${mapAreaRevision}`}
+          key={mapAreaRevision}
           styleUrl={basemapUrl}
           detailLevel={previewDetailLevel}
           onMapReady={handleMapReady}
