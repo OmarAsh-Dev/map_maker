@@ -21,14 +21,14 @@ const OVERLAY: StyleSpecification = {
 }
 
 describe('satellite basemaps', () => {
-  it('makes the keyless 2016 imagery the only layer in Satellite', () => {
-    const style = createSatelliteStyle()
+  it('keeps the keyless 2016 imagery that styles saved before 1.4.2 use', () => {
+    const style = createSatelliteStyle(undefined, 'eox')
     expect(style.sources['eox-satellite-2016']).toMatchObject({ type: 'raster', tileSize: 256, maxzoom: 14 })
     expect(style.layers.map(({ id }) => id)).toEqual(['satellite-imagery'])
   })
 
   it('keeps roads and place labels editable above a separate satellite export layer', () => {
-    const style = createSatelliteStyle(OVERLAY)
+    const style = createSatelliteStyle(OVERLAY, 'eox')
     expect(style.layers.map(({ id }) => id)).toEqual(['satellite-imagery', 'highway_major', 'label_city'])
     expect(Object.keys(style.sources)).toEqual(['eox-satellite-2016', 'openmaptiles'])
     const layerMap = buildLayerMapFromStyle(style)
@@ -40,15 +40,15 @@ describe('satellite basemaps', () => {
   })
 
   it('requires credit for the satellite source and adds OpenStreetMap credit for the overlay', () => {
-    expect(satelliteExportAttribution(createSatelliteStyle())?.split('\n')).toHaveLength(1)
-    const style = createSatelliteStyle(OVERLAY)
+    expect(satelliteExportAttribution(createSatelliteStyle(undefined, 'eox'))?.split('\n')).toHaveLength(1)
+    const style = createSatelliteStyle(OVERLAY, 'eox')
     expect(satelliteExportAttribution(style)).toMatch(/EOxCloudless.+2016 & 2017\)\n© OpenMapTiles · © OpenStreetMap contributors/)
     style.layers[0] = { ...style.layers[0], layout: { visibility: 'none' } }
     expect(satelliteExportAttribution(style)).toBeNull()
   })
 
   it('warns when a 256-pixel imagery source is upscaled at the export zoom', () => {
-    const style = createSatelliteStyle()
+    const style = createSatelliteStyle(undefined, 'eox')
     expect(satelliteWillUpscale(style, 13)).toBe(false)
     expect(satelliteWillUpscale(style, 13.1)).toBe(true)
     expect(satelliteWillUpscale(OVERLAY, 20)).toBe(false)

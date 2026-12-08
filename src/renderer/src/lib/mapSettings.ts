@@ -1,7 +1,5 @@
 export const DEFAULT_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
 export const POSITRON_STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
-export const SATELLITE_BASEMAP = 'satellite'
-export const SATELLITE_LABELS_BASEMAP = 'satellite-labels'
 export const MAX_DETAIL_LEVEL = 4
 export const MAX_PREVIEW_DETAIL_LEVEL = 2
 export const MIN_MAP_ZOOM = -2
@@ -9,13 +7,18 @@ export const MAX_MAP_ZOOM = 22
 export const MAX_RENDER_ZOOM = MAX_MAP_ZOOM + MAX_DETAIL_LEVEL
 
 export const SATELLITE_BASEMAPS = [
-  { label: 'Satellite', url: SATELLITE_BASEMAP, provider: 'eox', withLabels: false },
-  { label: 'Satellite + Labels', url: SATELLITE_LABELS_BASEMAP, provider: 'eox', withLabels: true },
   { label: 'Esri World Imagery', url: 'esri-satellite', provider: 'esri', withLabels: false },
   { label: 'Esri World Imagery + Labels', url: 'esri-satellite-labels', provider: 'esri', withLabels: true },
 ] as const
 
-export type SatelliteProvider = (typeof SATELLITE_BASEMAPS)[number]['provider']
+/** Basemaps that are no longer offered, and the closest one still in the menu. */
+export const RETIRED_BASEMAPS: Readonly<Record<string, string>> = {
+  satellite: 'esri-satellite',
+  'satellite-labels': 'esri-satellite-labels',
+}
+
+/** 'eox' stays so styles saved by earlier versions keep their imagery credit. */
+export type SatelliteProvider = 'eox' | (typeof SATELLITE_BASEMAPS)[number]['provider']
 
 export const BASEMAP_STYLES = [
   { label: 'Liberty', url: DEFAULT_STYLE_URL },

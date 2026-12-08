@@ -47,6 +47,14 @@ describe('Map Maker area files', () => {
     expect(() => serializeMapArea({ ...AREA, ...patch })).toThrow(error)
   })
 
+  it.each([
+    ['satellite', 'esri-satellite'],
+    ['satellite-labels', 'esri-satellite-labels'],
+  ])('opens an area saved with the retired %s basemap on its Esri replacement', (saved, replacement) => {
+    const area = parseMapArea(JSON.stringify({ ...AREA, basemapUrl: saved }))
+    expect(area).toEqual({ ...AREA, basemapUrl: replacement })
+  })
+
   it('distinguishes the existing style preset format from an area file', () => {
     expect(() => parseMapArea(JSON.stringify(AREA.style))).toThrow(/style preset/)
   })

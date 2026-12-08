@@ -131,7 +131,7 @@ describe('map area files', () => {
     const saveMapArea = vi.fn(async (_area: MapArea) => true)
     const openMapArea = vi.fn(async () => saveMapArea.mock.calls[0]?.[0])
     Object.assign(window.api, { saveMapArea, openMapArea })
-    useMapStore.getState().setBasemap('satellite-labels', {})
+    useMapStore.getState().setBasemap('esri-satellite-labels', {})
     useMapStore.getState().styleLoaded(STYLE_A, {})
     const initial = render(<App />)
     expect(screen.getByRole('button', { name: 'Save Map Area' })).toBeDisabled()
@@ -141,7 +141,7 @@ describe('map area files', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Map Area' }))
     await screen.findByText('Map area saved.')
     expect(saveMapArea).toHaveBeenCalledWith({
-      kind: 'map-maker-area', version: 1, bounds, style: STYLE_A, basemapUrl: 'satellite-labels',
+      kind: 'map-maker-area', version: 1, bounds, style: STYLE_A, basemapUrl: 'esri-satellite-labels',
       detailLevel: 2, aspectRatio: '16:9', longEdgePx: 3840, referenceZoom: 14,
     })
 
@@ -152,7 +152,7 @@ describe('map area files', () => {
     act(() => mapInstances[1].load())
     fireEvent.click(screen.getByRole('button', { name: 'Open Map Area' }))
     await screen.findByText('Map area opened.')
-    expect(screen.getByLabelText('Basemap style')).toHaveValue('satellite-labels')
+    expect(screen.getByLabelText('Basemap style')).toHaveValue('esri-satellite-labels')
     expect(screen.getByLabelText('Level of detail')).toHaveValue('2')
     expect(useExportStore.getState()).toMatchObject({ cropBounds: bounds, aspectRatio: '16:9', sizePreset: '4K' })
     expect(useMapStore.getState().style).toEqual(STYLE_A)
@@ -401,8 +401,7 @@ describe('basemap selection', () => {
     expect(select.value).toBe('https://tiles.openfreemap.org/styles/liberty')
     const labels = Array.from(select.options).map((option) => option.textContent)
     expect(labels).toEqual([
-      'Liberty', 'Bright', 'Positron', 'Dark', 'Fiord', 'Satellite', 'Satellite + Labels',
-      'Esri World Imagery', 'Esri World Imagery + Labels',
+      'Liberty', 'Bright', 'Positron', 'Dark', 'Fiord', 'Esri World Imagery', 'Esri World Imagery + Labels',
     ])
   })
 

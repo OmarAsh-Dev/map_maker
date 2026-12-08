@@ -2,7 +2,6 @@ import type { RasterSourceSpecification, StyleSpecification } from 'maplibre-gl'
 import { buildLayerMapFromStyle } from './layerMapBuilder'
 import type { SatelliteProvider } from './mapSettings'
 
-export { POSITRON_STYLE_URL, SATELLITE_BASEMAP, SATELLITE_LABELS_BASEMAP } from './mapSettings'
 export const SATELLITE_SOURCE_ID = 'eox-satellite-2016'
 export const OSM_ATTRIBUTION = '© OpenStreetMap contributors'
 
@@ -31,7 +30,7 @@ const SATELLITE_PROVIDERS = {
   },
 } satisfies Record<SatelliteProvider, { id: string; name: string; source: RasterSourceSpecification }>
 
-export function createSatelliteStyle(overlay?: StyleSpecification, provider: SatelliteProvider = 'eox'): StyleSpecification {
+export function createSatelliteStyle(overlay?: StyleSpecification, provider: SatelliteProvider = 'esri'): StyleSpecification {
   const { id, name, source } = SATELLITE_PROVIDERS[provider]
   const style: StyleSpecification = {
     version: 8,

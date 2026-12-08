@@ -118,7 +118,7 @@ describe('runExport', () => {
     const style = createSatelliteStyle()
     await runExport(baseOpts({ mode, style, layerMap: buildLayerMapFromStyle(style), renderer, attribution: false }))
 
-    expect(fakeApi.beginExport.mock.calls[0][0].attribution).toMatch(/^EOxCloudless /)
+    expect(fakeApi.beginExport.mock.calls[0][0].attribution).toMatch(/^Source: Esri, Vantor/)
     if (mode === 'layered') {
       expect(fakeApi.beginExport.mock.calls[0][0].groups).toEqual([
         { id: 'background', label: 'Satellite', embedAttribution: true },

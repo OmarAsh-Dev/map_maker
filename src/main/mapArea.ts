@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import type { StyleSpecification } from 'maplibre-gl'
 import { MAX_EXPORT_PX, mercatorFraction } from '../renderer/src/lib/chunkPlan'
 import type { CropBounds } from '../renderer/src/lib/chunkPlan'
-import { ASPECT_RATIO_PRESETS, BASEMAP_STYLES, MAX_DETAIL_LEVEL } from '../renderer/src/lib/mapSettings'
+import { ASPECT_RATIO_PRESETS, BASEMAP_STYLES, MAX_DETAIL_LEVEL, RETIRED_BASEMAPS } from '../renderer/src/lib/mapSettings'
 import type { AspectRatioId } from '../renderer/src/lib/mapSettings'
 import { validatePresetStyle } from './presets'
 
@@ -70,6 +70,9 @@ export function parseMapArea(json: string): MapArea {
     area = JSON.parse(json.replace(/^\uFEFF/, ''))
   } catch {
     throw new Error('The map area file is not valid JSON.')
+  }
+  if (isRecord(area) && typeof area.basemapUrl === 'string' && Object.hasOwn(RETIRED_BASEMAPS, area.basemapUrl)) {
+    area.basemapUrl = RETIRED_BASEMAPS[area.basemapUrl]
   }
   validateMapArea(area)
   return area

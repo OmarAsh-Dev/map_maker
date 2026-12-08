@@ -101,14 +101,15 @@ describe('ExportDialog', () => {
     await waitFor(() => expect(api.finishExport).toHaveBeenCalledTimes(1))
     expect(ensureStyleMock).toHaveBeenLastCalledWith(createSatelliteStyle(), expect.any(AbortSignal))
     const spec = api.beginExport.mock.calls[0][0]
-    expect(spec.attribution).toContain('EOxCloudless')
+    expect(spec.attribution).toMatch(/^Source: Esri, Vantor/)
     expect(spec.attribution).not.toContain('OpenStreetMap')
     expect(useMapStore.getState().style).toBe(STYLE)
     expect(useExportStore.getState().cropBounds).toBe(BOUNDS)
   })
 
   it('requires satellite attribution and explains upscaling for a detailed crop', () => {
-    useMapStore.setState({ style: createSatelliteStyle() })
+    // Styles saved before 1.4.2 can still use the 256px EOX imagery.
+    useMapStore.setState({ style: createSatelliteStyle(undefined, 'eox') })
     useExportStore.setState({ cropBounds: BOUNDS, sizePreset: '16K', attribution: false })
     render(<ExportDialog />)
     const credit = screen.getByRole('checkbox', { name: /include attribution/i })
