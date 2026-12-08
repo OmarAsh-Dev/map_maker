@@ -111,6 +111,7 @@ describe('PresetsBar', () => {
     await waitFor(() => {
       expect(useMapStore.getState().style).toEqual(PRESET_STYLE)
       expect(useMapStore.getState().layerMap).toEqual(buildLayerMapFromStyle(PRESET_STYLE))
+      expect(useMapStore.getState().presetActive).toBe(true)
     })
   })
 

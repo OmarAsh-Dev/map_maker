@@ -42,7 +42,7 @@ export default function PresetsBar() {
   }
 
   function applyPreset(raw: string) {
-    useMapStore.getState().styleLoaded(JSON.parse(raw) as StyleSpecification)
+    useMapStore.getState().presetLoaded(JSON.parse(raw) as StyleSpecification)
   }
 
   const handleSave = () => {

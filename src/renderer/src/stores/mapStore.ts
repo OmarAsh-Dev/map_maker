@@ -12,10 +12,15 @@ export interface MapStore {
   style: StyleSpecification | null
   layerMap: LayerMap
   basemapUrl: string
+  /** Bumped on every basemap pick so the map reloads even when the URL is unchanged. */
+  basemapRevision: number
+  /** True while the map shows a loaded preset rather than the selected basemap's style. */
+  presetActive: boolean
   selectedCategoryId: string | null
   labelsHidden: boolean
   strokesHidden: boolean
   styleLoaded(style: StyleSpecification, layerMap?: LayerMap, basemapUrl?: string): void
+  presetLoaded(style: StyleSpecification): void
   selectCategory(id: string | null): void
   patchCategory(categoryId: string, patch: CategoryPatch): void
   setBasemap(url: string, layerMap: LayerMap): void
@@ -27,6 +32,8 @@ export const useMapStore: UseBoundStore<StoreApi<MapStore>> = create<MapStore>()
   style: null,
   layerMap: {},
   basemapUrl: DEFAULT_STYLE_URL,
+  basemapRevision: 0,
+  presetActive: false,
   selectedCategoryId: null,
   labelsHidden: false,
   strokesHidden: false,
@@ -37,8 +44,12 @@ export const useMapStore: UseBoundStore<StoreApi<MapStore>> = create<MapStore>()
       layerMap: layerMap ?? buildLayerMapFromStyle(editable),
       labelsHidden: areLabelsHidden(editable),
       strokesHidden: areStrokesHidden(editable),
-      ...(basemapUrl !== undefined && { basemapUrl, selectedCategoryId: null }),
+      ...(basemapUrl !== undefined && { basemapUrl, selectedCategoryId: null, presetActive: false }),
     })
+  },
+  presetLoaded: (style) => {
+    get().styleLoaded(style)
+    set({ presetActive: true })
   },
   selectCategory: (id) => set({ selectedCategoryId: id }),
   patchCategory: (categoryId, patch) => {
@@ -47,7 +58,16 @@ export const useMapStore: UseBoundStore<StoreApi<MapStore>> = create<MapStore>()
     set({ style: applyCategoryPatch(style, layerMap, categoryId, patch) })
   },
   setBasemap: (url, layerMap) =>
-    set({ basemapUrl: url, layerMap, style: null, selectedCategoryId: null, labelsHidden: false, strokesHidden: false }),
+    set(({ basemapRevision }) => ({
+      basemapUrl: url,
+      basemapRevision: basemapRevision + 1,
+      presetActive: false,
+      layerMap,
+      style: null,
+      selectedCategoryId: null,
+      labelsHidden: false,
+      strokesHidden: false,
+    })),
   setLabelsHidden: (hidden) => {
     const { style } = get()
     if (style) set({ style: withLabelsHidden(style, hidden), labelsHidden: hidden })

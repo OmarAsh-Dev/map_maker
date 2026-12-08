@@ -459,6 +459,25 @@ describe('basemap selection', () => {
     expect(useExportStore.getState().cropBounds).toEqual(cropBounds)
     expect(screen.getByLabelText('Level of detail')).toHaveValue('3')
   })
+
+  it('reloads the previous basemap when it is chosen again after loading a preset', () => {
+    render(<App />)
+    act(() => mapInstances[0].load())
+    const select = screen.getByLabelText('Basemap style') as HTMLSelectElement
+    const previous = select.value
+
+    act(() => useMapStore.getState().presetLoaded(STYLE_B))
+    expect(select.value).toBe('')
+    expect(screen.getByRole('option', { name: 'Preset style' })).toBeDisabled()
+    const instancesBefore = mapInstances.length
+
+    fireEvent.change(select, { target: { value: previous } })
+
+    expect(select.value).toBe(previous)
+    expect(useMapStore.getState().style).toBeNull()
+    expect(mapInstances.length).toBe(instancesBefore + 1)
+    expect(mapInstances.at(-1)!.initialStyle).toBe(previous)
+  })
 })
 
 describe('level of detail', () => {

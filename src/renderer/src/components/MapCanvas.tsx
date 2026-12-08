@@ -14,6 +14,8 @@ setWorkerUrl(maplibreWorkerUrl)
 
 interface MapCanvasProps {
   styleUrl: string
+  /** Changes when the same basemap is picked again, so it reloads over a preset. */
+  styleRevision?: number
   detailLevel: number
   onMapReady: (map: MaplibreMap | null) => void
 }
@@ -39,7 +41,7 @@ function setMapDetailLevel(map: MaplibreMap, previous: number, level: number): v
   map.jumpTo({ center, zoom })
 }
 
-export default function MapCanvas({ styleUrl, detailLevel, onMapReady }: MapCanvasProps) {
+export default function MapCanvas({ styleUrl, styleRevision = 0, detailLevel, onMapReady }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MaplibreMap | null>(null)
   const onMapReadyRef = useRef(onMapReady)
@@ -113,7 +115,7 @@ export default function MapCanvas({ styleUrl, detailLevel, onMapReady }: MapCanv
       appliedDetailRef.current = null
       map?.remove()
     }
-  }, [styleUrl, retry])
+  }, [styleUrl, styleRevision, retry])
 
   useLayoutEffect(() => {
     requestedDetailRef.current = detailLevel
@@ -136,7 +138,7 @@ export default function MapCanvas({ styleUrl, detailLevel, onMapReady }: MapCanv
 
   return (
     <div className="relative h-full w-full overflow-hidden">
-      <div key={styleUrl} ref={containerRef} className="h-full w-full origin-top-left" />
+      <div key={`${styleUrl}#${styleRevision}`} ref={containerRef} className="h-full w-full origin-top-left" />
       {overlayError && (
         <div role="alert" className="absolute inset-x-4 top-20 mx-auto w-fit max-w-[90%] rounded bg-ui-surface p-3 text-sm shadow">
           Could not load the OpenFreeMap overlays.

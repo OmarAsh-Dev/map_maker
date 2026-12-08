@@ -43,6 +43,8 @@ function App() {
   const [mapAreaRevision, setMapAreaRevision] = useState(0)
   const selectedCategoryId = useMapStore((state) => state.selectedCategoryId)
   const basemapUrl = useMapStore((state) => state.basemapUrl)
+  const basemapRevision = useMapStore((state) => state.basemapRevision)
+  const presetActive = useMapStore((state) => state.presetActive)
   const cropMode = useExportStore((state) => state.cropMode)
   const cropBounds = useExportStore((state) => state.cropBounds)
   const mapInstance = useExportStore((state) => state.mapInstance)
@@ -177,12 +179,13 @@ function App() {
             <select
               id="basemap-select"
               aria-label="Basemap style"
-              value={basemapUrl}
+              value={presetActive ? '' : basemapUrl}
               onChange={(event) =>
                 useMapStore.getState().setBasemap(event.target.value, EMPTY_LAYER_MAP)
               }
               className="mt-1 w-full rounded border border-ui-edge bg-ui-field px-2 py-1 text-sm"
             >
+              {presetActive && <option value="" disabled>Preset style</option>}
               {BASEMAP_STYLES.map((style) => (
                 <option key={style.url} value={style.url}>
                   {style.label}
@@ -223,6 +226,7 @@ function App() {
         <MapCanvas
           key={mapAreaRevision}
           styleUrl={basemapUrl}
+          styleRevision={basemapRevision}
           detailLevel={previewDetailLevel}
           onMapReady={handleMapReady}
         />
