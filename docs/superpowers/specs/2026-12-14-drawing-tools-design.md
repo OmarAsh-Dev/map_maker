@@ -1,6 +1,6 @@
 # Drawing tools: design
 
-Date: 2026-12-14 · Status: pending user approval
+Date: 2026-12-14 · Status: pending user approval (reviewer questions settled)
 
 ## Why
 
@@ -134,7 +134,11 @@ interface Drawing {
 - **Export style = map style + drawing layers**, built by one function (*our call:* `withDrawings(style, drawings)`), used for both the screen and every export, so they can't differ. Pin images are registered in the offscreen export map too.
 - **Flat PNG:** drawings rendered with everything else, under the attribution.
 - **Layered PSD and PNG folder:**
-  - **One layer per visible drawing**, above all map layers, named as in the list, in list order. (Folder question: see "Open for the user".)
+  - A real **"Drawings" folder** (*user decision*) above all map layers, holding **one layer per visible drawing**, named as in the list, in list order.
+    - Both PSD writers gain folder (layer group) support: `psd.ts` via ag-psd's `children`, and the hand-written section records in `largePsd.ts` for big exports.
+    - The PNG folder export writes drawing PNGs into a `Drawings/` subfolder.
+    - Folder support is generic, so the roadmap's nested category folders can reuse it later.
+    - No folder is written when there are no visible drawings.
   - A new pass kind `{ type: 'drawing'; id }` masks everything except that drawing's layers, like category passes. Map passes mask all drawing layers.
   - **Speed** (*our call*): a drawing pass renders **only the chunks its bounds touch** (plus label and stroke margin); other chunks are transparent. A small pin costs one or two chunks, not a full 16K render.
   - Target: 30 small drawings add at most 50 % to a layered 8K export's time. Measure in the plan.
@@ -153,10 +157,6 @@ interface Drawing {
 1. **Route quality:** road segments from vector tiles may not share exact endpoints across tile edges, breaking the graph. Plan's first task: a throwaway check on a real Cairo area, routing a few known A → B pairs and drawing the result.
 2. **Pass count:** many drawings mean many PSD passes. Per-drawing chunk culling (Export) is the mitigation. Large drawings (a district polygon across the whole crop) still cost a full pass each; that is accepted.
 3. **Editing feel** without a library: hit-testing thin lines and small vertices needs tolerance (about 6 px). Use `queryRenderedFeatures` with a padded box on drawing layers.
-
-## Open for the user
-
-- **PSD folder:** should drawings sit in a real **"Drawings" folder** in the PSD (and a `Drawings/` subfolder in the PNG folder export), or as plain layers above the map layers? Today's PSD has no folders, so a folder means adding folder support to both PSD writers (`psd.ts` and the hand-written `largePsd.ts` for big exports).
 
 ## Left to the builder
 
