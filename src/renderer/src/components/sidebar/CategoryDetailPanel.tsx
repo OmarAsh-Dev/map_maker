@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { CATEGORY_GROUPS } from '../../lib/categories'
-import { readCategory } from '../../lib/styleMap'
+import { MAX_WIDTH_SCALE, MIN_WIDTH_SCALE, readCategory } from '../../lib/styleMap'
 import type { Val } from '../../lib/styleMap'
 import { useMapStore } from '../../stores/mapStore'
 
@@ -165,6 +165,47 @@ function OpacityField({ label, inputLabel, testId, value, available, onChange }:
   )
 }
 
+interface WidthFieldProps {
+  value: Val<number>
+  onChange: (value: number) => void
+}
+
+function WidthField({ value, onChange }: WidthFieldProps) {
+  const mixed = typeof value !== 'number'
+  return (
+    <div data-testid="field-road-width" className="flex items-center justify-between gap-2">
+      <span className="text-sm text-ui-ink">Width</span>
+      <div className="flex items-center gap-2">
+        {mixed ? (
+          <span className="text-xs text-ui-muted">{MIXED_LABEL}</span>
+        ) : (
+          <span className="w-10 text-right text-xs tabular-nums text-ui-muted">{value.toFixed(2)}×</span>
+        )}
+        {(mixed || value !== 1) && (
+          <button
+            type="button"
+            aria-label="Reset road width"
+            onClick={() => onChange(1)}
+            className="rounded px-1 py-0.5 text-xs text-ui-ink underline hover:bg-ui-hover"
+          >
+            Reset
+          </button>
+        )}
+        <input
+          type="range"
+          aria-label="Road width"
+          min={MIN_WIDTH_SCALE}
+          max={MAX_WIDTH_SCALE}
+          step={0.05}
+          value={mixed ? 1 : value}
+          onChange={(event) => onChange(Number(event.target.value))}
+          className="w-24 accent-ui-primary"
+        />
+      </div>
+    </div>
+  )
+}
+
 export default function CategoryDetailPanel() {
   const selectedId = useMapStore((state) => state.selectedCategoryId)
   const style = useMapStore((state) => state.style)
@@ -174,6 +215,7 @@ export default function CategoryDetailPanel() {
   if (selectedId === null || !style) return null
 
   const state = readCategory(style, layerMap, selectedId)
+  const isRoadCategory = selectedId === 'road' || selectedId.startsWith('road.')
 
   return (
     <section
@@ -217,6 +259,12 @@ export default function CategoryDetailPanel() {
           available={state.hasGeometry}
           onChange={(value) => patchCategory(selectedId, { geometryOpacity: value })}
         />
+        {isRoadCategory && state.canSetWidth && (
+          <WidthField
+            value={state.widthScale}
+            onChange={(value) => patchCategory(selectedId, { widthScale: value })}
+          />
+        )}
       </Section>
 
       <Section

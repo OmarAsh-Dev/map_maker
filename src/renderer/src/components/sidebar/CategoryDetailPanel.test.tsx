@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import CategoryDetailPanel from './CategoryDetailPanel'
+import { readCategory } from '../../lib/styleMap'
 import type { LayerMap } from '../../lib/styleMap'
 import { useMapStore } from '../../stores/mapStore'
 
@@ -233,4 +234,66 @@ it('displays resolved hex color in the picker for hsl and zoom-interpolated colo
   const field = screen.getByTestId('field-geometry-fill')
   expect(within(field).queryByText('Mixed')).not.toBeInTheDocument()
   expect(within(field).getByLabelText('Geometry fill')).toHaveValue('#dad8d8')
+})
+
+describe('road width', () => {
+  const WIDTH_LAYER_MAP: LayerMap = {
+    ...FIXTURE_LAYER_MAP,
+    road: { fill: ['hw', 'minor'], casing: [], labels: [] },
+    'road.highway': { fill: ['hw'], casing: [], labels: [] },
+    'road.minor': { fill: ['minor'], casing: [], labels: [] },
+  }
+  const WIDTH_STYLE = {
+    ...FIXTURE_STYLE,
+    layers: [
+      ...FIXTURE_STYLE.layers,
+      { id: 'hw', type: 'line', paint: { 'line-color': '#eecc66', 'line-width': 4 } },
+      { id: 'minor', type: 'line', paint: { 'line-color': '#ffffff', 'line-width': 2 } },
+    ],
+  } as unknown as StyleSpecification
+
+  beforeEach(() => {
+    useMapStore.setState({ style: WIDTH_STYLE, layerMap: WIDTH_LAYER_MAP, selectedCategoryId: null })
+  })
+
+  const widthOf = (id: string) => readCategory(useMapStore.getState().style!, WIDTH_LAYER_MAP, id).widthScale
+
+  it('shows a Width slider for road categories', () => {
+    useMapStore.getState().selectCategory('road.minor')
+    render(<CategoryDetailPanel />)
+    const slider = screen.getByLabelText('Road width')
+    expect(slider).toHaveAttribute('min', '0.25')
+    expect(slider).toHaveAttribute('max', '4')
+    expect(slider).toHaveAttribute('step', '0.05')
+    expect(screen.getByTestId('field-road-width')).toHaveTextContent('1.00×')
+  })
+
+  it('changing Width patches widthScale', () => {
+    useMapStore.getState().selectCategory('road.minor')
+    render(<CategoryDetailPanel />)
+    fireEvent.change(screen.getByLabelText('Road width'), { target: { value: '2' } })
+    expect(widthOf('road.minor')).toBe(2)
+    expect(screen.getByTestId('field-road-width')).toHaveTextContent('2.00×')
+  })
+
+  it('Reset sets width back to 1', () => {
+    useMapStore.getState().selectCategory('road.minor')
+    render(<CategoryDetailPanel />)
+    fireEvent.change(screen.getByLabelText('Road width'), { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset road width' }))
+    expect(widthOf('road.minor')).toBe(1)
+  })
+
+  it('mixed widths show Mixed', () => {
+    useMapStore.getState().patchCategory('road.minor', { widthScale: 2 })
+    useMapStore.getState().selectCategory('road')
+    render(<CategoryDetailPanel />)
+    expect(screen.getByTestId('field-road-width')).toHaveTextContent('Mixed')
+  })
+
+  it('no Width slider for water', () => {
+    useMapStore.getState().selectCategory('water')
+    render(<CategoryDetailPanel />)
+    expect(screen.queryByLabelText('Road width')).not.toBeInTheDocument()
+  })
 })
