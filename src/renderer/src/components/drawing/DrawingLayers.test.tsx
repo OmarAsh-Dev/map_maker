@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render } from '@testing-library/react'
+import { cleanup, act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { syncDrawings } = vi.hoisted(() => ({ syncDrawings: vi.fn() }))
@@ -18,6 +18,10 @@ function fakeMap() {
     fire: (type: string) => handlers.get(type)?.(),
   }
 }
+
+afterEach(() => {
+  cleanup()
+})
 
 beforeEach(() => {
   useDrawingStore.setState(useDrawingStore.getInitialState(), true)

@@ -6,6 +6,10 @@ import MapAreaControls from './components/MapAreaControls'
 import MapCanvas from './components/MapCanvas'
 import CropOverlay from './components/CropOverlay'
 import DrawingLayers from './components/drawing/DrawingLayers'
+import DrawingToolbar from './components/drawing/DrawingToolbar'
+import DrawingsPanel from './components/drawing/DrawingsPanel'
+import SidebarTabs from './components/sidebar/SidebarTabs'
+import { useDrawingStore } from './stores/drawingStore'
 import PlaceSearch from './components/PlaceSearch'
 import ExportDialog from './components/ExportDialog'
 import PresetsBar from './components/PresetsBar'
@@ -25,6 +29,7 @@ const EMPTY_LAYER_MAP: LayerMap = {}
 const DETAIL_LEVELS = Array.from({ length: MAX_DETAIL_LEVEL }, (_, index) => index + 1)
 const THEME_STORAGE_KEY = 'map-maker-theme'
 const MAP_SETTINGS_ID = 'map-settings'
+const DRAWINGS_PANEL_ID = 'drawings-panel'
 type Theme = 'light' | 'dark'
 
 function readTheme(): Theme {
@@ -48,6 +53,7 @@ function App() {
   const basemapRevision = useMapStore((state) => state.basemapRevision)
   const presetActive = useMapStore((state) => state.presetActive)
   const cropMode = useExportStore((state) => state.cropMode)
+  const sidebarTab = useDrawingStore((state) => state.sidebarTab)
   const cropBounds = useExportStore((state) => state.cropBounds)
   const mapInstance = useExportStore((state) => state.mapInstance)
   const sidebarAction = sidebarCollapsed ? 'Expand map controls' : 'Collapse map controls'
@@ -170,7 +176,8 @@ function App() {
           </button>
           <UpdateControl sidebarCollapsed={sidebarCollapsed} />
         </div>
-        <SidebarScrollArea id={MAP_SETTINGS_ID} hidden={sidebarCollapsed}>
+        {!sidebarCollapsed && <SidebarTabs />}
+        <SidebarScrollArea id={MAP_SETTINGS_ID} hidden={sidebarCollapsed || sidebarTab !== 'style'}>
           <div className="border-b border-ui-line p-3">
             <label
               htmlFor="basemap-select"
@@ -223,6 +230,9 @@ function App() {
           <FeatureTree />
           {selectedCategoryId !== null && <CategoryDetailPanel />}
         </SidebarScrollArea>
+        <SidebarScrollArea id={DRAWINGS_PANEL_ID} hidden={sidebarCollapsed || sidebarTab !== 'draw'}>
+          <DrawingsPanel />
+        </SidebarScrollArea>
       </aside>
       <div className="relative row-start-2 min-w-0">
         <MapCanvas
@@ -266,6 +276,7 @@ function App() {
             Export
           </button>
         </div>
+        <DrawingToolbar />
         <CropOverlay detailScale={2 ** previewDetailLevel} />
         <ExportDialog exportZoomOffset={exportZoomOffset} />
       </div>
