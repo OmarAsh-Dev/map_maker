@@ -41,6 +41,13 @@ const { mapInstances, FakeMap } = vi.hoisted(() => {
     initialStyle: unknown
     getStyle = vi.fn<() => StyleSpecification | undefined>(() => undefined)
     isStyleLoaded = vi.fn(() => false)
+    getSource = vi.fn(() => undefined)
+    getLayer = vi.fn(() => undefined)
+    addSource = vi.fn()
+    addLayer = vi.fn()
+    removeLayer = vi.fn()
+    removeSource = vi.fn()
+    moveLayer = vi.fn()
     getContainer() {
       return this.container
     }

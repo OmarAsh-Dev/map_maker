@@ -3,7 +3,7 @@ import { DRAWING_PREFIX, drawingLayers, drawingSourceData, drawingSourceId } fro
 import type { Drawing } from './model'
 
 type SyncMap = Pick<MaplibreMap,
-  | 'isStyleLoaded' | 'getStyle' | 'getLayer' | 'addLayer' | 'removeLayer' | 'moveLayer'
+  | 'getStyle' | 'getLayer' | 'addLayer' | 'removeLayer' | 'moveLayer'
   | 'getSource' | 'addSource' | 'removeSource'>
 
 interface Applied {
@@ -19,7 +19,17 @@ const applied = new WeakMap<object, Applied>()
  * as withDrawings: above every style layer, drawings[0] on top.
  */
 export function syncDrawings(map: SyncMap, drawings: Drawing[], sizeScale: number): void {
-  if (!map.isStyleLoaded()) return
+  // Not isStyleLoaded(): that stays false while any source loads, including a drawing just added.
+  if (!map.getStyle()) return
+  try {
+    applyDrawings(map, drawings, sizeScale)
+  } catch (error) {
+    // The style document is still loading; its styledata event syncs again.
+    if (!(error instanceof Error && /not done loading/i.test(error.message))) throw error
+  }
+}
+
+function applyDrawings(map: SyncMap, drawings: Drawing[], sizeScale: number): void {
   const style = map.getStyle()
   const withText = Boolean(style?.glyphs)
   const visible = drawings.filter((drawing) => !drawing.hidden).reverse()

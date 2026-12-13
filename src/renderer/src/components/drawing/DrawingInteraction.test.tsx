@@ -41,6 +41,15 @@ describe('DrawingInteraction', () => {
     expect(s().drawings).toHaveLength(0)
   })
 
+  it('shows the draft while drawing and clears it when the line is finished', async () => {
+    const user = userEvent.setup()
+    setup('line')
+    act(() => { map.fire('click', 0, 0); map.fire('click', 100, 100) })
+    expect(map.getSource('map-maker-draft')?.data.features.length).toBeGreaterThan(0)
+    await user.keyboard('{Enter}')
+    expect(map.getSource('map-maker-draft')?.data.features).toEqual([])
+  })
+
   it('finishes a line on double-click without a duplicate end point', () => {
     setup('line')
     act(() => {

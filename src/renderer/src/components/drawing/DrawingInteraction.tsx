@@ -76,7 +76,8 @@ function draftFeatures(draft: Draft | null, unproject: (p: Point) => LngLat, hov
 
 /** Dashed preview of the shape being drawn. Never saved or exported. */
 function showDraft(map: MaplibreMap, features: Feature[]): void {
-  if (!map.isStyleLoaded()) return
+  // Not isStyleLoaded(): that stays false while any source (even this one) is loading.
+  if (!map.getStyle()) return
   const data = { type: 'FeatureCollection' as const, features }
   const source = map.getSource(DRAFT_SOURCE) as GeoJSONSource | undefined
   if (source) {

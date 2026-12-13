@@ -13,21 +13,28 @@ const baseStyle = {
 
 type Layer = { id: string; metadata?: unknown }
 
-function fakeMap(style: StyleSpecification, loaded = true) {
+/**
+ * styleReady: whether the style document has loaded (MapLibre throws "Style is not done loading" otherwise).
+ * tilesLoaded: isStyleLoaded(), which is also false while any source, even a drawing's GeoJSON, is loading.
+ */
+function fakeMap(style: StyleSpecification, { styleReady = true, tilesLoaded = true } = {}) {
   let layers: Layer[] = style.layers.map((layer) => ({ ...layer }))
   const sources = new Map<string, { setData: ReturnType<typeof vi.fn> }>()
+  const check = () => { if (!styleReady) throw new Error('Style is not done loading.') }
   return {
-    isStyleLoaded: vi.fn(() => loaded),
-    getStyle: () => ({ ...style, layers, sources: Object.fromEntries([...sources.keys()].map((id) => [id, {}])) }),
+    isStyleLoaded: vi.fn(() => styleReady && tilesLoaded),
+    getStyle: () => styleReady
+      ? ({ ...style, layers, sources: Object.fromEntries([...sources.keys()].map((id) => [id, {}])) })
+      : undefined,
     getLayer: (id: string) => layers.find((layer) => layer.id === id),
-    addLayer: vi.fn((layer: Layer) => { layers.push(layer) }),
+    addLayer: vi.fn((layer: Layer) => { check(); layers.push(layer) }),
     removeLayer: vi.fn((id: string) => { layers = layers.filter((layer) => layer.id !== id) }),
     moveLayer: vi.fn((id: string) => {
       const layer = layers.find((entry) => entry.id === id)!
       layers = [...layers.filter((entry) => entry.id !== id), layer]
     }),
     getSource: (id: string) => sources.get(id),
-    addSource: vi.fn((id: string) => { sources.set(id, { setData: vi.fn() }) }),
+    addSource: vi.fn((id: string) => { check(); sources.set(id, { setData: vi.fn() }) }),
     removeSource: vi.fn((id: string) => { sources.delete(id) }),
     /** Simulates a style swap, which drops runtime layers and sources. */
     resetStyle: () => { layers = style.layers.map((layer) => ({ ...layer })); sources.clear() },
@@ -80,10 +87,15 @@ describe('syncDrawings', () => {
     expect(line.paint['line-width']).toBe(12)
   })
 
-  it('waits until the style is loaded', () => {
-    const map = fakeMap(baseStyle, false)
+  it('waits until the style document is loaded', () => {
+    const map = fakeMap(baseStyle, { styleReady: false })
+    expect(() => syncDrawings(asMap(map), [lineDrawing({ id: 'l' })], 1)).not.toThrow()
+    expect(map.sourceIds()).toEqual([])
+  })
+
+  it('syncs while tiles or other drawings are still loading', () => {
+    const map = fakeMap(baseStyle, { tilesLoaded: false })
     syncDrawings(asMap(map), [lineDrawing({ id: 'l' })], 1)
-    expect(map.addLayer).not.toHaveBeenCalled()
-    expect(map.getStyle().layers.some(isDrawingLayer)).toBe(false)
+    expect(map.getStyle()!.layers.some(isDrawingLayer)).toBe(true)
   })
 })
