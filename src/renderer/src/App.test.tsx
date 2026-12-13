@@ -143,7 +143,7 @@ describe('map area files', () => {
     await screen.findByText('Map area saved.')
     expect(saveMapArea).toHaveBeenCalledWith({
       kind: 'map-maker-area', version: 1, bounds, style: STYLE_A, basemapUrl: 'esri-satellite-labels',
-      detailLevel: 2, aspectRatio: '16:9', longEdgePx: 3840, referenceZoom: 14,
+      detailLevel: 2, aspectRatio: '16:9', longEdgePx: 3840, referenceZoom: 14, drawings: [],
     })
 
     initial.unmount()

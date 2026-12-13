@@ -96,6 +96,7 @@ function App() {
     })
     map.styleLoaded(area.style, layerMap, area.basemapUrl)
     setDetailLevel(area.detailLevel)
+    useDrawingStore.getState().replaceAll(area.drawings ?? [])
     setAreaToFrame(area.bounds)
     // Start with the saved style even if the previous basemap was still loading.
     setMapAreaRevision((revision) => revision + 1)

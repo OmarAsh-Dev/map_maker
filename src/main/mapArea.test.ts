@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseMapArea, readMapAreaFile, serializeMapArea, writeMapAreaFile } from './mapArea'
+import { pinDrawing } from '../renderer/src/lib/drawings/testFactories'
 
 const AREA = {
   kind: 'map-maker-area',
@@ -17,6 +18,19 @@ const AREA = {
 }
 
 describe('Map Maker area files', () => {
+  it('opens an older area without drawings', () => {
+    expect(parseMapArea(JSON.stringify(AREA)).drawings).toBeUndefined()
+  })
+
+  it('round-trips drawings', () => {
+    const area = { ...AREA, drawings: [pinDrawing({ id: 'p' })] }
+    expect(parseMapArea(serializeMapArea(area)).drawings).toEqual(area.drawings)
+  })
+
+  it('rejects a malformed drawing', () => {
+    expect(() => parseMapArea(JSON.stringify({ ...AREA, drawings: [{ kind: 'pin' }] }))).toThrow('Invalid drawing data.')
+  })
+
   it('round-trips the crop and the complete style without changing the bounds', () => {
     expect(parseMapArea(`\uFEFF${serializeMapArea(AREA)}`)).toEqual(AREA)
   })

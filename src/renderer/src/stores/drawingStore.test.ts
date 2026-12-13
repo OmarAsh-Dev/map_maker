@@ -97,4 +97,12 @@ describe('drawing store', () => {
     s().undo()
     expect(s().drawings.map((d) => d.id)).toEqual(['a', 'b'])
   })
+  it('keeps edits made during a save unsaved', () => {
+    const store = useDrawingStore.getState()
+    store.add(pinDrawing({ id: 'a' }))
+    const saving = useDrawingStore.getState().revision
+    useDrawingStore.getState().add(pinDrawing({ id: 'b' }))
+    useDrawingStore.getState().markSaved(saving)
+    expect(useDrawingStore.getState().isDirty()).toBe(true)
+  })
 })

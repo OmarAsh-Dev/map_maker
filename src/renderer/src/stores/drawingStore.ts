@@ -30,7 +30,8 @@ export interface DrawingStore {
   undo(): void
   redo(): void
   replaceAll(drawings: Drawing[]): void
-  markSaved(): void
+  /** revision: the revision that was written (edits made while saving stay unsaved). */
+  markSaved(revision?: number): void
   isDirty(): boolean
 }
 
@@ -121,7 +122,7 @@ export const useDrawingStore: UseBoundStore<StoreApi<DrawingStore>> = create<Dra
       const revision = get().revision + 1
       set({ drawings, past: [], future: [], selectedId: null, revision, savedRevision: revision })
     },
-    markSaved: () => set({ savedRevision: get().revision }),
+    markSaved: (revision) => set({ savedRevision: revision ?? get().revision }),
     isDirty: () => get().revision !== get().savedRevision,
   }
 })
