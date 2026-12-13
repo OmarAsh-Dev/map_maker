@@ -134,9 +134,11 @@ interface Drawing {
 - **Export style = map style + drawing layers**, built by one function (*our call:* `withDrawings(style, drawings)`), used for both the screen and every export, so they can't differ. Pin images are registered in the offscreen export map too.
 - **Flat PNG:** drawings rendered with everything else, under the attribution.
 - **Layered PSD and PNG folder:**
-  - A real **"Drawings" folder** (*user decision*) above all map layers, holding **one layer per visible drawing**, named as in the list, in list order.
+  - **One layer per visible drawing**, above all map layers, named as in the list, in list order.
+  - **The user chooses** (*user decision*) in the Export dialog, for layered PSD and PNG folder exports: **Drawings: [In a "Drawings" folder ▾ | As separate layers]**. Default: in a folder. The choice is remembered like the other export options, and the option is hidden when there are no visible drawings.
+  - **In a folder:** a real "Drawings" folder in the PSD, and a `Drawings/` subfolder in the PNG folder export.
+  - **As separate layers:** drawing layers sit directly above the map layers. PNG files go in the main folder, prefixed `Drawing - `.
     - Both PSD writers gain folder (layer group) support: `psd.ts` via ag-psd's `children`, and the hand-written section records in `largePsd.ts` for big exports.
-    - The PNG folder export writes drawing PNGs into a `Drawings/` subfolder.
     - Folder support is generic, so the roadmap's nested category folders can reuse it later.
     - No folder is written when there are no visible drawings.
   - A new pass kind `{ type: 'drawing'; id }` masks everything except that drawing's layers, like category passes. Map passes mask all drawing layers.
