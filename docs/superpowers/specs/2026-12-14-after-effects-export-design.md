@@ -1,6 +1,6 @@
 # After Effects project export: design
 
-Date: 2026-12-14 · Status: pending user approval (artist features 1–7 added; drawings come in a later project)
+Date: 2026-12-14 · Status: approved by the user (build after the drawing tools)
 
 ## Why
 
