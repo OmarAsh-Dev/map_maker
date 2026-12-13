@@ -1,6 +1,6 @@
 # Drawing tools: design
 
-Date: 2026-12-14 · Status: pending user approval (reviewer questions settled)
+Date: 2026-12-14 · Status: approved by the user
 
 ## Why
 
