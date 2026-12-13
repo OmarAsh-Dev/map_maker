@@ -1,0 +1,71 @@
+import type { GeoJSONSource, LayerSpecification, Map as MaplibreMap } from 'maplibre-gl'
+import { DRAWING_PREFIX, drawingLayers, drawingSourceData, drawingSourceId } from './layers'
+import type { Drawing } from './model'
+
+type SyncMap = Pick<MaplibreMap,
+  | 'isStyleLoaded' | 'getStyle' | 'getLayer' | 'addLayer' | 'removeLayer' | 'moveLayer'
+  | 'getSource' | 'addSource' | 'removeSource'>
+
+interface Applied {
+  layers: Map<string, string>
+  data: Map<string, string>
+}
+
+// What was last applied to each map, so drags only push new data.
+const applied = new WeakMap<object, Applied>()
+
+/**
+ * Makes the map's drawing sources and layers match the list, in the same order
+ * as withDrawings: above every style layer, drawings[0] on top.
+ */
+export function syncDrawings(map: SyncMap, drawings: Drawing[], sizeScale: number): void {
+  if (!map.isStyleLoaded()) return
+  const style = map.getStyle()
+  const withText = Boolean(style?.glyphs)
+  const visible = drawings.filter((drawing) => !drawing.hidden).reverse()
+  const wanted: LayerSpecification[] = visible.flatMap((drawing) => drawingLayers(drawing, sizeScale, withText))
+  const wantedKeys = new Map(wanted.map((layer): [string, string] => [layer.id, JSON.stringify(layer)]))
+  const state = applied.get(map) ?? { layers: new Map<string, string>(), data: new Map<string, string>() }
+
+  // Drop layers that are no longer wanted or whose spec changed.
+  for (const layer of style?.layers ?? []) {
+    if (!layer.id.startsWith(DRAWING_PREFIX)) continue
+    if (wantedKeys.get(layer.id) !== state.layers.get(layer.id)) {
+      map.removeLayer(layer.id)
+      state.layers.delete(layer.id)
+    }
+  }
+
+  const wantedSources = new Set<string>()
+  for (const drawing of visible) {
+    const id = drawingSourceId(drawing.id)
+    wantedSources.add(id)
+    const data = drawingSourceData(drawing)
+    const dataKey = JSON.stringify(data)
+    const source = map.getSource(id) as GeoJSONSource | undefined
+    if (!source) map.addSource(id, { type: 'geojson', data })
+    else if (state.data.get(id) !== dataKey) source.setData(data)
+    state.data.set(id, dataKey)
+  }
+
+  for (const layer of wanted) {
+    if (!map.getLayer(layer.id)) {
+      map.addLayer(layer)
+      state.layers.set(layer.id, wantedKeys.get(layer.id)!)
+    }
+  }
+
+  // Restore the wanted order if adds or list moves disturbed it.
+  const current = (map.getStyle()?.layers ?? []).map((layer) => layer.id).filter((id) => id.startsWith(DRAWING_PREFIX))
+  if (current.join('\n') !== wanted.map((layer) => layer.id).join('\n')) {
+    for (const layer of wanted) map.moveLayer(layer.id)
+  }
+
+  for (const id of Object.keys(map.getStyle()?.sources ?? {})) {
+    if (id.startsWith(DRAWING_PREFIX) && !wantedSources.has(id)) map.removeSource(id)
+  }
+  for (const id of [...state.data.keys()]) {
+    if (!wantedSources.has(id)) state.data.delete(id)
+  }
+  applied.set(map, state)
+}

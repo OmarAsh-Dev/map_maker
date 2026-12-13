@@ -5,6 +5,7 @@ import AppLogo from './components/AppLogo'
 import MapAreaControls from './components/MapAreaControls'
 import MapCanvas from './components/MapCanvas'
 import CropOverlay from './components/CropOverlay'
+import DrawingLayers from './components/drawing/DrawingLayers'
 import PlaceSearch from './components/PlaceSearch'
 import ExportDialog from './components/ExportDialog'
 import PresetsBar from './components/PresetsBar'
@@ -231,6 +232,7 @@ function App() {
           detailLevel={previewDetailLevel}
           onMapReady={handleMapReady}
         />
+        <DrawingLayers sizeScale={2 ** previewDetailLevel} />
         <PlaceSearch />
         <div className="absolute right-4 top-4 z-30 flex items-center gap-2">
           <button

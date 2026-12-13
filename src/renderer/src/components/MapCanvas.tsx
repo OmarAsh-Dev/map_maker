@@ -8,6 +8,7 @@ import { POSITRON_STYLE_URL, SATELLITE_BASEMAPS } from '../lib/mapSettings'
 import { createSatelliteStyle, satelliteExportAttribution } from '../lib/satelliteBasemaps'
 import { styleForRendering } from '../lib/styleMap'
 import { registerSpriteTint } from '../lib/spriteTint'
+import { registerDrawingImages } from '../lib/drawings/images'
 import { useMapStore } from '../stores/mapStore'
 
 setWorkerUrl(maplibreWorkerUrl)
@@ -69,6 +70,7 @@ export default function MapCanvas({ styleUrl, styleRevision = 0, detailLevel, on
       const camera = cameraRef.current
       if (camera) map.jumpTo(camera)
       registerSpriteTint(map)
+      registerDrawingImages(map)
       mapRef.current = map
       appliedStyleRef.current = activeStyle
       map.on('load', () => {

@@ -40,6 +40,7 @@ const { mapInstances, FakeMap } = vi.hoisted(() => {
     }
     initialStyle: unknown
     getStyle = vi.fn<() => StyleSpecification | undefined>(() => undefined)
+    isStyleLoaded = vi.fn(() => false)
     getContainer() {
       return this.container
     }
