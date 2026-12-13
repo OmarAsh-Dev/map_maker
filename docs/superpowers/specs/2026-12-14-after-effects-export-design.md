@@ -1,6 +1,6 @@
 # After Effects project export: design
 
-Date: 2026-12-14 · Status: builder-checked, pending user approval
+Date: 2026-12-14 · Status: builder-checked, pending user approval (road grouping option added)
 
 ## Why
 
@@ -12,6 +12,7 @@ The user makes motion graphics from Map Maker exports. Today the layered PSD giv
 2. The export produces a comp at the export size. **Each road is its own vector shape layer**, styled from the current Map Maker style and ready for Trim Paths. Everything else comes in as picture layers, as in the layered PSD.
 3. Map Maker finds After Effects and drives it: no script to run, no import step.
 4. In the dialog, the user chooses **New project** or **Add to open project**.
+5. In the dialog, the user chooses how roads are grouped: **One layer per street** or **One layer per road type**.
 
 ## Non-goals
 
@@ -67,6 +68,8 @@ The user makes motion graphics from Map Maker exports. Today the layered PSD giv
 Format:   ○ PNG   ○ PSD   ○ PNG folder   ● After Effects
           After Effects 2027 found ✓            (or: "After Effects not found")
 Project:  ● New project   ○ Add to open project
+Roads:    ● One layer per street
+          ○ One layer per road type
 Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
 ```
 - When the dialog opens, the renderer asks main for AE detection through a new IPC call. The result is cached for the app session.
@@ -120,6 +123,14 @@ Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
   - **Line cap and join:** round.
   - **Layer opacity:** the category's geometry opacity.
   - **Label color:** a fixed AE label color per road category, so "Select Label Group" picks all highways.
+- **Road grouping option** (user-requested). The default is **One layer per street**, and the last choice is remembered with the other export settings.
+  - **One layer per street:** as described above.
+  - **One layer per road type:**
+    - One shape layer per `(category, level)`, named `<Category label>[ (tunnel)| (bridge)]`, with the same stacking and styling.
+    - Inside the layer, **each street is its own named shape group** (the display name above), and unnamed roads form one group named `unnamed`.
+    - One Trim Paths and the two strokes sit at the layer level, after the groups, so they apply to all streets. Trim Multiple Shapes = Simultaneously; the user can switch it to Individually in AE for sequential draw-on.
+    - The layer-count risk (risk 3) doesn't apply in this mode.
+
 - **Colors and widths:**
   - Evaluated from the current style for the category's **surface** line layers (not `tunnel_*` or `bridge_*`).
   - Evaluated at the zoom the chunk map renders at (`plan.zoom − log2(factor)`), then multiplied by the export/view factor that the chunk renderer applies as `pixelRatio`, so strokes match the pictures. *(Builder note: `scaleStyleForExport` is no longer on the export path.)*
@@ -168,7 +179,7 @@ Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
 
 1. **Road joining quality:** whether `transportation_name` and `transportation` geometry coincide closely enough for step 5's subtraction, and whether the joins give clean continuous streets. **Plan's first task:** a throwaway data check on a real Cairo crop, dumping counts and an SVG preview of the joined roads.
 2. **Launching AE from closed with `-s`:** untested. If it fails, fall back to starting AE, waiting for its process window, then sending `-s`. Test early on this machine.
-3. **Layer count:** a 16K crop of a dense city could produce thousands of named roads. Measure build time on the Cairo crop. If it goes past about 60 s, the builder may merge named roads shorter than 20 px into their category's unnamed layer, and must say so in the dialog.
+3. **Layer count (per-street mode only):** a 16K crop of a dense city could produce thousands of named roads. Measure build time on the Cairo crop. If it goes past about 60 s, the builder may merge named roads shorter than 20 px into their category's unnamed layer, and must say so in the dialog.
 
 ## Left to the builder
 
