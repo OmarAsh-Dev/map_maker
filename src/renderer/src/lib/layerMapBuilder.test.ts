@@ -336,3 +336,21 @@ describe('buildLayerMapFromStyle', () => {
     expect(allLayerIds(layerMap).filter((entry) => entry === 'natural_earth')).toHaveLength(1)
   })
 })
+
+describe('drawing layers', () => {
+  it('ignores drawing layers', () => {
+    const style = {
+      version: 8,
+      sources: {},
+      layers: [
+        { id: 'road_minor', type: 'line', paint: { 'line-color': '#ffffff' } },
+        { id: 'map-maker-drawing:x:line', type: 'line', source: 'map-maker-drawing:x', metadata: { 'map-maker:drawing': 'x' }, paint: {} },
+        { id: 'map-maker-drawing:x:text', type: 'symbol', source: 'map-maker-drawing:x', metadata: { 'map-maker:drawing': 'x' }, layout: {} },
+      ],
+    } as unknown as StyleSpecification
+    const layerMap = buildLayerMapFromStyle(style)
+    const all = Object.values(layerMap).flatMap((entry) => [...entry.fill, ...entry.casing, ...entry.labels])
+    expect(all).toContain('road_minor')
+    expect(all.some((id) => id.startsWith('map-maker-drawing:'))).toBe(false)
+  })
+})

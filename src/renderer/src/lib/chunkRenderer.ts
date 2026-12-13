@@ -10,6 +10,7 @@ import type { LayerMap } from './styleMap'
 import { applyRequestCaps, MAX_RENDER_ZOOM } from './mapOptions'
 import { dataUrlToArrayBuffer } from './pngDataUrl'
 import { registerSpriteTint } from './spriteTint'
+import { registerDrawingImages } from './drawings/images'
 
 setWorkerUrl(maplibreWorkerUrl)
 
@@ -137,6 +138,7 @@ export class ChunkRenderer {
     try {
       map = new MaplibreMap(options)
       registerSpriteTint(map)
+      registerDrawingImages(map)
     } catch (err) {
       container.remove()
       this.container = null

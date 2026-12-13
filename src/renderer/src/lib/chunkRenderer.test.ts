@@ -9,6 +9,7 @@ const { maps, dropMapEvent } = vi.hoisted(() => ({ dropMapEvent: vi.fn(), maps: 
   jumpTo: ReturnType<typeof vi.fn>
   remove: ReturnType<typeof vi.fn>
   setStyle: ReturnType<typeof vi.fn>
+  on: ReturnType<typeof vi.fn>
   triggerRepaint: ReturnType<typeof vi.fn>
 }> }))
 
@@ -21,6 +22,9 @@ vi.mock('maplibre-gl', () => ({
     setStyle = vi.fn()
     triggerRepaint = vi.fn()
     setMissingStyleImageResolver = vi.fn()
+    on = vi.fn()
+    hasImage = vi.fn(() => false)
+    addImage = vi.fn()
     off = vi.fn()
     constructor(public options: Record<string, unknown>) { maps.push(this) }
     once(event: string, cb: () => void) {
@@ -164,6 +168,23 @@ describe('preview zoom export rendering', () => {
     } finally {
       controller.abort()
       await result
+      renderer.destroy()
+    }
+  })
+})
+
+describe('drawing images', () => {
+  it('registers pin and arrow images on the export map', async () => {
+    const plan = planChunks({ west: 0, east: 1, south: 0, north: 1 }, 4096)
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AQ==')
+    const renderer = new ChunkRenderer({ chunkPx: plan.chunkPx })
+    try {
+      await renderer.ensureStyle(style)
+      expect(maps[0].on).toHaveBeenCalledWith('styleimagemissing', expect.any(Function))
+    } finally {
       renderer.destroy()
     }
   })
