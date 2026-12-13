@@ -1,6 +1,6 @@
 # After Effects project export: design
 
-Date: 2026-12-14 · Status: builder-checked, pending user approval (road grouping option added)
+Date: 2026-12-14 · Status: pending user approval (artist features 1–7 added; drawings come in a later project)
 
 ## Why
 
@@ -9,15 +9,24 @@ The user makes motion graphics from Map Maker exports. Today the layered PSD giv
 ## Goals
 
 1. A new export format, **After Effects**, in the existing Export dialog.
-2. The export produces a comp at the export size. **Each road is its own vector shape layer**, styled from the current Map Maker style and ready for Trim Paths. Everything else comes in as picture layers, as in the layered PSD.
+2. The export produces a **Map precomp** at the export size, inside a **main comp** at the delivery size. **Each road is its own vector shape layer**, styled from the current Map Maker style and ready for Trim Paths. Everything else comes in as picture layers, as in the layered PSD.
 3. Map Maker finds After Effects and drives it: no script to run, no import step.
 4. In the dialog, the user chooses **New project** or **Add to open project**.
 5. In the dialog, the user chooses how roads are grouped: **One layer per street** or **One layer per road type**.
+6. **Built for artists** (features 1–7 the user approved; see "Artist features" below):
+   1. A main comp at the delivery size, with the map as a precomp.
+   2. A Map Controls layer that drives colors, widths and draw-on.
+   3. Paths drawn outward from an origin.
+   4. Place names as editable text layers.
+   5. Optional borders, rivers and rail as vectors.
+   6. Location marker nulls.
+   7. A stagger control.
 
 ## Non-goals
 
-- Vectors for anything other than roads: no rail, water, parks, buildings or labels as shapes (all pictures). Decided with the user.
-- Animation presets. Trim Paths is added but not keyframed.
+- Vectors for areas (water bodies, parks, buildings) and for street-name labels along curves: these stay pictures.
+- Keyframed animation. The controls are set up so one keyframed slider animates everything, but the export adds no keyframes.
+- **User drawings** (text, shapes, polygons drawn in Map Maker): the next project. This design only reserves room for them (see "Room for drawings").
 - macOS support. The AE detection and launch here are Windows-only, like the app's release target.
 - Writing the `.aep` binary format ourselves (it's undocumented). AE itself saves the project.
 
@@ -138,6 +147,76 @@ Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
   - When a category's surface layers disagree (several layers, or a data-driven expression), use the first visible surface layer's value.
   - Builder's call: a small evaluator for literals, `interpolate`/`step` on `["zoom"]`, and color strings. Anything else falls back to the first literal output found, or a neutral grey and 1 px.
 
+### Artist features
+
+**Dialog additions** (shown only for After Effects; values are remembered):
+```
+Delivery: [1920 × 1080 ▾]   (1080p, 4K UHD, Same as map, Custom)
+Include:  ☑ Roads   ☐ Borders   ☐ Rivers   ☐ Rail
+          ☑ Place names as text   ☑ Location markers
+```
+
+**1. Main comp and Map precomp**
+- **`<Name> Map` precomp:** at the export size, holding every map layer (pictures, shape layers, text layers).
+- **`<Name>` main comp:**
+  - At the delivery size, 30 fps, 10 s.
+  - Holds the precomp, centered and scaled to **cover** the frame: `scale = max(deliveryW / mapW, deliveryH / mapH)`.
+  - **Collapse Transformations** is on, so vector layers stay sharp when the artist pushes in.
+- "Same as map" makes the two comps the same size.
+- AE's comp limit is 30,000 px, and exports are capped at 16,384, so that's safe.
+
+**2. Map Controls**
+- A null named `Map Controls` at the top of the Map precomp, carrying Effect Controls:
+  - **Per road category and level present:** `<Type> color`, `<Type> outline` (Color Controls) and `<Type> width %` (Slider, 100).
+  - **The same for each enabled extra line feature.**
+  - **`Draw-on %`:** a slider, default 100.
+  - **`Stagger %`:** a slider, default 0 (feature 7).
+- **Expressions on every generated stroke:**
+  - Color comes from its type's control.
+  - Width = baked base width × `width %` / 100.
+  - Trim Paths End: `value * clamp(P*(1+S) - k*S, 0, 1)`, where `P = Draw-on/100`, `S = Stagger/100`, and `k` is the layer's baked origin distance in 0–1 (feature 3).
+  - Hand keyframes on Trim End still work, because the expression multiplies `value`.
+- **One-off overrides:** artists Alt-click the stopwatch to remove an expression from a single street. A comment at the top of each expression says so.
+- **Per-type grouping mode:** the layer-level stroke and Trim Paths get the same expressions, with `k` = 0, so Stagger has no effect in that mode. The dialog notes this next to the option.
+
+**3. Draw-on direction**
+- **Origin:** the last searched place, if it lies inside the crop, otherwise the crop center.
+- **Path direction:** each polyline is reversed if needed so that it starts at its end nearer the origin.
+- **`k` per layer:** the shortest distance from the origin to any of the layer's paths, divided by the largest such distance across layers.
+
+**4. Place names as text layers**
+- **Which labels:** the labels shown at export, taken with `queryRenderedFeatures` on the visible **point-placed** symbol layers. Those are place labels (`place` source layer) and water-name points (`water_name` with point placement); line-placed labels such as street names and river names along lines stay pictures.
+- **Text:** the layer's `text-field` evaluated with the same naming rule as the roads.
+- **Position:** the label's anchor point.
+- **Styling:** font size, color, and halo (shown as a stroke behind the fill), from the style at the render zoom × export factor.
+- **Font:** the style's first font mapped to an installed font, `Noto Sans` → `Arial` as the fallback. This is the builder's call; the `result.json` lists missing fonts.
+- **Arrangement:** one text layer per label, in a project folder `Labels`.
+- **No duplicates:** the converted symbol layers are **removed from the label picture passes**, so names don't appear twice.
+
+**5. Borders, rivers and rail (optional)**
+- These use the same collection and joining pipeline as roads:
+  - **Borders:** `boundary` line layers, one layer per admin level (country, state), not named.
+  - **Rivers:** `waterway` line layers, named like roads, with unnamed rivers grouped.
+  - **Rail:** `transit.rail` line layers, named when a name exists.
+- The road grouping option applies to rivers and rail too.
+- **Stacking:** each feature takes its group's place in the stack.
+- **No duplicates:** their line layers are removed from the picture passes (fills stay), just as for roads.
+
+**6. Location markers**
+- **Where:** null layers in the **main comp**, each parented to the Map precomp layer and placed at its point. They follow the map when the artist moves or scales it, and can parent pins and callouts or serve as a camera target.
+- **Which:**
+  - `Origin – <place>`: the searched place, when it's in the crop.
+  - One marker per text label from feature 4, named after the label.
+  - Markers are shy, so the timeline stays readable until the artist reveals them.
+
+**7. Stagger:** the `Stagger %` control above. At 0 everything draws together; at 100 the farthest streets start only once the nearest ones are drawn.
+
+### Room for drawings (next project)
+
+- `MAP_MAKER_DATA` gets an `overlays` array, which is empty for now.
+- `build.jsx` keeps its shape-group, stroke, fill and text builders as reusable functions, so drawn lines, shapes, polygons and text can become AE layers later without restructuring.
+- The picture-pass pipeline keeps a hook for an "Overlays" picture layer.
+
 ### Collecting roads (renderer)
 
 - **Where:** in `ChunkRenderer`, after each chunk's map is idle.
@@ -180,6 +259,7 @@ Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
 1. **Road joining quality:** whether `transportation_name` and `transportation` geometry coincide closely enough for step 5's subtraction, and whether the joins give clean continuous streets. **Plan's first task:** a throwaway data check on a real Cairo crop, dumping counts and an SVG preview of the joined roads.
 2. **Launching AE from closed with `-s`:** untested. If it fails, fall back to starting AE, waiting for its process window, then sending `-s`. Test early on this machine.
 3. **Layer count (per-street mode only):** a 16K crop of a dense city could produce thousands of named roads. Measure build time on the Cairo crop. If it goes past about 60 s, the builder may merge named roads shorter than 20 px into their category's unnamed layer, and must say so in the dialog.
+4. **Expression load:** thousands of expression-driven strokes may make AE preview sluggish. Measure on the Cairo crop. If it's too slow, the builder may bake values when the user turns off a new dialog option, "Link styles to Map Controls" (default on).
 
 ## Left to the builder
 
