@@ -7,6 +7,7 @@ import MapCanvas from './components/MapCanvas'
 import CropOverlay from './components/CropOverlay'
 import DrawingLayers from './components/drawing/DrawingLayers'
 import DrawingInteraction from './components/drawing/DrawingInteraction'
+import DrawingHandles from './components/drawing/DrawingHandles'
 import DrawingToolbar from './components/drawing/DrawingToolbar'
 import DrawingsPanel from './components/drawing/DrawingsPanel'
 import SidebarTabs from './components/sidebar/SidebarTabs'
@@ -278,6 +279,7 @@ function App() {
           </button>
         </div>
         <DrawingInteraction detailScale={2 ** previewDetailLevel} />
+        <DrawingHandles detailScale={2 ** previewDetailLevel} />
         <DrawingToolbar />
         <CropOverlay detailScale={2 ** previewDetailLevel} />
         <ExportDialog exportZoomOffset={exportZoomOffset} />
