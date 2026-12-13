@@ -1,23 +1,11 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import type { Map as MaplibreMap } from 'maplibre-gl'
 import { planChunks } from '../lib/chunkPlan'
 import type { CropBounds } from '../lib/chunkPlan'
-import { effectiveLongEdge, useExportStore } from '../stores/exportStore'
-
-interface ScreenRect {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-type HandleDir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
-
-type DragState =
-  | { mode: 'draw'; start: { x: number; y: number } }
-  | { mode: 'move'; start: { x: number; y: number }; initialRect: ScreenRect }
-  | { mode: 'resize'; dir: HandleDir; initialRect: ScreenRect }
+import { ASPECT_RATIO_PRESETS, effectiveLongEdge, useExportStore } from '../stores/exportStore'
+import { computeDragRect, translateDrawStart } from '../lib/cropGeometry'
+import type { DragModifiers, DragState, HandleDir, Point, ScreenRect } from '../lib/cropGeometry'
 
 const HANDLE_SPECS: { dir: HandleDir; cursor: string; style: CSSProperties }[] = [
   { dir: 'nw', cursor: 'cursor-nwse-resize', style: { top: -5, left: -5 } },
@@ -29,41 +17,6 @@ const HANDLE_SPECS: { dir: HandleDir; cursor: string; style: CSSProperties }[] =
   { dir: 'sw', cursor: 'cursor-nesw-resize', style: { bottom: -5, left: -5 } },
   { dir: 'w', cursor: 'cursor-ew-resize', style: { top: '50%', left: -5, transform: 'translateY(-50%)' } },
 ]
-
-function computeDragRect(state: DragState, point: { x: number; y: number }): ScreenRect {
-  if (state.mode === 'draw') {
-    return {
-      x: Math.min(state.start.x, point.x),
-      y: Math.min(state.start.y, point.y),
-      width: Math.abs(point.x - state.start.x),
-      height: Math.abs(point.y - state.start.y),
-    }
-  }
-  if (state.mode === 'move') {
-    const dx = point.x - state.start.x
-    const dy = point.y - state.start.y
-    return {
-      x: state.initialRect.x + dx,
-      y: state.initialRect.y + dy,
-      width: state.initialRect.width,
-      height: state.initialRect.height,
-    }
-  }
-  let left = state.initialRect.x
-  let top = state.initialRect.y
-  let right = state.initialRect.x + state.initialRect.width
-  let bottom = state.initialRect.y + state.initialRect.height
-  if (state.dir.includes('w')) left = point.x
-  if (state.dir.includes('e')) right = point.x
-  if (state.dir.includes('n')) top = point.y
-  if (state.dir.includes('s')) bottom = point.y
-  return {
-    x: Math.min(left, right),
-    y: Math.min(top, bottom),
-    width: Math.abs(right - left),
-    height: Math.abs(bottom - top),
-  }
-}
 
 function boundsForRect(map: MaplibreMap, rect: ScreenRect, detailScale: number): CropBounds {
   const northwest = map.unproject([rect.x * detailScale, rect.y * detailScale])
@@ -80,10 +33,46 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
   const bounds = useExportStore((state) => state.cropBounds)
   const sizePreset = useExportStore((state) => state.sizePreset)
   const customLongEdge = useExportStore((state) => state.customLongEdge)
+  const aspectRatio = useExportStore((state) => state.aspectRatio)
+  const lockedRatio = ASPECT_RATIO_PRESETS.find((entry) => entry.id === aspectRatio)?.ratio ?? null
   const containerRef = useRef<HTMLDivElement>(null)
   const dragStateRef = useRef<DragState | null>(null)
   const [dragRect, setDragRect] = useState<ScreenRect | null>(null)
   const [savedRect, setSavedRect] = useState<ScreenRect | null>(null)
+  const spaceHeldRef = useRef(false)
+  const lastPointRef = useRef<Point | null>(null)
+  const pointerIdRef = useRef<number | null>(null)
+  const dragging = dragRect !== null
+
+  // While a drag is active: Space moves the rectangle being drawn, Escape cancels the drag.
+  useEffect(() => {
+    if (!dragging) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        const pointerId = pointerIdRef.current
+        dragStateRef.current = null
+        spaceHeldRef.current = false
+        setDragRect(null)
+        if (pointerId !== null && containerRef.current?.hasPointerCapture?.(pointerId)) {
+          containerRef.current.releasePointerCapture(pointerId)
+        }
+      } else if (event.code === 'Space' || event.key === ' ') {
+        event.preventDefault()
+        spaceHeldRef.current = true
+      }
+    }
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space' || event.key === ' ') spaceHeldRef.current = false
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      spaceHeldRef.current = false
+    }
+  }, [dragging])
 
   useLayoutEffect(() => {
     if (!cropMode) {
@@ -142,12 +131,36 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
     }
   }
 
+  const modifiersOf = (event: ReactPointerEvent<HTMLDivElement>): DragModifiers => ({
+    alt: event.altKey,
+    shift: event.shiftKey,
+    lockedRatio,
+  })
+
+  const beginDrag = (event: ReactPointerEvent<HTMLDivElement>, state: DragState) => {
+    containerRef.current?.setPointerCapture?.(event.pointerId)
+    pointerIdRef.current = event.pointerId
+    lastPointRef.current = localPoint(event)
+    dragStateRef.current = state
+  }
+
+  /** Apply a held Space to a drawing drag, then return the current drag state. */
+  const advanceDrag = (point: Point): DragState | null => {
+    let state = dragStateRef.current
+    const last = lastPointRef.current
+    if (state?.mode === 'draw' && spaceHeldRef.current && last) {
+      state = translateDrawStart(state, { x: point.x - last.x, y: point.y - last.y })
+      dragStateRef.current = state
+    }
+    lastPointRef.current = point
+    return state
+  }
+
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!cropMode || event.button !== 0) return
     event.preventDefault()
-    containerRef.current?.setPointerCapture?.(event.pointerId)
     const point = localPoint(event)
-    dragStateRef.current = { mode: 'draw', start: point }
+    beginDrag(event, { mode: 'draw', start: point })
     setDragRect({ x: point.x, y: point.y, width: 0, height: 0 })
   }
 
@@ -155,9 +168,7 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
     if (!cropMode || event.button !== 0 || !savedRect) return
     event.preventDefault()
     event.stopPropagation()
-    containerRef.current?.setPointerCapture?.(event.pointerId)
-    const point = localPoint(event)
-    dragStateRef.current = { mode: 'move', start: point, initialRect: savedRect }
+    beginDrag(event, { mode: 'move', start: localPoint(event), initialRect: savedRect })
     setDragRect(savedRect)
   }
 
@@ -165,16 +176,15 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
     if (!cropMode || event.button !== 0 || !savedRect) return
     event.preventDefault()
     event.stopPropagation()
-    containerRef.current?.setPointerCapture?.(event.pointerId)
-    dragStateRef.current = { mode: 'resize', dir, initialRect: savedRect }
+    beginDrag(event, { mode: 'resize', dir, initialRect: savedRect })
     setDragRect(savedRect)
   }
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const state = dragStateRef.current
-    if (!cropMode || !state) return
+    if (!cropMode || !dragStateRef.current) return
     const point = localPoint(event)
-    setDragRect(computeDragRect(state, point))
+    const state = advanceDrag(point)
+    if (state) setDragRect(computeDragRect(state, point, modifiersOf(event)))
   }
 
   const clearDrag = () => {
@@ -183,11 +193,11 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
   }
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const state = dragStateRef.current
+    const point = localPoint(event)
+    const state = dragStateRef.current ? advanceDrag(point) : null
     clearDrag()
     if (!cropMode || !state) return
-    const point = localPoint(event)
-    const nextRect = computeDragRect(state, point)
+    const nextRect = computeDragRect(state, point, modifiersOf(event))
     if (nextRect.width < 2 || nextRect.height < 2) return
     if (!map) return
     useExportStore.getState().setCropBounds(
@@ -213,6 +223,7 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
   return (
     <div
       ref={containerRef}
+      data-testid="crop-overlay"
       className={`absolute inset-0 z-20 overflow-hidden ${
         cropMode ? 'cursor-crosshair' : 'pointer-events-none'
       }`}

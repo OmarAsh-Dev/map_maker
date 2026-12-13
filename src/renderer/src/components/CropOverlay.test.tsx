@@ -168,3 +168,63 @@ describe('CropOverlay', () => {
     expect(useExportStore.getState().cropBounds).toEqual({ west: -1, north: 1, east: 2, south: -3 })
   })
 })
+
+describe('CropOverlay shortcuts', () => {
+  const overlay = () => screen.getByTestId('crop-overlay')
+  const expectBounds = (expected: { west: number; north: number; east: number; south: number }) => {
+    const bounds = useExportStore.getState().cropBounds
+    expect(bounds).not.toBeNull()
+    for (const key of ['west', 'north', 'east', 'south'] as const) {
+      expect(bounds![key]).toBeCloseTo(expected[key], 5)
+    }
+  }
+
+  it('Shift while drawing makes a square', () => {
+    render(<CropOverlay />)
+    fireEvent.pointerDown(overlay(), { button: 0, clientX: 500, clientY: 500, pointerId: 1 })
+    fireEvent.pointerMove(overlay(), { clientX: 540, clientY: 520, pointerId: 1, shiftKey: true })
+    fireEvent.pointerUp(overlay(), { clientX: 540, clientY: 520, pointerId: 1, shiftKey: true })
+    expectBounds({ west: 0, north: 0, east: 0.4, south: -0.4 })
+  })
+
+  it('Alt while drawing grows from the center', () => {
+    render(<CropOverlay />)
+    fireEvent.pointerDown(overlay(), { button: 0, clientX: 500, clientY: 500, pointerId: 1 })
+    fireEvent.pointerUp(overlay(), { clientX: 530, clientY: 520, pointerId: 1, altKey: true })
+    expectBounds({ west: -0.3, north: 0.2, east: 0.3, south: -0.2 })
+  })
+
+  it('releasing Shift mid-drag goes back to free', () => {
+    render(<CropOverlay />)
+    fireEvent.pointerDown(overlay(), { button: 0, clientX: 500, clientY: 500, pointerId: 1 })
+    fireEvent.pointerMove(overlay(), { clientX: 540, clientY: 520, pointerId: 1, shiftKey: true })
+    fireEvent.pointerUp(overlay(), { clientX: 540, clientY: 520, pointerId: 1, shiftKey: false })
+    expectBounds({ west: 0, north: 0, east: 0.4, south: -0.2 })
+  })
+
+  it('Escape cancels the drag and keeps the previous crop', () => {
+    const saved = { west: -1, north: 1, east: 1, south: -1 }
+    act(() => {
+      useExportStore.getState().setCropBounds(saved, 10)
+    })
+    render(<CropOverlay />)
+    const handle = screen.getByTestId('crop-handle-se')
+    fireEvent.pointerDown(handle, { button: 0, clientX: 600, clientY: 600, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: 700, clientY: 800, pointerId: 1 })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.pointerUp(handle, { clientX: 700, clientY: 800, pointerId: 1 })
+    expect(useExportStore.getState().cropBounds).toEqual(saved)
+    expect(screen.getByTestId('crop-rect')).toHaveStyle({ left: '400px', top: '400px', width: '200px', height: '200px' })
+  })
+
+  it('Space moves the rectangle being drawn', () => {
+    render(<CropOverlay />)
+    fireEvent.pointerDown(overlay(), { button: 0, clientX: 500, clientY: 500, pointerId: 1 })
+    fireEvent.pointerMove(overlay(), { clientX: 540, clientY: 520, pointerId: 1 })
+    fireEvent.keyDown(window, { key: ' ', code: 'Space' })
+    fireEvent.pointerMove(overlay(), { clientX: 560, clientY: 530, pointerId: 1 })
+    fireEvent.keyUp(window, { key: ' ', code: 'Space' })
+    fireEvent.pointerUp(overlay(), { clientX: 560, clientY: 530, pointerId: 1 })
+    expectBounds({ west: 0.2, north: -0.1, east: 0.6, south: -0.3 })
+  })
+})
