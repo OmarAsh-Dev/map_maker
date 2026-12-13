@@ -409,3 +409,58 @@ describe('CATEGORY_GROUPS', () => {
     }
   })
 })
+
+describe('road width scale', () => {
+  const WIDTH_MAP: LayerMap = {
+    'road.highway': { fill: ['hw'], casing: ['hw-casing'], labels: [] },
+    'road.minor': { fill: ['minor'], casing: [], labels: [] },
+    water: { fill: ['water-fill'], casing: [], labels: [] },
+  }
+  const widthStyle = { version: 8, sources: {}, layers: [
+    { id: 'water-fill', type: 'fill', paint: { 'fill-color': '#aaaaaa' } },
+    { id: 'hw-casing', type: 'line', paint: { 'line-color': '#777777', 'line-width': 3 } },
+    { id: 'hw', type: 'line', paint: { 'line-color': '#eecc66', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 18, 10] } },
+    { id: 'minor', type: 'line', paint: { 'line-color': '#ffffff' } },
+  ] } as unknown as StyleSpecification
+  const metadataOf = (style: StyleSpecification, id: string) =>
+    (style.layers.find((entry) => entry.id === id) as unknown as { metadata?: Record<string, unknown> }).metadata ?? {}
+
+  it('scales road line widths by widthScale, keeping zoom stops', () => {
+    const next = applyCategoryPatch(widthStyle, WIDTH_MAP, 'road.highway', { widthScale: 2 })
+    expect(paintOf(next, 'hw')['line-width']).toEqual(['interpolate', ['linear'], ['zoom'], 5, 2, 18, 20])
+    expect(paintOf(next, 'hw-casing')['line-width']).toBe(6)
+  })
+
+  it('does not compound repeated width changes', () => {
+    const twice = applyCategoryPatch(widthStyle, WIDTH_MAP, 'road.highway', { widthScale: 2 })
+    const next = applyCategoryPatch(twice, WIDTH_MAP, 'road.highway', { widthScale: 0.5 })
+    expect(paintOf(next, 'hw-casing')['line-width']).toBe(1.5)
+  })
+
+  it('restores the original width at 1x', () => {
+    const twice = applyCategoryPatch(widthStyle, WIDTH_MAP, 'road.highway', { widthScale: 2 })
+    const next = applyCategoryPatch(twice, WIDTH_MAP, 'road.highway', { widthScale: 1 })
+    expect(paintOf(next, 'hw')['line-width']).toEqual(paintOf(widthStyle, 'hw')['line-width'])
+    expect(paintOf(next, 'hw-casing')['line-width']).toBe(3)
+    expect(metadataOf(next, 'hw')).not.toHaveProperty('map-maker:width-base')
+    expect(metadataOf(next, 'hw')).not.toHaveProperty('map-maker:width-scale')
+  })
+
+  it('clamps widthScale to 0.25–4', () => {
+    expect(paintOf(applyCategoryPatch(widthStyle, WIDTH_MAP, 'road.highway', { widthScale: 10 }), 'hw-casing')['line-width']).toBe(12)
+    expect(paintOf(applyCategoryPatch(widthStyle, WIDTH_MAP, 'road.highway', { widthScale: 0 }), 'hw-casing')['line-width']).toBe(0.75)
+  })
+
+  it('reads widthScale', () => {
+    expect(readCategory(widthStyle, WIDTH_MAP, 'road.highway')).toMatchObject({ widthScale: 1, canSetWidth: true })
+    const scaled = applyCategoryPatch(widthStyle, WIDTH_MAP, 'road.highway', { widthScale: 2 })
+    expect(readCategory(scaled, WIDTH_MAP, 'road.highway').widthScale).toBe(2)
+    expect(readCategory(scaled, WIDTH_MAP, 'road').widthScale).toBe('mixed')
+    expect(readCategory(widthStyle, WIDTH_MAP, 'water').canSetWidth).toBe(false)
+  })
+
+  it('treats a missing line-width as 1', () => {
+    const next = applyCategoryPatch(widthStyle, WIDTH_MAP, 'road.minor', { widthScale: 2 })
+    expect(paintOf(next, 'minor')['line-width']).toBe(2)
+  })
+})

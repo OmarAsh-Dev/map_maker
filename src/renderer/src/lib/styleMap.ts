@@ -3,6 +3,7 @@ import { CATEGORY_GROUPS } from './categories'
 import { addSpriteTint } from './spriteTint'
 import { addGeometryStrokes, STROKE_COLOR, STROKE_SOURCE } from './geometryStroke'
 import { isCasingId } from './layerMapBuilder'
+import { scalePxValue } from './scaleStyle'
 
 export interface CategoryLayers {
   fill: string[]
@@ -24,6 +25,7 @@ export interface CategoryPatch {
   geometryVisible?: boolean
   labelVisible?: boolean
   labelIconVisible?: boolean
+  widthScale?: number
 }
 
 export type Val<T> = T | 'mixed'
@@ -46,6 +48,8 @@ export interface CategoryState {
   hasIcons: boolean
   canSetFill: boolean
   canSetStroke: boolean
+  widthScale: Val<number>
+  canSetWidth: boolean
 }
 
 interface LooseLayer {
@@ -341,6 +345,31 @@ function categoryLayers(style: StyleSpecification, layerMap: LayerMap, categoryI
   }
 }
 
+const WIDTH_BASE = 'map-maker:width-base'
+const WIDTH_SCALE = 'map-maker:width-scale'
+export const MIN_WIDTH_SCALE = 0.25
+export const MAX_WIDTH_SCALE = 4
+
+/** Scale a line layer's width from its original value, so repeated changes never compound. */
+function setWidthScale(layer: LooseLayer, scale: number): void {
+  const clamped = Math.min(MAX_WIDTH_SCALE, Math.max(MIN_WIDTH_SCALE, scale))
+  const base = layer.metadata && WIDTH_BASE in layer.metadata
+    ? layer.metadata[WIDTH_BASE]
+    : layer.paint?.['line-width'] ?? 1
+  if (clamped === 1) {
+    if (layer.metadata) {
+      delete layer.metadata[WIDTH_BASE]
+      delete layer.metadata[WIDTH_SCALE]
+    }
+    setPaint(layer, 'line-width', base)
+    return
+  }
+  layer.metadata ??= {}
+  layer.metadata[WIDTH_BASE] = base
+  layer.metadata[WIDTH_SCALE] = clamped
+  setPaint(layer, 'line-width', scalePxValue(base, clamped))
+}
+
 export function applyCategoryPatch(
   style: StyleSpecification,
   layerMap: LayerMap,
@@ -418,6 +447,11 @@ export function applyCategoryPatch(
       if (patch.labelIconVisible && layer.paint?.['icon-opacity'] === 0) delete layer.paint['icon-opacity']
     }
   }
+  if (patch.widthScale !== undefined) {
+    for (const layer of geometry) {
+      if (layer.type === 'line') setWidthScale(layer, patch.widthScale)
+    }
+  }
   return next
 }
 
@@ -456,6 +490,7 @@ export function readCategory(
     const color = layer.metadata?.[STROKE_COLOR]
     if (typeof color === 'string') strokeColors.push(color)
   }
+  const lineLayers = geometry.filter((layer) => layer.type === 'line')
   return {
     geometryFill: singleVal<string>(readProp(fill, geometryFillProp, true)),
     geometryStroke: singleVal<string>(strokeColors),
@@ -474,5 +509,7 @@ export function readCategory(
     hasIcons: icons.length > 0,
     canSetFill: fill.some(geometryFillProp),
     canSetStroke: generatedStrokes.length > 0 || outlines.some(geometryStrokeProp),
+    widthScale: singleVal<number>(lineLayers.map((layer) => layer.metadata?.[WIDTH_SCALE] ?? 1)),
+    canSetWidth: lineLayers.length > 0,
   }
 }

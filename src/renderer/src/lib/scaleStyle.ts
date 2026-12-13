@@ -13,7 +13,8 @@ const PAINT_PX_PROPS = [
 ]
 const LAYOUT_PX_PROPS = ['text-size', 'icon-size']
 
-function scaleValue(value: unknown, factor: number): unknown {
+/** Scale a px style value, keeping zoom interpolation stops intact. */
+export function scalePxValue(value: unknown, factor: number): unknown {
   if (typeof value === 'number') return value * factor
   if (Array.isArray(value)) return scaleExpression(value, factor)
   return value
@@ -34,15 +35,15 @@ function scaleExpression(expr: unknown[], factor: number): unknown {
     const out: unknown[] = [expr[0], expr[1], expr[2]]
     for (let i = 3; i < expr.length; i += 2) {
       out.push(expr[i]) // stop
-      out.push(scaleValue(expr[i + 1], factor)) // value
+      out.push(scalePxValue(expr[i + 1], factor)) // value
     }
     return out
   }
   if (expr[0] === 'step' && Array.isArray(expr[1]) && expr[1][0] === 'zoom') {
-    const out: unknown[] = [expr[0], expr[1], scaleValue(expr[2], factor)]
+    const out: unknown[] = [expr[0], expr[1], scalePxValue(expr[2], factor)]
     for (let i = 3; i < expr.length; i += 2) {
       out.push(expr[i]) // stop
-      out.push(scaleValue(expr[i + 1], factor)) // value
+      out.push(scalePxValue(expr[i + 1], factor)) // value
     }
     return out
   }
@@ -66,12 +67,12 @@ export function scaleStyleForExport(
   }> }).layers ?? []) {
     for (const prop of PAINT_PX_PROPS) {
       if (layer.paint && layer.paint[prop] !== undefined) {
-        layer.paint[prop] = scaleValue(layer.paint[prop], factor)
+        layer.paint[prop] = scalePxValue(layer.paint[prop], factor)
       }
     }
     for (const prop of LAYOUT_PX_PROPS) {
       if (layer.layout && layer.layout[prop] !== undefined) {
-        layer.layout[prop] = scaleValue(layer.layout[prop], factor)
+        layer.layout[prop] = scalePxValue(layer.layout[prop], factor)
       }
     }
   }

@@ -115,3 +115,16 @@ describe('scaleStyleForExport', () => {
     expect(() => scaleStyleForExport(minimal, 3)).not.toThrow()
   })
 })
+
+describe('width scale and export scale', () => {
+  it('export scaling multiplies an already width-scaled layer', async () => {
+    const { applyCategoryPatch } = await import('./styleMap')
+    const base = { version: 8, sources: {}, layers: [
+      { id: 'hw', type: 'line', paint: { 'line-width': 3 } },
+    ] } as unknown as StyleSpecification
+    const widened = applyCategoryPatch(base, { 'road.highway': { fill: ['hw'], casing: [], labels: [] } }, 'road.highway', { widthScale: 2 })
+    const exported = scaleStyleForExport(widened, 2)
+    const layer = exported.layers[0] as unknown as { paint: Record<string, unknown> }
+    expect(layer.paint['line-width']).toBe(12)
+  })
+})
