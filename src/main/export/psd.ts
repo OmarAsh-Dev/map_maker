@@ -5,6 +5,20 @@ import sharp from 'sharp'
 export interface PsdLayer {
   name: string
   png: Buffer
+  /** Consecutive layers with the same folder are grouped in one open layer folder. */
+  folder?: string
+}
+
+/** Layers bottom → top, with runs of the same folder gathered into one entry. */
+export function groupLayerRuns(layers: PsdLayer[]): ({ layer: PsdLayer } | { folder: string; layers: PsdLayer[] })[] {
+  const runs: ({ layer: PsdLayer } | { folder: string; layers: PsdLayer[] })[] = []
+  for (const layer of layers) {
+    const last = runs.at(-1)
+    if (layer.folder && last && 'folder' in last && last.folder === layer.folder) last.layers.push(layer)
+    else if (layer.folder) runs.push({ folder: layer.folder, layers: [layer] })
+    else runs.push({ layer })
+  }
+  return runs
 }
 
 const MAX_PSD_DIMENSION = 30000
@@ -68,22 +82,30 @@ async function flattenLayers(layers: PsdLayer[], width: number, height: number):
 export async function assemblePsd(layers: PsdLayer[], width: number, height: number): Promise<Buffer> {
   ensureCanvasInitialized()
 
+  const toLayer = async (layer: PsdLayer): Promise<Layer> => ({
+    name: layer.name,
+    top: 0,
+    left: 0,
+    bottom: height,
+    right: width,
+    canvas: await pngToCanvas(layer.png, width, height),
+  })
+  // Photoshop stores the bottom layer first, as ag-psd writes children.
   const children: Layer[] = []
-  for (const layer of layers) {
-    children.push({
-      name: layer.name,
-      top: 0,
-      left: 0,
-      bottom: height,
-      right: width,
-      canvas: await pngToCanvas(layer.png, width, height),
-    })
+  for (const run of groupLayerRuns(layers)) {
+    if ('layer' in run) {
+      children.push(await toLayer(run.layer))
+    } else {
+      const inner: Layer[] = []
+      for (const layer of run.layers) inner.push(await toLayer(layer))
+      children.push({ name: run.folder, opened: true, children: inner })
+    }
   }
 
   const psd: Psd = {
     width,
     height,
-    children: children.slice().reverse(),
+    children,
     canvas: await flattenLayers(layers, width, height),
   }
 

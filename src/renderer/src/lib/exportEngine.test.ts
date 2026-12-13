@@ -399,10 +399,10 @@ describe('runExport', () => {
 
       const psd = readPsd(await readFile(outPath), { useImageData: true })
       expect(psd.children!.map((child) => child.name)).toEqual([
-        'Road labels',
-        'Road',
-        'Water labels',
         'Water',
+        'Water labels',
+        'Road',
+        'Road labels',
       ])
       for (const child of psd.children!) {
         expect(child.imageData).toBeDefined()

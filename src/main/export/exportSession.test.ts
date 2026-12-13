@@ -169,6 +169,52 @@ describe('ExportSession empty chunks', () => {
   })
 })
 
+describe('ExportSession drawing layers', () => {
+  function drawingSpec(container: 'psd' | 'png-folder', outPath: string, folder?: string): ExportJobSpec {
+    return {
+      ...layeredSpec(container, outPath),
+      groups: [
+        { id: 'roads', label: 'Roads' },
+        { id: 'a', label: 'Drawing: Water', name: 'Water', ...(folder && { folder }) },
+        { id: 'b', label: 'Drawing: Water (2)', name: 'Water', ...(folder && { folder }) },
+      ],
+    }
+  }
+
+  async function feed(session: ExportSession): Promise<void> {
+    await session.addChunk('Roads', { col: 0, row: 0, png: await solidPng(0, 0, 255, 32) })
+    await session.addChunk('Drawing: Water', { col: 0, row: 0, png: await solidPng(255, 0, 0, 32) })
+    await session.addChunk('Drawing: Water (2)', { col: 0, row: 0, png: await solidPng(0, 255, 0, 32) })
+  }
+
+  it('writes drawing PNGs into a Drawings folder without overwriting repeated names', async () => {
+    const outPath = join(dir, 'folder')
+    const session = new ExportSession(drawingSpec('png-folder', outPath, 'Drawings'), () => {})
+    await feed(session)
+    await session.finish()
+    expect((await readdir(outPath)).sort()).toEqual(['Drawings', 'Roads.png'])
+    expect((await readdir(join(outPath, 'Drawings'))).sort()).toEqual(['Water-2.png', 'Water.png'])
+  })
+
+  it('writes separate drawing PNGs with the Drawing prefix', async () => {
+    const outPath = join(dir, 'separate')
+    const session = new ExportSession(drawingSpec('png-folder', outPath), () => {})
+    await feed(session)
+    await session.finish()
+    expect((await readdir(outPath)).sort()).toEqual(['Drawing-Water-2.png', 'Drawing-Water.png', 'Roads.png'])
+  })
+
+  it('names PSD layers after the drawings and keeps attribution on top outside the folder', async () => {
+    const outPath = join(dir, 'drawings.psd')
+    const session = new ExportSession({ ...drawingSpec('psd', outPath, 'Drawings'), attribution: '© OpenStreetMap' }, () => {})
+    await feed(session)
+    await session.finish()
+    const psd = readPsd(await readFile(outPath), { skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true })
+    expect(psd.children!.map((layer) => layer.name)).toEqual(['Roads', 'Drawings', 'Attribution'])
+    expect(psd.children![1].children!.map((layer) => layer.name)).toEqual(['Water', 'Water'])
+  })
+})
+
 describe('ExportSession layered mode', () => {
   it('assembles a psd with children ordered top-first over bottom→top group order', async () => {
     const outPath = join(dir, 'map.psd')
@@ -181,10 +227,10 @@ describe('ExportSession layered mode', () => {
     expect(psd.width).toBe(32)
     expect(psd.height).toBe(32)
     expect(psd.children).toHaveLength(2)
-    expect(psd.children![0].name).toBe('Roads labels')
-    expect(psd.children![1].name).toBe('Roads')
+    expect(psd.children![0].name).toBe('Roads')
+    expect(psd.children![1].name).toBe('Roads labels')
 
-    const top = psd.children![0].imageData!
+    const top = psd.children![1].imageData!
     const data = top.data as Uint8Array
     const i = (16 * 32 + 16) * 4
     expect(data[i]).toBeGreaterThan(data[i + 2])
@@ -279,8 +325,8 @@ describe('ExportSession layered mode', () => {
     ])
 
     const psd = readPsd(await readFile(outPath), { useImageData: true })
-    expect(psd.children![0].name).toBe('Roads labels')
-    expect(psd.children![1].name).toBe('Roads')
+    expect(psd.children![0].name).toBe('Roads')
+    expect(psd.children![1].name).toBe('Roads labels')
   })
 
   it('reports an error and rejects finish when a group received zero chunks', async () => {
@@ -424,11 +470,11 @@ describe('ExportSession attribution', () => {
 
     const psd = readPsd(await readFile(outPath), { useImageData: true })
     expect(psd.children).toHaveLength(3)
-    expect(psd.children![0].name).toBe('Attribution')
+    expect(psd.children![0].name).toBe('Roads')
     expect(psd.children![1].name).toBe('Roads labels')
-    expect(psd.children![2].name).toBe('Roads')
+    expect(psd.children![2].name).toBe('Attribution')
 
-    const attrData = psd.children![0].imageData!.data as Uint8Array
+    const attrData = psd.children![2].imageData!.data as Uint8Array
     let lit = 0
     for (let i = 3; i < attrData.length; i += 4) {
       if (attrData[i] > 0) lit++

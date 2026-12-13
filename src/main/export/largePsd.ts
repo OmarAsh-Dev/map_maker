@@ -5,13 +5,15 @@ import { Readable, type Writable } from 'node:stream'
 import { finished, pipeline } from 'node:stream/promises'
 import { createDeflate } from 'node:zlib'
 import sharp, { type OverlayOptions } from 'sharp'
-import type { PsdLayer } from './psd'
+import { groupLayerRuns, type PsdLayer } from './psd'
 
 const BAND_ROWS = 256
 const PSD_FILE_LIMIT = 2 * 1024 ** 3
 const ZIP_COMPRESSION = 2
 const RLE_COMPRESSION = 1
 const CHANNELS = [0, 1, 2, 3]
+const OPEN_FOLDER = 1
+const BOUNDING_DIVIDER = 3
 
 interface ChannelFile {
   path: string
@@ -66,7 +68,15 @@ function fileHeader(width: number, height: number): Buffer {
   return header
 }
 
-function layerRecord(name: string, width: number, height: number, lengths: number[]): Buffer {
+/** Section divider info: a folder's own record (with pass-through blending) or the end-of-folder marker. */
+function sectionInfo(type: number): Buffer {
+  const data = type === OPEN_FOLDER
+    ? Buffer.concat([uint32(type), Buffer.from('8BIMpass')])
+    : uint32(type)
+  return Buffer.concat([Buffer.from('8BIMlsct'), uint32(data.length), data])
+}
+
+function layerRecord(name: string, width: number, height: number, lengths: number[], section?: number): Buffer {
   const record = Buffer.alloc(54)
   record.writeInt32BE(height, 8)
   record.writeInt32BE(width, 12)
@@ -88,7 +98,9 @@ function layerRecord(name: string, width: number, height: number, lengths: numbe
     Buffer.from('8BIMluni'), uint32(4 + unicode.length), uint32(name.length), unicode,
   ])
   // Empty mask and blending ranges precede the Pascal and Unicode layer names.
-  const extra = Buffer.concat([Buffer.alloc(8), pascal, unicodeTag])
+  const extra = Buffer.concat([
+    Buffer.alloc(8), pascal, unicodeTag, ...(section === undefined ? [] : [sectionInfo(section)]),
+  ])
   return Buffer.concat([record, uint32(extra.length), extra])
 }
 
@@ -211,12 +223,26 @@ export async function writeLargePsd(
     await Promise.all(writers.map((writer) => writer.done))
 
     async function* contents() {
-      const ordered = rasters.slice().reverse()
-      const sizes = await Promise.all(ordered.map(async ({ channels, hasPixels }) =>
-        Promise.all(channels.map(async ({ path }) => hasPixels ? 2 + (await stat(path)).size : 2))
+      // Photoshop stores the bottom layer first; a folder is its end marker, its layers, then its own record.
+      const byLayer = new Map(layers.map((layer, i) => [layer, rasters[i]]))
+      const ordered: (LayerFiles | { name: string; section: number })[] = []
+      for (const run of groupLayerRuns(layers)) {
+        if ('layer' in run) {
+          ordered.push(byLayer.get(run.layer)!)
+        } else {
+          ordered.push({ name: '</Layer group>', section: BOUNDING_DIVIDER })
+          for (const layer of run.layers) ordered.push(byLayer.get(layer)!)
+          ordered.push({ name: run.folder, section: OPEN_FOLDER })
+        }
+      }
+      const sizes = await Promise.all(ordered.map(async (entry) =>
+        'section' in entry
+          ? CHANNELS.map(() => 2)
+          : Promise.all(entry.channels.map(async ({ path }) => entry.hasPixels ? 2 + (await stat(path)).size : 2))
       ))
-      const records = ordered.map(({ name, hasPixels }, i) =>
-        layerRecord(name, hasPixels ? width : 0, hasPixels ? height : 0, sizes[i])
+      const records = ordered.map((entry, i) => 'section' in entry
+        ? layerRecord(entry.name, 0, 0, sizes[i], entry.section)
+        : layerRecord(entry.name, entry.hasPixels ? width : 0, entry.hasPixels ? height : 0, sizes[i])
       )
       let layerLength = 2 + records.reduce((sum, record) => sum + record.length, 0)
         + sizes.flat().reduce((sum, size) => sum + size, 0)
@@ -234,6 +260,10 @@ export async function writeLargePsd(
       yield* records
       for (const layer of ordered) {
         checkActive()
+        if ('section' in layer) {
+          for (const _ of CHANNELS) yield uint16(0)
+          continue
+        }
         for (const { path } of layer.channels) {
           yield uint16(layer.hasPixels ? ZIP_COMPRESSION : 0)
           if (layer.hasPixels) yield* createReadStream(path)

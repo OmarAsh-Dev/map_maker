@@ -17,7 +17,8 @@ async function solidPng(r: number, g: number, b: number, size = 32): Promise<Buf
 }
 
 describe('assemblePsd', () => {
-  it('writes bottom→top layers with children ordered top-first and preserves top-layer pixels', async () => {
+  // ag-psd lists children in file order, and Photoshop stores the bottom layer first.
+  it('writes bottom→top layers in Photoshop order and preserves top-layer pixels', async () => {
     const layers: PsdLayer[] = [
       { name: 'Roads', png: await solidPng(0, 0, 255) },
       { name: 'Roads labels', png: await solidPng(255, 0, 0) },
@@ -29,10 +30,10 @@ describe('assemblePsd', () => {
     expect(psd.width).toBe(32)
     expect(psd.height).toBe(32)
     expect(psd.children).toHaveLength(2)
-    expect(psd.children![0].name).toBe('Roads labels')
-    expect(psd.children![1].name).toBe('Roads')
+    expect(psd.children![0].name).toBe('Roads')
+    expect(psd.children![1].name).toBe('Roads labels')
 
-    const top = psd.children![0].imageData!
+    const top = psd.children![1].imageData!
     expect(top.width).toBe(32)
     const data = top.data as Uint8Array
     const i = (16 * 32 + 16) * 4
@@ -41,7 +42,7 @@ describe('assemblePsd', () => {
     expect(data[i + 2]).toBeLessThan(50)
   })
 
-  it('reverses three bottom→top layers into top-first children', async () => {
+  it('keeps three bottom→top layers bottom first', async () => {
     const layers: PsdLayer[] = [
       { name: 'Base', png: await solidPng(200, 200, 200) },
       { name: 'Roads', png: await solidPng(0, 0, 255) },
@@ -52,9 +53,7 @@ describe('assemblePsd', () => {
     const psd = readPsd(buffer, { useImageData: true })
 
     expect(psd.children).toHaveLength(3)
-    expect(psd.children![0].name).toBe('Markers')
-    expect(psd.children![1].name).toBe('Roads')
-    expect(psd.children![2].name).toBe('Base')
+    expect(psd.children!.map((layer) => layer.name)).toEqual(['Base', 'Roads', 'Markers'])
   })
 
   it('falls back to PSB when a dimension exceeds 30000', async () => {
@@ -117,17 +116,46 @@ describe('writeLargePsd', () => {
       await writeLargePsd(layers, width, height, output)
       const psd = readPsd(await readFile(output), { useImageData: true, skipThumbnail: true })
       expect([psd.width, psd.height]).toEqual([width, height])
-      expect(psd.children?.map((layer) => layer.name)).toEqual(['Empty', 'Région 水', 'Ground'])
-      expect(psd.children?.[0].imageData).toBeUndefined()
+      expect(psd.children?.map((layer) => layer.name)).toEqual(['Ground', 'Région 水', 'Empty'])
+      expect(psd.children?.[2].imageData).toBeUndefined()
       for (const y of [0, 255, 256, 269]) {
         const offset = y * width * 4
         expect(Array.from(psd.children![1].imageData!.data.slice(offset, offset + 4))).toEqual([255, 0, 0, 128])
-        expect(Array.from(psd.children![2].imageData!.data.slice(offset, offset + 4))).toEqual([0, 0, 255, 255])
+        expect(Array.from(psd.children![0].imageData!.data.slice(offset, offset + 4))).toEqual([0, 0, 255, 255])
         const composite = Array.from(psd.imageData!.data.slice(offset, offset + 4))
         expect(composite[0]).toBeCloseTo(128, -1)
         expect(composite[2]).toBeCloseTo(127, -1)
         expect(composite[3]).toBe(255)
       }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('layer folders', () => {
+  const layer = async (name: string, folder?: string): Promise<PsdLayer> =>
+    ({ name, png: await solidPng(10, 20, 30, 8), ...(folder && { folder }) })
+
+  it('puts drawing layers in a Drawings folder (small PSD)', async () => {
+    const psd = readPsd(await assemblePsd(
+      [await layer('Water'), await layer('Low', 'Drawings'), await layer('Top', 'Drawings'), await layer('Attribution')], 8, 8))
+    expect(psd.children!.map((c) => c.name)).toEqual(['Water', 'Drawings', 'Attribution'])
+    expect(psd.children![1].opened).toBe(true)
+    expect(psd.children![1].children!.map((c) => c.name)).toEqual(['Low', 'Top'])
+  })
+
+  it('writes the same folder tree in the large PSD writer', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'map-maker-folder-psd-'))
+    try {
+      const out = join(dir, 'folders.psd')
+      await writeLargePsd(
+        [await layer('Water'), await layer('Low', 'Drawings'), await layer('Top', 'Drawings'), await layer('Attribution')], 8, 8, out)
+      const psd = readPsd(await readFile(out), { useImageData: true, skipThumbnail: true })
+      expect(psd.children!.map((c) => c.name)).toEqual(['Water', 'Drawings', 'Attribution'])
+      expect(psd.children![1].opened).toBe(true)
+      expect(psd.children![1].children!.map((c) => c.name)).toEqual(['Low', 'Top'])
+      expect(psd.children![1].children![1].imageData!.width).toBe(8)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
