@@ -100,13 +100,24 @@ function createWindow(): void {
     show: false,
     title: 'Map Maker',
     icon: join(__dirname, '../../resources/icon.png'),
-    autoHideMenuBar: true,
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: TITLE_BAR_OVERLAY } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true
     }
   })
+
+  // No app menu: with one, pressing Alt (a crop shortcut) would focus the hidden menu bar.
+  mainWindow.removeMenu()
+  if (!app.isPackaged) {
+    // Removing the menu also removes its DevTools shortcut, so keep F12 in development.
+    mainWindow.webContents.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && input.key === 'F12') {
+        event.preventDefault()
+        mainWindow.webContents.toggleDevTools()
+      }
+    })
+  }
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
