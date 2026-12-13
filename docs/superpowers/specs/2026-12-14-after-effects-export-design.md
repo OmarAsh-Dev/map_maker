@@ -140,6 +140,13 @@ Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
     - One Trim Paths and the two strokes sit at the layer level, after the groups, so they apply to all streets. Trim Multiple Shapes = Simultaneously; the user can switch it to Individually in AE for sequential draw-on.
     - The layer-count risk (risk 3) doesn't apply in this mode.
 
+- **Dashes and hatching** (*our call: match the map*):
+  - A line layer's `line-dasharray` (dash lengths in line-width units) becomes the AE stroke's **Dashes**: dash and gap values = array × the stroke's width in comp px.
+  - Paths, borders and rail use this.
+  - Rail **hatching** layers (`*_hatching`, which `isCasingId` counts as casing) become a third stroke, **"Hatching"**, placed **above** "Road" and dashed, so rail looks as on the map.
+  - Trim Paths sits above all strokes, so dashed lines still draw on.
+  - Map Controls get no dash controls; artists edit Dashes directly.
+
 - **Colors and widths:**
   - Evaluated from the current style for the category's **surface** line layers (not `tunnel_*` or `bridge_*`).
   - Evaluated at the zoom the chunk map renders at (`plan.zoom − log2(factor)`), then multiplied by the export/view factor that the chunk renderer applies as `pixelRatio`, so strokes match the pictures. *(Builder note: `scaleStyleForExport` is no longer on the export path.)*
@@ -151,7 +158,7 @@ Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
 
 **Dialog additions** (shown only for After Effects; values are remembered):
 ```
-Delivery: [1920 × 1080 ▾]   (1080p, 4K UHD, Same as map, Custom)
+Delivery: [1920 × 1080 ▾]   (1080p, 4K UHD, Vertical 1080 × 1920, Vertical 2160 × 3840, Same as map, Custom)
 Include:  ☑ Roads   ☐ Borders   ☐ Rivers   ☐ Rail
           ☑ Place names as text   ☑ Location markers
 ```
@@ -163,6 +170,8 @@ Include:  ☑ Roads   ☐ Borders   ☐ Rivers   ☐ Rail
   - Holds the precomp, centered and scaled to **cover** the frame: `scale = max(deliveryW / mapW, deliveryH / mapH)`.
   - **Collapse Transformations** is on, so vector layers stay sharp when the artist pushes in.
 - "Same as map" makes the two comps the same size.
+- *Our call:* when the crop is portrait and no delivery size has been saved yet, the default is the vertical 1080 × 1920. Otherwise 1920 × 1080.
+- *Our call (license):* when attribution is on, it goes in the **main comp** as a text layer in the bottom-right corner at the delivery size, not in the precomp, so cropping by cover scaling never hides it. The existing attribution option and warning apply unchanged.
 - AE's comp limit is 30,000 px, and exports are capped at 16,384, so that's safe.
 
 **2. Map Controls**
@@ -174,24 +183,31 @@ Include:  ☑ Roads   ☐ Borders   ☐ Rivers   ☐ Rail
 - **Expressions on every generated stroke:**
   - Color comes from its type's control.
   - Width = baked base width × `width %` / 100.
-  - Trim Paths End: `value * clamp(P*(1+S) - k*S, 0, 1)`, where `P = Draw-on/100`, `S = Stagger/100`, and `k` is the layer's baked origin distance in 0–1 (feature 3).
+  - Trim Paths End: `value * clamp(P*(1+S) - k*S, 0, 1)`, where `P = Draw-on/100`, `S = Stagger/100`, and `k` is the **stretch's** baked origin distance in 0–1 (feature 3).
+  - **Every stretch sweeps separately** (*user decision*):
+    - Each connected chain of road (a "stretch") is its own shape group, with its **own Trim Paths and `k`**, inside its street or type layer. The strokes stay at layer level, after the groups.
+    - The whole network therefore grows outward from the origin, in both grouping modes.
+    - Risk 4 covers the extra expressions.
   - Hand keyframes on Trim End still work, because the expression multiplies `value`.
 - **One-off overrides:** artists Alt-click the stopwatch to remove an expression from a single street. A comment at the top of each expression says so.
-- **Per-type grouping mode:** the layer-level stroke and Trim Paths get the same expressions, with `k` = 0, so Stagger has no effect in that mode. The dialog notes this next to the option.
+- **Per-type grouping mode:** the same per-stretch groups sit inside each street's named group, so Stagger works in both modes.
+  - This replaces the earlier single layer-level Trim Paths.
+  - For a draw-on with no stagger, artists leave Stagger at 0.
 
 **3. Draw-on direction**
 - **Origin:** the last searched place, if it lies inside the crop, otherwise the crop center.
 - **Path direction:** each polyline is reversed if needed so that it starts at its end nearer the origin.
-- **`k` per layer:** the shortest distance from the origin to any of the layer's paths, divided by the largest such distance across layers.
+- **`k` per stretch:** the stretch's start-point distance from the origin, divided by the largest such distance in the export.
 
 **4. Place names as text layers**
-- **Which labels:** the labels shown at export, taken with `queryRenderedFeatures` on the visible **point-placed** symbol layers. Those are place labels (`place` source layer) and water-name points (`water_name` with point placement); line-placed labels such as street names and river names along lines stay pictures.
+- **Which labels:** *our call:* only the visible point-placed symbol layers on the **`place`** and **`water_name`** source layers, taken with `queryRenderedFeatures`.
+  - Points of interest, house numbers, peaks, airports and line-placed labels (street and river names) stay pictures.
 - **Text:** the layer's `text-field` evaluated with the same naming rule as the roads.
 - **Position:** the label's anchor point.
 - **Styling:** font size, color, and halo (shown as a stroke behind the fill), from the style at the render zoom × export factor.
 - **Font:** the style's first font mapped to an installed font, `Noto Sans` → `Arial` as the fallback. This is the builder's call; the `result.json` lists missing fonts.
 - **Arrangement:** one text layer per label, in a project folder `Labels`.
-- **No duplicates:** the converted symbol layers are **removed from the label picture passes**, so names don't appear twice.
+- **No duplicates:** on the converted layers only the **text** is hidden in the label picture passes (the existing per-property text and icon visibility in `styleMap.ts`). Icons such as capital dots stay in the picture, and names don't appear twice.
 
 **5. Borders, rivers and rail (optional)**
 - These use the same collection and joining pipeline as roads:
@@ -216,6 +232,9 @@ Include:  ☑ Roads   ☐ Borders   ☐ Rivers   ☐ Rail
 - `MAP_MAKER_DATA` gets an `overlays` array, which is empty for now.
 - `build.jsx` keeps its shape-group, stroke, fill and text builders as reusable functions, so drawn lines, shapes, polygons and text can become AE layers later without restructuring.
 - The picture-pass pipeline keeps a hook for an "Overlays" picture layer.
+- **The user-approved Route tool** belongs to the drawing project:
+  - Click A → B (→ C…), and Map Maker finds a path along the roads with no outside service, using a road graph built from the same collected and joined road data as this export. Keep that code reusable: a graph of segments with snapped nodes.
+  - In AE a route is one shape layer ordered exactly A → B, with its own Trim Paths.
 
 ### Collecting roads (renderer)
 
