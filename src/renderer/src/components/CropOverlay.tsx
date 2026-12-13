@@ -74,6 +74,19 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
     }
   }, [dragging])
 
+  // Escape outside a drag leaves selection mode, like "Done selecting". The crop stays.
+  useEffect(() => {
+    if (!cropMode || dragging) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      useExportStore.getState().setCropMode(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [cropMode, dragging])
+
   useLayoutEffect(() => {
     if (!cropMode) {
       dragStateRef.current = null

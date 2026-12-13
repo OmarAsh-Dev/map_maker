@@ -228,3 +228,33 @@ describe('CropOverlay shortcuts', () => {
     expectBounds({ west: 0.2, north: -0.1, east: 0.6, south: -0.3 })
   })
 })
+
+describe('Escape in selection mode', () => {
+  it('leaves selection mode and keeps the crop', () => {
+    const saved = { west: -1, north: 1, east: 1, south: -1 }
+    act(() => {
+      useExportStore.getState().setCropBounds(saved, 10)
+    })
+    render(<CropOverlay />)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(useExportStore.getState().cropMode).toBe(false)
+    expect(useExportStore.getState().cropBounds).toEqual(saved)
+  })
+
+  it('first cancels a drag in progress, then leaves on the next press', () => {
+    render(<CropOverlay />)
+    const overlay = screen.getByTestId('crop-overlay')
+    fireEvent.pointerDown(overlay, { button: 0, clientX: 500, clientY: 500, pointerId: 1 })
+    fireEvent.pointerMove(overlay, { clientX: 540, clientY: 520, pointerId: 1 })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(useExportStore.getState().cropMode).toBe(true)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(useExportStore.getState().cropMode).toBe(false)
+  })
+
+  it('ignores Escape typed in a text box', () => {
+    render(<><input aria-label="other" /><CropOverlay /></>)
+    fireEvent.keyDown(screen.getByLabelText('other'), { key: 'Escape' })
+    expect(useExportStore.getState().cropMode).toBe(true)
+  })
+})
