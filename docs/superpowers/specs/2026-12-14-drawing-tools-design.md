@@ -64,7 +64,12 @@ Mockup: `.superpowers/brainstorm/145-1797201759/content/drawing-layout-mix.html`
 
 - **Default names** (*our call*): "Text 1", "Pin 1", "Line 1", "Area 1" (polygon), "Rectangle 1", "Circle 1", "Route 1". Text drawings are named after their text until renamed.
 - **Default style** (*our call*): one accent color, `#e11d48`, 3 px strokes, 25 % fills, white halos; the last-used style per tool is remembered for the session.
-- **Sizes:** widths and text sizes are in screen pixels at the zoom the drawing was made, and scale with the export factor like map lines do today (`scaleStyle`), so exports match the screen. *Builder's call:* whether drawings also scale with map zoom on screen; whatever is chosen, export must match the screen at the crop's reference zoom.
+- **Sizes** (*our call*):
+  - A width or text size of "3 px" means 3 **visible** pixels on screen. The rendering compensates for the preview detail level (× 2^level, since detail level divides the pixel ratio), so changing detail level doesn't change how big a drawing looks.
+  - In exports, sizes scale with the export factor like map lines (`scaleStyle`).
+  - When the detail level is above the preview cap and the export uses a higher reference zoom than the screen (`exportZoomOffset`), drawings follow the **same rule as map lines**, so drawings and roads keep their relative sizes.
+  - Satellite-only exports, whose reference zoom is the export zoom, get the same factor as map exports, so drawings aren't tiny.
+  - *Builder's call:* whether drawings scale with map zoom on screen; export must match the screen at the reference zoom.
 - **Rectangles and circles** are stored as their defining parameters (two corners; center plus radii in metres), and turned into polygons for rendering. A circle's radius is in metres so it stays the same ground size.
 
 ## Editing (user-approved)
@@ -80,9 +85,12 @@ Mockup: `.superpowers/brainstorm/145-1797201759/content/drawing-layout-mix.html`
 
 ## Routes
 
-- **Road graph:** built from road line features in the loaded tiles (`querySourceFeatures('openmaptiles', {sourceLayer: 'transportation'})`), with segment endpoints snapped together (*builder's call* on tolerance, about 1 m) into a graph of nodes and weighted edges (length in metres). Classes used: all motor roads plus `path`, `track` and `service` (*our call*); not rail, ferry or aerialway.
+- **Road graph:** built from road line features in the loaded tiles (`querySourceFeatures('openmaptiles', {sourceLayer: 'transportation'})`; *our call:* source features, not rendered ones, so roads hidden in Style can still be routed on), with segment endpoints snapped together (*builder's call* on tolerance, about 1 m) into a graph of nodes and weighted edges (length in metres). Classes used: all motor roads plus `path`, `track` and `service` (*our call*); not rail, ferry or aerialway.
 - **Shortest path:** Dijkstra or A* between the nodes nearest each stop, run per leg. Stops snap to the nearest road point.
-- **Reusable:** the graph code is shared with the After Effects export, which collects and joins roads the same way (see that design's "Room for drawings"). Put it in its own module (`roadGraph.ts`, *our call* on the name).
+- **Reusable** (*our call*): `roadGraph.ts` holds generic code: snap segment endpoints within a tolerance, build nodes and edges, join chains, shortest path. It works on plain coordinate arrays with the tolerance as a parameter. Each caller feeds its own data:
+  - Routing: source features in lng/lat, metres, ~1 m.
+  - The AE export: rendered features in comp pixels, 0.25 px (its design stands).
+- **Satellite basemaps** (*our call*): satellite-only has no road data, so the Route tool is disabled there, with the tooltip "Routes need a map basemap". Satellite "+ Labels" allows it only if its style has the `transportation` source layer. Existing routes keep their stored path and still display and export.
 - **When a leg can't be routed** (no connection inside the loaded tiles, or a stop off the road network by more than about 200 m, *our call*): that leg is drawn as a straight dashed line, and the route shows a warning in the list ("1 leg isn't on roads: zoom out or pan to load the area between stops").
 - **Stored:** the stops *and* the computed path coordinates, so a saved route reopens identically even if tiles change. Re-routing only happens when a stop moves.
 - **Loaded area:** the graph only knows tiles MapLibre has loaded. When computing, *builder's call*: either use what is loaded, or briefly fit the stops' bounds to load tiles first. Must not leave the camera moved.
@@ -105,6 +113,10 @@ interface Drawing {
 
 - **Store:** a new zustand store `drawingStore` (*our call*) holding the ordered list, selection, active tool, and undo history.
 - **Saved with the map area:** `MapArea` (`src/main/mapArea.ts`) gains an optional `drawings: Drawing[]`. Version stays 1; older files without it open with no drawings. Validation rejects malformed drawings with a clear error. The 17 MB file limit still applies.
+- **Lifetime** (*our call*):
+  - Drawings survive basemap switches, preset loads, style imports and crop changes.
+  - **Opening a map area** replaces the drawings with the file's. If there are drawings changed since the last save or open, the app asks first ("Replace your current drawings?"). Opening clears undo history.
+  - No autosave in this version.
 - **Not in presets:** drawings never enter the MapLibre style that presets save; they live only in the drawing store and are added to the map as runtime layers (below).
 
 ## Rendering
@@ -115,14 +127,17 @@ interface Drawing {
 - **Arrowheads:** a symbol at the line's last point, rotated to the last segment (*builder's call* on the exact method).
 - **Text and labels:** symbol layers with `text-allow-overlap` and `text-ignore-placement` on, so drawn text never disappears in collisions.
 - **Style changes** (basemap swap, preset import) re-add the drawing layers on top.
+- **"Hide labels" and "Hide strokes"** (*our call*): these map toggles don't affect drawings. Drawings have their own eye; `withDrawings` runs **after** `styleForRendering`.
 
 ## Export
 
 - **Export style = map style + drawing layers**, built by one function (*our call:* `withDrawings(style, drawings)`), used for both the screen and every export, so they can't differ. Pin images are registered in the offscreen export map too.
 - **Flat PNG:** drawings rendered with everything else, under the attribution.
 - **Layered PSD and PNG folder:**
-  - A new top group **"Drawings"**, above all map groups, with **one layer per visible drawing**, named as in the list, in list order.
+  - **One layer per visible drawing**, above all map layers, named as in the list, in list order. (Folder question: see "Open for the user".)
   - A new pass kind `{ type: 'drawing'; id }` masks everything except that drawing's layers, like category passes. Map passes mask all drawing layers.
+  - **Speed** (*our call*): a drawing pass renders **only the chunks its bounds touch** (plus label and stroke margin); other chunks are transparent. A small pin costs one or two chunks, not a full 16K render.
+  - Target: 30 small drawings add at most 50 % to a layered 8K export's time. Measure in the plan.
   - Hidden drawings are left out of every export.
 - **After Effects** (built later, per its design): drawings go into `MAP_MAKER_DATA.overlays`, each as a native layer above the map layers: lines, polygons, rectangles, circles and routes as shape layers with Trim Paths (routes ordered A → B); text as text layers; pins as a shape layer plus a text layer. Not built in this project, but the data must carry everything AE needs (geometry in lng/lat, style, name, order).
 
@@ -136,8 +151,12 @@ interface Drawing {
 ## Risks
 
 1. **Route quality:** road segments from vector tiles may not share exact endpoints across tile edges, breaking the graph. Plan's first task: a throwaway check on a real Cairo area, routing a few known A → B pairs and drawing the result.
-2. **Pass count:** many drawings mean many PSD passes, each a full chunked render. If 30 drawings make the export too slow, the builder may render all drawings in a single pass and split them per drawing by masking in that pass only, and must measure first.
+2. **Pass count:** many drawings mean many PSD passes. Per-drawing chunk culling (Export) is the mitigation. Large drawings (a district polygon across the whole crop) still cost a full pass each; that is accepted.
 3. **Editing feel** without a library: hit-testing thin lines and small vertices needs tolerance (about 6 px). Use `queryRenderedFeatures` with a padded box on drawing layers.
+
+## Open for the user
+
+- **PSD folder:** should drawings sit in a real **"Drawings" folder** in the PSD (and a `Drawings/` subfolder in the PNG folder export), or as plain layers above the map layers? Today's PSD has no folders, so a folder means adding folder support to both PSD writers (`psd.ts` and the hand-written `largePsd.ts` for big exports).
 
 ## Left to the builder
 
