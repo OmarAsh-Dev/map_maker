@@ -283,7 +283,7 @@ function App() {
         <DrawingHandles detailScale={2 ** previewDetailLevel} />
         <DrawingToolbar />
         <CropOverlay detailScale={2 ** previewDetailLevel} />
-        <ExportDialog exportZoomOffset={exportZoomOffset} />
+        <ExportDialog exportZoomOffset={exportZoomOffset} previewDetailLevel={previewDetailLevel} />
       </div>
     </main>
   )

@@ -12,6 +12,7 @@ import {
   useExportStore,
 } from '../stores/exportStore'
 import { useMapStore } from '../stores/mapStore'
+import { useDrawingStore } from '../stores/drawingStore'
 
 function progressPercent(
   status: string,
@@ -57,7 +58,13 @@ function statusText(
   }
 }
 
-export default function ExportDialog({ exportZoomOffset = 0 }: { exportZoomOffset?: number }) {
+interface ExportDialogProps {
+  exportZoomOffset?: number
+  /** The preview's detail level: drawings are drawn 2 ** level times larger in the style. */
+  previewDetailLevel?: number
+}
+
+export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel = 0 }: ExportDialogProps) {
   const dialogOpen = useExportStore((state) => state.dialogOpen)
   const mode = useExportStore((state) => state.mode)
   const container = useExportStore((state) => state.container)
@@ -139,6 +146,9 @@ export default function ExportDialog({ exportZoomOffset = 0 }: { exportZoomOffse
         outPath,
         attribution: state.attribution,
         cropZoom: effectiveCropZoom(state, exportZoomOffset),
+        drawings: useDrawingStore.getState().drawings,
+        drawingsAsFolder: true,
+        sizeScale: 2 ** previewDetailLevel,
         onProgress: (done, total) => useExportStore.getState().setRenderProgress(done, total),
         signal: controller.signal,
       })

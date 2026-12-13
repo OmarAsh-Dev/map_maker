@@ -187,7 +187,8 @@ export class ChunkRenderer {
       throw new Error('ChunkRenderer: renderer was destroyed before renderChunk completed')
     }
 
-    const passKey = pass.type === 'flat' ? 'flat' : `${pass.type}:${pass.groupId}`
+    const passKey = pass.type === 'flat' ? 'flat'
+      : pass.type === 'drawing' ? `drawing:${pass.id}` : `${pass.type}:${pass.groupId}`
     const maskLayers = pass.type === 'flat' ? undefined : layerMap
     const applied = this.appliedStyle
     if (applied?.base !== style || applied.pass !== passKey || applied.layerMap !== maskLayers) {

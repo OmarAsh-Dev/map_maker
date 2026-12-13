@@ -3,6 +3,8 @@ import type { StyleSpecification } from 'maplibre-gl'
 import { applyCategoryPatch } from './styleMap'
 import type { LayerMap } from './styleMap'
 import { applyPassMask, exportGroups } from './maskPasses'
+import { drawingIdOf, withDrawings } from './drawings/layers'
+import { lineDrawing, pinDrawing } from './drawings/testFactories'
 
 const MAP: LayerMap = {
   water: { fill: ['water-fill'], casing: [], labels: ['water-label'] },
@@ -126,5 +128,35 @@ describe('exportGroups', () => {
       { id: 'poi', label: 'Points of interest' },
       { id: 'road', label: 'Road' },
     ])
+  })
+})
+
+describe('drawing passes', () => {
+  const styleWithDrawings = withDrawings(baseStyle, [
+    pinDrawing({ id: 'a', at: [0, 0] }),
+    lineDrawing({ id: 'b', points: [[0, 0], [1, 1]] }),
+  ], 1)
+
+  function visibleDrawingLayers(style: StyleSpecification): string[] {
+    return style.layers
+      .filter((layer) => drawingIdOf(layer) !== null)
+      .filter((layer) => {
+        const paint = (layer as { paint?: Record<string, unknown> }).paint ?? {}
+        const layout = (layer as { layout?: Record<string, unknown> }).layout ?? {}
+        return layout.visibility !== 'none' && !Object.entries(paint).some(([key, value]) => key.endsWith('opacity') && value === 0)
+      })
+      .map((layer) => drawingIdOf(layer)!)
+  }
+
+  it('masks everything but the one drawing in a drawing pass', () => {
+    const masked = applyPassMask(styleWithDrawings, MAP, { type: 'drawing', id: 'a' })
+    expect(new Set(visibleDrawingLayers(masked))).toEqual(new Set(['a']))
+    expect(paintOf(masked, 'road-highway')['line-opacity']).toBe(0)
+    expect(paintOf(masked, 'poi-label')['text-opacity']).toBe(0)
+  })
+
+  it('map passes hide drawing layers', () => {
+    expect(visibleDrawingLayers(applyPassMask(styleWithDrawings, MAP, { type: 'geometry', groupId: 'road' }))).toEqual([])
+    expect(visibleDrawingLayers(applyPassMask(styleWithDrawings, MAP, { type: 'labels', groupId: 'poi' }))).toEqual([])
   })
 })

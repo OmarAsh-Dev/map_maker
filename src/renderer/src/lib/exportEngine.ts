@@ -1,5 +1,5 @@
 import type { StyleSpecification } from 'maplibre-gl'
-import { planChunks } from './chunkPlan'
+import { lngLatToWorldPx, planChunks } from './chunkPlan'
 import type { Chunk, ChunkPlan, CropBounds } from './chunkPlan'
 import { exportGroups } from './maskPasses'
 import type { ExportGroup, PassKind } from './maskPasses'
@@ -7,6 +7,10 @@ import { isSatelliteImageryOnly, OSM_ATTRIBUTION, satelliteExportAttribution } f
 import { MAX_RENDER_ZOOM, MIN_MAP_ZOOM } from './mapSettings'
 import type { LayerMap } from './styleMap'
 import { styleForRendering } from './styleMap'
+import { drawingBounds } from './drawings/geometry'
+import { withDrawings } from './drawings/layers'
+import { displayName } from './drawings/model'
+import type { Drawing } from './drawings/model'
 
 const FLAT_GROUP = 'Flat'
 const LARGE_EXPORT_EDGE_PX = 8192
@@ -36,6 +40,66 @@ export interface ExportRenderer {
 export interface EnginePass {
   pass: PassKind
   groupLabel: string
+  /** Only for drawing passes: chunks outside these bounds (plus margin) are sent empty. */
+  drawing?: { bounds: [number, number, number, number]; marginPx: number }
+}
+
+export interface ExportGroupEntry {
+  id: string
+  label: string
+  embedAttribution?: boolean
+  name?: string
+  folder?: string
+}
+
+const DRAWINGS_FOLDER = 'Drawings'
+
+/** Whether any of a drawing's bounds, grown by marginPx output pixels, falls in this chunk. */
+export function chunkNeedsDrawing(
+  plan: ChunkPlan,
+  chunk: Chunk,
+  bounds: [number, number, number, number],
+  marginPx: number
+): boolean {
+  const [west, south, east, north] = bounds
+  const a = lngLatToWorldPx(west, north, plan.zoom)
+  const b = lngLatToWorldPx(east, south, plan.zoom)
+  const center = lngLatToWorldPx(chunk.lng, chunk.lat, plan.zoom)
+  const half = plan.chunkPx / 2
+  return Math.max(a.x, b.x) + marginPx >= center.x - half &&
+    Math.min(a.x, b.x) - marginPx <= center.x + half &&
+    Math.max(a.y, b.y) + marginPx >= center.y - half &&
+    Math.min(a.y, b.y) - marginPx <= center.y + half
+}
+
+/** The largest size in style pixels a drawing reaches past its points. */
+function drawingReachPx(drawing: Drawing): number {
+  const textReach = (text: string, size: number, halo: number) =>
+    halo + size * Math.max(1, ...text.split('\n').map((line) => line.length))
+  switch (drawing.kind) {
+    case 'text':
+      return textReach(drawing.text, drawing.style.size, drawing.style.haloWidth)
+    case 'pin':
+      return drawing.style.size * 64 +
+        (drawing.label ? textReach(drawing.label, drawing.style.label.size, drawing.style.label.haloWidth) : 0)
+    case 'line':
+    case 'route':
+      return 4 * drawing.style.width
+    default:
+      return 4 * drawing.style.strokeWidth
+  }
+}
+
+function drawingEntries(drawings: Drawing[], asFolder: boolean, taken: Set<string>): ExportGroupEntry[] {
+  // Groups stack bottom → top; the list's first drawing is the top one.
+  return drawings.filter((drawing) => !drawing.hidden).reverse().map((drawing) => {
+    const name = displayName(drawing)
+    const base = `Drawing: ${name}`
+    let label = base
+    for (let n = 2; taken.has(label); n++) label = `${base} (${n})`
+    taken.add(label)
+    return { id: drawing.id, label, name, ...(asFolder && { folder: DRAWINGS_FOLDER }) }
+  })
 }
 
 export function computePasses(
@@ -58,8 +122,8 @@ export function computePasses(
 export function flattenGroupsForExport(
   groups: ExportGroup[],
   embedSatelliteCredit = false
-): { id: string; label: string; embedAttribution?: boolean }[] {
-  const entries: { id: string; label: string; embedAttribution?: boolean }[] = []
+): ExportGroupEntry[] {
+  const entries: ExportGroupEntry[] = []
   for (const group of groups) {
     entries.push({ id: group.id, label: group.label, ...(embedSatelliteCredit && group.geometryOnly && { embedAttribution: true }) })
     if (!group.geometryOnly) entries.push({ id: group.id, label: `${group.label} labels` })
@@ -77,6 +141,11 @@ export interface RunExportOptions {
   outPath: string
   attribution: boolean
   cropZoom?: number | null
+  /** Drawings, top first. */
+  drawings: Drawing[]
+  drawingsAsFolder: boolean
+  /** 2 ** preview detail level: drawing sizes on screen are multiplied by this. */
+  sizeScale: number
   renderer?: ExportRenderer
   onProgress: (done: number, total: number) => void
   signal: AbortSignal
@@ -89,14 +158,32 @@ export function exportScaleFactor(planZoom: number, cropZoom: number | null | un
 
 export async function runExport(opts: RunExportOptions): Promise<void> {
   const plan = planChunks(opts.bounds, opts.longEdgePx)
-  const style = styleForRendering(opts.style)
+  const mapStyle = styleForRendering(opts.style)
+  const satelliteOnly = isSatelliteImageryOnly(mapStyle)
   // A satellite plate has no vector styling to preserve at the preview zoom.
-  const referenceZoom = isSatelliteImageryOnly(style)
+  const referenceZoom = satelliteOnly
     ? Math.min(MAX_RENDER_ZOOM, Math.max(MIN_MAP_ZOOM, plan.zoom))
     : opts.cropZoom
   const factor = exportScaleFactor(plan.zoom, referenceZoom)
-  const groups = opts.mode === 'flat' ? [] : exportGroups(opts.layerMap, style)
+  // Satellite plates render at factor 1, so drawings are enlarged in the style instead.
+  const drawingScale = opts.sizeScale * (satelliteOnly ? exportScaleFactor(plan.zoom, opts.cropZoom) : 1)
+  const style = withDrawings(mapStyle, opts.drawings, drawingScale)
+  const groups = opts.mode === 'flat' ? [] : exportGroups(opts.layerMap, mapStyle)
   const passes = computePasses(opts.mode, groups)
+  const groupEntries = flattenGroupsForExport(groups, opts.container === 'png-folder')
+  if (opts.mode === 'layered') {
+    const byId = new Map(opts.drawings.map((drawing) => [drawing.id, drawing]))
+    const entries = drawingEntries(opts.drawings, opts.drawingsAsFolder, new Set(groupEntries.map(({ label }) => label)))
+    for (const entry of entries) {
+      const drawing = byId.get(entry.id)!
+      groupEntries.push(entry)
+      passes.push({
+        pass: { type: 'drawing', id: drawing.id },
+        groupLabel: entry.label,
+        drawing: { bounds: drawingBounds(drawing), marginPx: (64 + drawingReachPx(drawing)) * drawingScale * factor },
+      })
+    }
+  }
   if (opts.signal.aborted) {
     throw new Error('Export cancelled')
   }
@@ -111,7 +198,7 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
     actualHeight: plan.actualHeight,
     outWidth: plan.actualWidth,
     outHeight: plan.actualHeight,
-    groups: flattenGroupsForExport(groups, opts.container === 'png-folder'),
+    groups: groupEntries,
     outPath: opts.outPath,
     attribution: satelliteExportAttribution(style) ?? (opts.attribution ? ATTRIBUTION_TEXT : null),
   })
@@ -133,10 +220,16 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
     if (total > 0) {
       await renderer.ensureStyle(style, opts.signal)
     }
-    for (const { pass, groupLabel } of passes) {
+    for (const { pass, groupLabel, drawing } of passes) {
       for (const chunk of plan.chunks) {
         if (opts.signal.aborted) {
           throw new Error('Export cancelled')
+        }
+        if (drawing && !chunkNeedsDrawing(plan, chunk, drawing.bounds, drawing.marginPx)) {
+          window.api.sendEmptyChunk(groupLabel, chunk.col, chunk.row)
+          done += 1
+          opts.onProgress(done, total)
+          continue
         }
         const image = await renderer.renderChunk(
           plan,

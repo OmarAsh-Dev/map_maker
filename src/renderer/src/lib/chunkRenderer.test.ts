@@ -83,6 +83,21 @@ describe('preview zoom export rendering', () => {
     }
   })
 
+  it('applies a separate mask for each drawing pass', async () => {
+    const plan = planChunks({ west: 0, east: 1, south: 0, north: 1 }, 4096)
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AQ==')
+    const renderer = new ChunkRenderer({ chunkPx: plan.chunkPx })
+    const layerMap = {}
+    try {
+      await renderer.renderChunk(plan, plan.chunks[0], { type: 'drawing', id: 'a' }, layerMap, style)
+      await renderer.renderChunk(plan, plan.chunks[0], { type: 'drawing', id: 'b' }, layerMap, style)
+      expect(maps[0].setStyle).toHaveBeenCalledTimes(2)
+    } finally {
+      renderer.destroy()
+    }
+  })
+
   it.each([0.5, 2, 3.7])('renders at preview zoom with pixel ratio %s and aligned chunks', async (factor) => {
     const plan = planChunks({ west: 0, east: 1, south: 0, north: 1 }, 4096)
     const cropZoom = plan.zoom - Math.log2(factor)

@@ -140,6 +140,35 @@ async function feedLayered(session: ExportSession): Promise<void> {
   await session.addChunk('Roads labels', { col: 0, row: 0, png: await solidPng(255, 0, 0, 32) })
 }
 
+describe('ExportSession empty chunks', () => {
+  it('completes a group from stored and empty chunks, compositing only the stored ones', async () => {
+    const outPath = join(dir, 'sparse')
+    const spec = { ...layeredSpec('png-folder', outPath), cols: 2, rows: 1, actualWidth: 64, outWidth: 64,
+      groups: [{ id: 'pin', label: 'Drawing: Pin' }] }
+    const events: ExportProgress[] = []
+    const session = new ExportSession(spec, collector(events))
+    await session.addEmptyChunk('Drawing: Pin', 0, 0)
+    expect(events.some((event) => event.stage === 'compositing')).toBe(false)
+    await session.addChunk('Drawing: Pin', { col: 1, row: 0, png: await solidPng(255, 0, 0, 32) })
+    await session.finish()
+    const image = await sharp(join(outPath, 'Drawing-Pin.png')).raw().toBuffer({ resolveWithObject: true })
+    expect(image.info.width).toBe(64)
+    expect(image.data[(16 * 64 + 8) * 4 + 3]).toBe(0)
+    expect(image.data[(16 * 64 + 40) * 4 + 3]).toBe(255)
+  })
+
+  it('treats a group with only empty chunks as an empty layer', async () => {
+    const outPath = join(dir, 'empty-only')
+    const spec = { ...layeredSpec('png-folder', outPath),
+      groups: [{ id: 'roads', label: 'Roads' }, { id: 'pin', label: 'Drawing: Pin' }] }
+    const session = new ExportSession(spec, () => {})
+    await session.addChunk('Roads', { col: 0, row: 0, png: await solidPng(0, 0, 255, 32) })
+    await session.addEmptyChunk('Drawing: Pin', 0, 0)
+    await session.finish()
+    expect(await readdir(outPath)).toEqual(['Roads.png'])
+  })
+})
+
 describe('ExportSession layered mode', () => {
   it('assembles a psd with children ordered top-first over bottom→top group order', async () => {
     const outPath = join(dir, 'map.psd')

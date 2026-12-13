@@ -43,6 +43,9 @@ const api = {
   sendChunk: (groupLabel: string, col: number, row: number, png: ArrayBuffer): void => {
     ipcRenderer.send('export:chunk', groupLabel, col, row, png)
   },
+  sendEmptyChunk: (groupLabel: string, col: number, row: number): void => {
+    ipcRenderer.send('export:empty-chunk', groupLabel, col, row)
+  },
   finishExport: (): Promise<void> => ipcRenderer.invoke('export:finish'),
   cancelExport: (): void => {
     ipcRenderer.send('export:cancel')

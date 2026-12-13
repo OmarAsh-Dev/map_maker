@@ -16,7 +16,8 @@ export interface ExportJobSpec {
   actualHeight: number
   outWidth: number
   outHeight: number
-  groups: { id: string; label: string; embedAttribution?: boolean }[]
+  /** name/folder: a drawing layer's own name and the folder it goes in (PSD group or PNG subfolder). */
+  groups: { id: string; label: string; embedAttribution?: boolean; name?: string; folder?: string }[]
   outPath: string
   attribution: string | null
 }
@@ -43,6 +44,7 @@ export class ExportSession {
   private readonly spec: ExportJobSpec
   private readonly onProgress: (p: ExportProgress) => void
   private readonly buckets = new Map<string, CompositorChunk[]>()
+  private readonly emptyCounts = new Map<string, number>()
   private readonly composited = new Map<string, Buffer | null>()
   private readonly inFlight = new Map<string, Promise<void>>()
   private readonly totalGroups: number
@@ -66,8 +68,20 @@ export class ExportSession {
       this.buckets.set(key, bucket)
     }
     bucket.push(chunk)
+    await this.compositeIfComplete(key)
+  }
 
-    if (bucket.length !== this.spec.cols * this.spec.rows) return
+  /** A chunk the renderer skipped because nothing is drawn there: it counts but stores nothing. */
+  async addEmptyChunk(groupLabel: string, _col: number, _row: number): Promise<void> {
+    this.assertUsable()
+    const key = this.spec.mode === 'flat' ? FLAT_GROUP : groupLabel
+    this.emptyCounts.set(key, (this.emptyCounts.get(key) ?? 0) + 1)
+    await this.compositeIfComplete(key)
+  }
+
+  private async compositeIfComplete(key: string): Promise<void> {
+    const bucket = this.buckets.get(key) ?? []
+    if (bucket.length + (this.emptyCounts.get(key) ?? 0) !== this.spec.cols * this.spec.rows) return
 
     const task = this.compositeGroup(key, bucket)
     this.inFlight.set(key, task)
@@ -85,6 +99,7 @@ export class ExportSession {
       if (this.cancelled) return
       this.composited.set(key, png)
       this.buckets.delete(key)
+      this.emptyCounts.delete(key)
       this.groupsDone++
       this.onProgress({
         stage: 'compositing',
