@@ -68,6 +68,8 @@ export interface ExportState {
   customLongEdge: number
   aspectRatio: AspectRatioId
   attribution: boolean
+  /** Layered exports: drawings in one "Drawings" folder, or as separate layers. */
+  drawingsAsFolder: boolean
   exporting: boolean
   status: ExportStatus
   renderDone: number
@@ -83,6 +85,7 @@ export interface ExportState {
   setDialogOpen(open: boolean): void
   setMode(mode: ExportMode): void
   setContainer(container: ExportContainer): void
+  setDrawingsAsFolder(value: boolean): void
   setSizePreset(preset: SizePresetId): void
   setCustomLongEdge(px: number): void
   setAspectRatio(ratio: AspectRatioId): void
@@ -106,6 +109,7 @@ export const useExportStore = create<ExportState>()((set, get) => ({
   customLongEdge: 3840,
   aspectRatio: 'free',
   attribution: true,
+  drawingsAsFolder: true,
   exporting: false,
   status: 'idle',
   renderDone: 0,
@@ -133,6 +137,7 @@ export const useExportStore = create<ExportState>()((set, get) => ({
   setDialogOpen: (open) => set({ dialogOpen: open }),
   setMode: (mode) => set({ mode }),
   setContainer: (container) => set({ container }),
+  setDrawingsAsFolder: (value) => set({ drawingsAsFolder: value }),
   setSizePreset: (preset) => set({ sizePreset: preset }),
   setCustomLongEdge: (px) => set({ customLongEdge: clampLongEdge(px), sizePreset: 'custom' }),
   setAspectRatio: (ratio) => {

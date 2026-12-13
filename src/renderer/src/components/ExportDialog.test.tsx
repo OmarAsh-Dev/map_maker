@@ -285,6 +285,38 @@ describe('ExportDialog', () => {
     useDrawingStore.getState().replaceAll([])
   })
 
+  it('offers the drawings option only for layered exports with visible drawings', () => {
+    const fieldset = () => screen.queryByRole('group', { name: 'Drawings' })
+    useExportStore.setState({ mode: 'layered' })
+    const { rerender } = render(<ExportDialog />)
+    expect(fieldset()).toBeNull()
+    act(() => useDrawingStore.getState().replaceAll([pinDrawing({ id: 'p', hidden: true })]))
+    rerender(<ExportDialog />)
+    expect(fieldset()).toBeNull()
+    act(() => useDrawingStore.getState().replaceAll([pinDrawing({ id: 'p' })]))
+    rerender(<ExportDialog />)
+    expect(fieldset()).not.toBeNull()
+    expect(screen.getByRole('radio', { name: 'In a "Drawings" folder' })).toBeChecked()
+    act(() => useExportStore.setState({ mode: 'flat' }))
+    rerender(<ExportDialog />)
+    expect(fieldset()).toBeNull()
+    act(() => useDrawingStore.getState().replaceAll([]))
+  })
+
+  it('passes the drawings choice to the export', async () => {
+    useExportStore.setState({ cropBounds: BOUNDS, mode: 'layered' })
+    useDrawingStore.getState().replaceAll([pinDrawing({ id: 'p', name: 'Cairo', at: [0.5, 0.5] })])
+    const user = userEvent.setup()
+    render(<ExportDialog />)
+    await user.click(screen.getByRole('radio', { name: 'As separate layers' }))
+    expect(useExportStore.getState().drawingsAsFolder).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'Export' }))
+    await waitFor(() => expect(api.finishExport).toHaveBeenCalled())
+    expect(api.beginExport.mock.calls.at(-1)![0].groups.at(-1)).toEqual({ id: 'p', label: 'Drawing: Cairo', name: 'Cairo' })
+    useDrawingStore.getState().replaceAll([])
+    useExportStore.setState({ drawingsAsFolder: true })
+  })
+
   it('cancel aborts the run and notifies the main process', async () => {
     useExportStore.setState({ cropBounds: BOUNDS })
     renderChunkMock.mockImplementation(() => new Promise(() => {}))
