@@ -16,22 +16,21 @@ export default function PlaceSearch() {
   const [results, setResults] = useState<PlaceResult[]>([])
   const [status, setStatus] = useState<Status>('idle')
   const [active, setActive] = useState(-1)
-  // Skip the search that typing would trigger when the query is set by picking a result.
-  const pickedRef = useRef(false)
+  const [focused, setFocused] = useState(false)
+  // The text a pick put in the box: it needs no search until the user changes it.
+  const pickedQueryRef = useRef<string | null>(null)
   const requestRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
-    if (pickedRef.current) {
-      pickedRef.current = false
-      return
-    }
+    if (query === pickedQueryRef.current) return
+    pickedQueryRef.current = null
+    // Results for older text must never be picked, so drop them as soon as the text changes.
+    requestRef.current?.abort()
+    setStatus('idle')
+    setResults([])
+    setActive(-1)
     const trimmed = query.trim()
-    if (trimmed.length < MIN_QUERY_LENGTH) {
-      requestRef.current?.abort()
-      setStatus('idle')
-      setResults([])
-      return
-    }
+    if (trimmed.length < MIN_QUERY_LENGTH) return
     const timer = window.setTimeout(() => {
       requestRef.current?.abort()
       const controller = new AbortController()
@@ -71,7 +70,7 @@ export default function PlaceSearch() {
         map.flyTo({ center: target.center, zoom: target.zoom, duration: GLIDE_MS })
       }
     }
-    pickedRef.current = true
+    pickedQueryRef.current = place.name
     setQuery(place.name)
     close()
   }
@@ -93,7 +92,7 @@ export default function PlaceSearch() {
     }
   }
 
-  const open = status === 'error' || (status === 'results' && results.length > 0)
+  const open = focused && (status === 'error' || (status === 'results' && results.length > 0))
 
   return (
     <div className="absolute left-4 top-4 z-30 w-72">
@@ -104,6 +103,8 @@ export default function PlaceSearch() {
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={onKeyDown}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         role="combobox"
         aria-expanded={open}
         aria-controls="place-search-results"

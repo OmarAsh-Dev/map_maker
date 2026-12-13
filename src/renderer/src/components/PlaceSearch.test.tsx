@@ -41,6 +41,7 @@ afterEach(() => {
 const input = () => screen.getByLabelText('Search a place')
 
 async function type(text: string, wait = 300) {
+  fireEvent.focus(input())
   fireEvent.change(input(), { target: { value: text } })
   await act(async () => {
     await vi.advanceTimersByTimeAsync(wait)
@@ -122,5 +123,33 @@ describe('PlaceSearch', () => {
     render(<PlaceSearch />)
     await type('Cairo')
     expect(screen.queryByText('Search unavailable')).not.toBeInTheDocument()
+  })
+
+  it('searches again after picking a result named like the query', async () => {
+    search.mockResolvedValue([CAIRO])
+    render(<PlaceSearch />)
+    await type('Cairo')
+    fireEvent.click(screen.getByRole('option', { name: /Cairo/ }))
+    await type('Alexandria')
+    expect(search).toHaveBeenLastCalledWith('Alexandria', expect.any(AbortSignal))
+  })
+
+  it('closes the list when the box loses focus', async () => {
+    search.mockResolvedValue([CAIRO])
+    render(<PlaceSearch />)
+    await type('Cairo')
+    fireEvent.blur(input())
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(input()).toHaveValue('Cairo')
+  })
+
+  it('drops results for an older query as soon as the text changes', async () => {
+    search.mockResolvedValueOnce([TAHRIR])
+    render(<PlaceSearch />)
+    await type('Tah')
+    fireEvent.change(input(), { target: { value: 'Cairo' } })
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    expect(map.flyTo).not.toHaveBeenCalled()
+    expect(screen.queryByRole('option', { name: /Tahrir/ })).not.toBeInTheDocument()
   })
 })
