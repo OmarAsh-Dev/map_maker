@@ -258,3 +258,26 @@ describe('Escape in selection mode', () => {
     expect(useExportStore.getState().cropMode).toBe(true)
   })
 })
+
+describe('modifier keys without moving the mouse', () => {
+  const rectStyle = () => screen.getByTestId('crop-rect').style
+
+  it('releasing Shift reshapes at once', () => {
+    render(<CropOverlay />)
+    const overlay = screen.getByTestId('crop-overlay')
+    fireEvent.pointerDown(overlay, { button: 0, clientX: 500, clientY: 500, pointerId: 1 })
+    fireEvent.pointerMove(overlay, { clientX: 540, clientY: 520, pointerId: 1, shiftKey: true })
+    expect(rectStyle().height).toBe('40px')
+    fireEvent.keyUp(window, { key: 'Shift', shiftKey: false })
+    expect(rectStyle().height).toBe('20px')
+  })
+
+  it('pressing Alt reshapes at once', () => {
+    render(<CropOverlay />)
+    const overlay = screen.getByTestId('crop-overlay')
+    fireEvent.pointerDown(overlay, { button: 0, clientX: 500, clientY: 500, pointerId: 1 })
+    fireEvent.pointerMove(overlay, { clientX: 540, clientY: 520, pointerId: 1 })
+    fireEvent.keyDown(window, { key: 'Alt', altKey: true })
+    expect(rectStyle()).toMatchObject({ left: '460px', top: '480px', width: '80px', height: '40px' })
+  })
+})

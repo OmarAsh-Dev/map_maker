@@ -42,6 +42,8 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
   const spaceHeldRef = useRef(false)
   const lastPointRef = useRef<Point | null>(null)
   const pointerIdRef = useRef<number | null>(null)
+  // Alt/Shift as last seen, so a key press or release reshapes at once, as in Photoshop.
+  const keysRef = useRef({ alt: false, shift: false })
   const dragging = dragRect !== null
 
   // While a drag is active: Space moves the rectangle being drawn, Escape cancels the drag.
@@ -60,10 +62,21 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
       } else if (event.code === 'Space' || event.key === ' ') {
         event.preventDefault()
         spaceHeldRef.current = true
+      } else {
+        reshapeForKeys(event)
       }
     }
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.code === 'Space' || event.key === ' ') spaceHeldRef.current = false
+      else reshapeForKeys(event)
+    }
+    const reshapeForKeys = (event: KeyboardEvent) => {
+      if (event.key !== 'Alt' && event.key !== 'Shift') return
+      event.preventDefault()
+      keysRef.current = { alt: event.altKey, shift: event.shiftKey }
+      const state = dragStateRef.current
+      const point = lastPointRef.current
+      if (state && point) setDragRect(computeDragRect(state, point, { ...keysRef.current, lockedRatio }))
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
@@ -72,7 +85,7 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
       window.removeEventListener('keyup', onKeyUp)
       spaceHeldRef.current = false
     }
-  }, [dragging])
+  }, [dragging, lockedRatio])
 
   // Escape outside a drag leaves selection mode, like "Done selecting". The crop stays.
   useEffect(() => {
@@ -144,11 +157,10 @@ export default function CropOverlay({ detailScale = 1 }: { detailScale?: number 
     }
   }
 
-  const modifiersOf = (event: ReactPointerEvent<HTMLDivElement>): DragModifiers => ({
-    alt: event.altKey,
-    shift: event.shiftKey,
-    lockedRatio,
-  })
+  const modifiersOf = (event: ReactPointerEvent<HTMLDivElement>): DragModifiers => {
+    keysRef.current = { alt: event.altKey, shift: event.shiftKey }
+    return { ...keysRef.current, lockedRatio }
+  }
 
   const beginDrag = (event: ReactPointerEvent<HTMLDivElement>, state: DragState) => {
     containerRef.current?.setPointerCapture?.(event.pointerId)
