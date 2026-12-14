@@ -11,11 +11,15 @@ import type { Chunk, ChunkPlan, CropBounds } from './chunkPlan'
 import type { LayerMap } from './styleMap'
 import { withLabelsHidden } from './styleMap'
 import type { PassKind } from './maskPasses'
-import { exportScaleFactor, runExport } from './exportEngine'
+import { chunkNeedsDrawing, exportScaleFactor, runExport } from './exportEngine'
+import { lngLatToWorldPx, worldPxToLngLat } from './chunkPlan'
+import { drawingIdOf } from './drawings/layers'
+import { lineDrawing, pinDrawing } from './drawings/testFactories'
 import type { ExportChunkImage, ExportRenderer } from './exportEngine'
 import { ExportSession } from '../../../main/export/exportSession'
 import { buildLayerMapFromStyle } from './layerMapBuilder'
 import { createSatelliteStyle } from './satelliteBasemaps'
+import { MAX_RENDER_ZOOM } from './mapSettings'
 import type { ExportJobSpec } from '../../../main/export/exportSession'
 
 const { createChunkRenderer } = vi.hoisted(() => ({ createChunkRenderer: vi.fn() }))
@@ -31,6 +35,7 @@ const fakeApi = {
   sendChunk: vi.fn(),
   finishExport: vi.fn(async () => {}),
   cancelExport: vi.fn(),
+  sendEmptyChunk: vi.fn(),
 }
 
 beforeEach(() => {
@@ -96,6 +101,9 @@ function baseOpts(overrides?: Partial<Parameters<typeof runExport>[0]>) {
     layerMap: LAYER_MAP,
     outPath: 'C:/out/map.png',
     attribution: true,
+    drawings: [],
+    drawingsAsFolder: true,
+    sizeScale: 1,
     onProgress: vi.fn(),
     signal: new AbortController().signal,
     ...overrides,
@@ -392,10 +400,10 @@ describe('runExport', () => {
 
       const psd = readPsd(await readFile(outPath), { useImageData: true })
       expect(psd.children!.map((child) => child.name)).toEqual([
-        'Road labels',
-        'Road',
-        'Water labels',
         'Water',
+        'Water labels',
+        'Road',
+        'Road labels',
       ])
       for (const child of psd.children!) {
         expect(child.imageData).toBeDefined()
@@ -454,5 +462,120 @@ describe('wysiwyg style scaling', () => {
     expect(exportScaleFactor(14, null)).toBe(1)
     expect(exportScaleFactor(14, undefined)).toBe(1)
     expect(exportScaleFactor(14, NaN)).toBe(1)
+  })
+})
+
+describe('drawings in exports', () => {
+  function chunkCenter(plan: ChunkPlan, col: number, row: number): [number, number] {
+    const chunk = plan.chunks.find((c) => c.col === col && c.row === row)!
+    return [chunk.lng, chunk.lat]
+  }
+
+  it('adds one pass per visible drawing above the map groups, bottom drawing first', async () => {
+    const { renderer } = createFakeRenderer()
+    await runExport(baseOpts({
+      mode: 'layered', renderer, drawingsAsFolder: true,
+      drawings: [
+        pinDrawing({ id: 'top', name: 'Top' }),
+        lineDrawing({ id: 'low', name: 'Low' }),
+        lineDrawing({ id: 'off', name: 'Off', hidden: true }),
+      ],
+    }))
+    const groups = fakeApi.beginExport.mock.calls[0][0].groups
+    expect(groups.slice(-2)).toEqual([
+      { id: 'low', label: 'Drawing: Low', name: 'Low', folder: 'Drawings' },
+      { id: 'top', label: 'Drawing: Top', name: 'Top', folder: 'Drawings' },
+    ])
+  })
+
+  it('keeps labels unique when names repeat', async () => {
+    const { renderer } = createFakeRenderer()
+    await runExport(baseOpts({
+      mode: 'layered', renderer, drawingsAsFolder: false,
+      drawings: [pinDrawing({ id: 'a', name: 'Water' }), pinDrawing({ id: 'b', name: 'Water' })],
+    }))
+    const groups = fakeApi.beginExport.mock.calls[0][0].groups
+    expect(groups.slice(-2)).toEqual([
+      { id: 'b', label: 'Drawing: Water', name: 'Water' },
+      { id: 'a', label: 'Drawing: Water (2)', name: 'Water' },
+    ])
+  })
+
+  it('renders only the chunks a small drawing touches', async () => {
+    const { renderer, calls } = createFakeRenderer()
+    const plan = planChunks(BASE_BOUNDS, 8192)
+    expect(plan.cols * plan.rows).toBe(16)
+    await runExport(baseOpts({
+      mode: 'layered', renderer, longEdgePx: 8192,
+      drawings: [pinDrawing({ id: 'p', name: 'Pin', at: chunkCenter(plan, 1, 1) })],
+    }))
+    const drawingCalls = calls.filter(({ pass }) => pass.type === 'drawing')
+    expect(drawingCalls).toEqual([{ pass: { type: 'drawing', id: 'p' }, col: 1, row: 1 }])
+    expect(fakeApi.sendEmptyChunk).toHaveBeenCalledTimes(15)
+    expect(fakeApi.sendEmptyChunk).toHaveBeenCalledWith('Drawing: Pin', 0, 0)
+  })
+
+  it('renders the next chunk for a pin whose big label reaches into it', async () => {
+    const { renderer, calls } = createFakeRenderer()
+    const plan = planChunks(BASE_BOUNDS, 8192)
+    const pin = pinDrawing({ id: 'p', name: 'Pin', at: chunkCenter(plan, 1, 1), label: 'A' })
+    await runExport(baseOpts({
+      mode: 'layered', renderer, longEdgePx: 8192,
+      drawings: [{ ...pin, style: { ...pin.style, size: 4, label: { ...pin.style.label, size: 200 } } }],
+    }))
+    expect(calls.filter(({ pass }) => pass.type === 'drawing')).toContainEqual({ pass: { type: 'drawing', id: 'p' }, col: 2, row: 1 })
+  })
+
+  it('keeps satellite drawings their on-screen size above the render zoom cap', async () => {
+    const { renderer } = createFakeRenderer()
+    createChunkRenderer.mockReturnValueOnce(renderer)
+    const style = createSatelliteStyle()
+    const bounds = { west: 0, south: 0, east: 0.00002, north: 0.00002 }
+    const plan = planChunks(bounds, 4096)
+    expect(plan.zoom).toBeGreaterThan(MAX_RENDER_ZOOM)
+    const cropZoom = plan.zoom - 3
+    await runExport(baseOpts({
+      style, layerMap: buildLayerMapFromStyle(style), bounds, longEdgePx: 4096, cropZoom,
+      drawings: [lineDrawing({ id: 'l', style: { ...lineDrawing().style, width: 3 } })],
+    }))
+    const { pixelRatio } = createChunkRenderer.mock.calls.at(-1)![0] as { pixelRatio: number }
+    const [rendered] = vi.mocked(renderer.ensureStyle).mock.calls[0]
+    const line = rendered.layers.find((layer) => layer.id.endsWith(':line') && drawingIdOf(layer) === 'l') as unknown as { paint: Record<string, number> }
+    // Output pixels = style pixels × pixel ratio; on screen the line was 3 px at cropZoom.
+    expect(line.paint['line-width'] * pixelRatio).toBeCloseTo(3 * 2 ** (plan.zoom - cropZoom))
+  })
+
+  it('renders both chunks for a drawing spanning a chunk edge', () => {
+    const plan = planChunks(BASE_BOUNDS, 8192)
+    const first = lngLatToWorldPx(plan.chunks[0].lng, plan.chunks[0].lat, plan.zoom)
+    const edge = worldPxToLngLat(first.x + plan.chunkPx / 2, first.y, plan.zoom)
+    const bounds: [number, number, number, number] = [edge.lng - 0.001, edge.lat, edge.lng + 0.001, edge.lat]
+    const left = plan.chunks.find((c) => c.col === 0 && c.row === 0)!
+    const right = plan.chunks.find((c) => c.col === 1 && c.row === 0)!
+    const far = plan.chunks.find((c) => c.col === 3 && c.row === 0)!
+    expect(chunkNeedsDrawing(plan, left, bounds, 0)).toBe(true)
+    expect(chunkNeedsDrawing(plan, right, bounds, 0)).toBe(true)
+    expect(chunkNeedsDrawing(plan, far, bounds, 0)).toBe(false)
+  })
+
+  it('flat export includes drawings in the single pass', async () => {
+    const { renderer, calls } = createFakeRenderer()
+    await runExport(baseOpts({ renderer, drawings: [pinDrawing({ id: 'p' })] }))
+    const [style] = vi.mocked(renderer.ensureStyle).mock.calls[0]
+    expect(style.layers.some((layer) => drawingIdOf(layer) === 'p')).toBe(true)
+    expect(calls.every(({ pass }) => pass.type === 'flat')).toBe(true)
+  })
+
+  it('keeps satellite-only drawings the size they are on screen', async () => {
+    const { renderer } = createFakeRenderer()
+    const style = createSatelliteStyle()
+    const plan = planChunks(BASE_BOUNDS, 4096)
+    await runExport(baseOpts({
+      renderer, style, layerMap: buildLayerMapFromStyle(style), cropZoom: plan.zoom - 2, sizeScale: 2,
+      drawings: [lineDrawing({ id: 'l', style: { ...lineDrawing().style, width: 3 } })],
+    }))
+    const [rendered] = vi.mocked(renderer.ensureStyle).mock.calls[0]
+    const line = rendered.layers.find((layer) => layer.id.endsWith(':line') && drawingIdOf(layer) === 'l') as { paint: Record<string, unknown> }
+    expect(line.paint['line-width']).toBeCloseTo(3 * 2 * 4)
   })
 })

@@ -1,0 +1,240 @@
+import { useRef } from 'react'
+import type { ReactNode } from 'react'
+import { useDrawingStore } from '../../stores/drawingStore'
+import type { AreaStyle, Dash, Drawing, FontWeight, PinShape, StrokeStyle, TextStyle } from '../../lib/drawings/model'
+
+/**
+ * One undo step per gesture: the first change after focus or pointer-down
+ * records a checkpoint, later changes in the same gesture are transient.
+ */
+function useGesture() {
+  const started = useRef(false)
+  const end = () => { started.current = false }
+  const apply = (id: string, patch: Partial<Drawing>) => {
+    const store = useDrawingStore.getState()
+    if (!started.current) {
+      store.checkpoint()
+      started.current = true
+    }
+    store.update(id, patch, { transient: true })
+  }
+  return { apply, gestureProps: { onPointerDown: end, onPointerUp: end, onFocus: end, onBlur: end } }
+}
+
+function Row({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <label htmlFor={htmlFor} className="text-sm text-ui-ink">{label}</label>
+      <div className="flex items-center gap-2">{children}</div>
+    </div>
+  )
+}
+
+function fieldId(label: string): string {
+  return `drawing-${label.toLowerCase().replace(/\s+/g, '-')}`
+}
+
+interface ColorProps { label: string; value: string; onChange: (value: string) => void }
+function ColorInput({ label, value, onChange }: ColorProps) {
+  const gesture = useGesture()
+  const id = fieldId(label)
+  return (
+    <Row label={label} htmlFor={id}>
+      <input id={id} type="color" value={value} {...gesture.gestureProps}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-6 w-9 cursor-pointer rounded border border-ui-edge bg-ui-field p-0.5" />
+    </Row>
+  )
+}
+
+interface RangeProps {
+  label: string
+  value: number
+  min: number
+  max: number
+  step: number
+  format: (value: number) => string
+  onChange: (value: number) => void
+  gestureProps: ReturnType<typeof useGesture>['gestureProps']
+}
+function RangeInput({ label, value, min, max, step, format, onChange, gestureProps }: RangeProps) {
+  const id = fieldId(label)
+  return (
+    <Row label={label} htmlFor={id}>
+      <span className="w-10 text-right text-xs tabular-nums text-ui-muted">{format(value)}</span>
+      <input id={id} type="range" min={min} max={max} step={step} value={value} {...gestureProps}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="w-24 accent-ui-primary" />
+    </Row>
+  )
+}
+
+interface SelectProps<T extends string> { label: string; value: T; options: [T, string][]; onChange: (value: T) => void }
+function SelectInput<T extends string>({ label, value, options, onChange }: SelectProps<T>) {
+  const id = fieldId(label)
+  return (
+    <Row label={label} htmlFor={id}>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value as T)}
+        className="rounded border border-ui-edge bg-ui-field px-1 py-0.5 text-sm">
+        {options.map(([option, text]) => <option key={option} value={option}>{text}</option>)}
+      </select>
+    </Row>
+  )
+}
+
+const px = (value: number) => `${value} px`
+const percent = (value: number) => `${Math.round(value * 100)}%`
+const times = (value: number) => `${value}×`
+
+const DASH_OPTIONS: [Dash, string][] = [['none', 'None'], ['dashed', 'Dashed'], ['dotted', 'Dotted']]
+const FONT_OPTIONS: [FontWeight, string][] = [['regular', 'Regular'], ['bold', 'Bold'], ['italic', 'Italic']]
+const SHAPE_OPTIONS: [PinShape, string][] = [['pin', 'Pin'], ['dot', 'Dot'], ['ring', 'Ring'], ['square', 'Square']]
+
+/** A slider bound to one numeric style key, with its own undo gesture. */
+function Slider(props: Omit<RangeProps, 'gestureProps' | 'onChange'> & { onValue: (apply: (patch: Partial<Drawing>) => void, value: number) => void; id: string }) {
+  const gesture = useGesture()
+  const { onValue, id, ...range } = props
+  return <RangeInput {...range} gestureProps={gesture.gestureProps}
+    onChange={(value) => onValue((patch) => gesture.apply(id, patch), value)} />
+}
+
+function TextStyleFields({ id, style, prefix, setStyle }: {
+  id: string
+  style: TextStyle
+  prefix: string
+  setStyle: (next: TextStyle, apply?: (patch: Partial<Drawing>) => void) => void
+}) {
+  const label = (text: string) => (prefix ? `${prefix} ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text)
+  const gestureColor = useGesture()
+  const gestureHalo = useGesture()
+  return (
+    <>
+      <SelectInput label={label('Font')} value={style.font} options={FONT_OPTIONS}
+        onChange={(font) => setStyle({ ...style, font })} />
+      <Slider id={id} label={label('Size')} value={style.size} min={8} max={200} step={1} format={px}
+        onValue={(apply, size) => setStyle({ ...style, size }, apply)} />
+      <ColorInput label={label('Color')} value={style.color}
+        onChange={(color) => setStyle({ ...style, color }, (patch) => gestureColor.apply(id, patch))} />
+      <ColorInput label={label('Halo color')} value={style.haloColor}
+        onChange={(haloColor) => setStyle({ ...style, haloColor }, (patch) => gestureHalo.apply(id, patch))} />
+      <Slider id={id} label={label('Halo width')} value={style.haloWidth} min={0} max={10} step={0.5} format={px}
+        onValue={(apply, haloWidth) => setStyle({ ...style, haloWidth }, apply)} />
+      <Slider id={id} label={label('Opacity')} value={style.opacity} min={0} max={1} step={0.01} format={percent}
+        onValue={(apply, opacity) => setStyle({ ...style, opacity }, apply)} />
+    </>
+  )
+}
+
+function StrokeFields({ drawing, style }: { drawing: Drawing; style: StrokeStyle }) {
+  const update = useDrawingStore((state) => state.update)
+  const color = useGesture()
+  const set = (next: StrokeStyle, apply?: (patch: Partial<Drawing>) => void) =>
+    (apply ?? ((patch) => update(drawing.id, patch)))({ style: next } as Partial<Drawing>)
+  return (
+    <>
+      <ColorInput label="Color" value={style.color}
+        onChange={(value) => set({ ...style, color: value }, (patch) => color.apply(drawing.id, patch))} />
+      <Slider id={drawing.id} label="Width" value={style.width} min={0.5} max={40} step={0.5} format={px}
+        onValue={(apply, width) => set({ ...style, width }, apply)} />
+      <SelectInput label="Dashes" value={style.dash} options={DASH_OPTIONS} onChange={(dash) => set({ ...style, dash })} />
+      <Slider id={drawing.id} label="Opacity" value={style.opacity} min={0} max={1} step={0.01} format={percent}
+        onValue={(apply, opacity) => set({ ...style, opacity }, apply)} />
+      <Row label="Arrowhead" htmlFor={fieldId('Arrowhead')}>
+        <input id={fieldId('Arrowhead')} type="checkbox" checked={style.arrow}
+          onChange={(event) => set({ ...style, arrow: event.target.checked })} />
+      </Row>
+    </>
+  )
+}
+
+function AreaFields({ drawing, style }: { drawing: Drawing; style: AreaStyle }) {
+  const update = useDrawingStore((state) => state.update)
+  const fill = useGesture()
+  const stroke = useGesture()
+  const set = (next: AreaStyle, apply?: (patch: Partial<Drawing>) => void) =>
+    (apply ?? ((patch) => update(drawing.id, patch)))({ style: next } as Partial<Drawing>)
+  return (
+    <>
+      <ColorInput label="Fill color" value={style.fillColor}
+        onChange={(value) => set({ ...style, fillColor: value }, (patch) => fill.apply(drawing.id, patch))} />
+      <Slider id={drawing.id} label="Fill opacity" value={style.fillOpacity} min={0} max={1} step={0.01} format={percent}
+        onValue={(apply, fillOpacity) => set({ ...style, fillOpacity }, apply)} />
+      <ColorInput label="Stroke color" value={style.strokeColor}
+        onChange={(value) => set({ ...style, strokeColor: value }, (patch) => stroke.apply(drawing.id, patch))} />
+      <Slider id={drawing.id} label="Stroke width" value={style.strokeWidth} min={0} max={40} step={0.5} format={px}
+        onValue={(apply, strokeWidth) => set({ ...style, strokeWidth }, apply)} />
+      <SelectInput label="Dashes" value={style.dash} options={DASH_OPTIONS} onChange={(dash) => set({ ...style, dash })} />
+    </>
+  )
+}
+
+function TextContent({ drawing, field, label }: { drawing: Drawing; field: 'text' | 'label'; label: string }) {
+  const gesture = useGesture()
+  const id = fieldId(label)
+  const value = (drawing as unknown as Record<string, string>)[field]
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="text-sm text-ui-ink">{label}</label>
+      <textarea id={id} rows={field === 'text' ? 2 : 1} value={value}
+        onFocus={gesture.gestureProps.onFocus} onBlur={gesture.gestureProps.onBlur}
+        onChange={(event) => gesture.apply(drawing.id, { [field]: event.target.value } as Partial<Drawing>)}
+        className="w-full rounded border border-ui-edge bg-ui-field px-2 py-1 text-sm" />
+    </div>
+  )
+}
+
+export default function DrawingStylePanel() {
+  const drawing = useDrawingStore((state) => state.drawings.find((d) => d.id === state.selectedId) ?? null)
+  const update = useDrawingStore((state) => state.update)
+  const remove = useDrawingStore((state) => state.remove)
+  const pinColor = useGesture()
+  if (!drawing) return null
+
+  const setStyle = (style: Drawing['style'], apply?: (patch: Partial<Drawing>) => void) =>
+    (apply ?? ((patch) => update(drawing.id, patch)))({ style } as Partial<Drawing>)
+
+  let fields: ReactNode
+  switch (drawing.kind) {
+    case 'text':
+      fields = (
+        <>
+          <TextContent drawing={drawing} field="text" label="Text" />
+          <TextStyleFields id={drawing.id} style={drawing.style} prefix="" setStyle={setStyle} />
+        </>
+      )
+      break
+    case 'pin': {
+      const { style } = drawing
+      fields = (
+        <>
+          <SelectInput label="Shape" value={style.shape} options={SHAPE_OPTIONS}
+            onChange={(shape) => setStyle({ ...style, shape })} />
+          <ColorInput label="Color" value={style.color}
+            onChange={(color) => setStyle({ ...style, color }, (patch) => pinColor.apply(drawing.id, patch))} />
+          <Slider id={drawing.id} label="Size" value={style.size} min={0.5} max={4} step={0.1} format={times}
+            onValue={(apply, size) => setStyle({ ...style, size }, apply)} />
+          <TextContent drawing={drawing} field="label" label="Label" />
+          <TextStyleFields id={drawing.id} style={style.label} prefix="Label"
+            setStyle={(label, apply) => setStyle({ ...style, label }, apply)} />
+        </>
+      )
+      break
+    }
+    case 'line':
+    case 'route':
+      fields = <StrokeFields drawing={drawing} style={drawing.style} />
+      break
+    default:
+      fields = <AreaFields drawing={drawing} style={drawing.style} />
+  }
+
+  return (
+    <section aria-label="Drawing style" className="space-y-2 border-t border-ui-line p-3">
+      {fields}
+      <button type="button" onClick={() => remove(drawing.id)}
+        className="mt-2 w-full rounded border border-ui-edge px-2 py-1 text-sm text-ui-ink hover:bg-ui-hover">
+        Delete
+      </button>
+    </section>
+  )
+}

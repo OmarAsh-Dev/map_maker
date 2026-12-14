@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { MapArea } from '../../../main/mapArea'
 import { effectiveCropZoom, effectiveLongEdge, useExportStore } from '../stores/exportStore'
 import { useMapStore } from '../stores/mapStore'
+import { useDrawingStore } from '../stores/drawingStore'
 
 interface MapAreaControlsProps {
   detailLevel: number
@@ -49,9 +50,14 @@ export default function MapAreaControls({ detailLevel, exportZoomOffset, onOpen 
       aspectRatio: state.aspectRatio,
       longEdgePx: effectiveLongEdge(state),
       referenceZoom: effectiveCropZoom(state, exportZoomOffset),
+      drawings: useDrawingStore.getState().drawings,
     }
+    const revision = useDrawingStore.getState().revision
     void run(async () => {
-      if (await window.api.saveMapArea(area)) return 'Map area saved.'
+      if (await window.api.saveMapArea(area)) {
+        useDrawingStore.getState().markSaved(revision)
+        return 'Map area saved.'
+      }
     })
   }
 
@@ -59,6 +65,8 @@ export default function MapAreaControls({ detailLevel, exportZoomOffset, onOpen 
     void run(async () => {
       const area = await window.api.openMapArea()
       if (area) {
+        const drawings = useDrawingStore.getState()
+        if (drawings.isDirty() && drawings.drawings.length > 0 && !window.confirm('Replace your current drawings?')) return
         onOpen(area)
         return 'Map area opened.'
       }

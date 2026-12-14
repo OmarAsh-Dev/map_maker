@@ -12,6 +12,7 @@ import {
   useExportStore,
 } from '../stores/exportStore'
 import { useMapStore } from '../stores/mapStore'
+import { useDrawingStore } from '../stores/drawingStore'
 
 function progressPercent(
   status: string,
@@ -57,10 +58,18 @@ function statusText(
   }
 }
 
-export default function ExportDialog({ exportZoomOffset = 0 }: { exportZoomOffset?: number }) {
+interface ExportDialogProps {
+  exportZoomOffset?: number
+  /** The preview's detail level: drawings are drawn 2 ** level times larger in the style. */
+  previewDetailLevel?: number
+}
+
+export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel = 0 }: ExportDialogProps) {
   const dialogOpen = useExportStore((state) => state.dialogOpen)
   const mode = useExportStore((state) => state.mode)
   const container = useExportStore((state) => state.container)
+  const drawingsAsFolder = useExportStore((state) => state.drawingsAsFolder)
+  const hasVisibleDrawings = useDrawingStore((state) => state.drawings.some((drawing) => !drawing.hidden))
   const sizePreset = useExportStore((state) => state.sizePreset)
   const customLongEdge = useExportStore((state) => state.customLongEdge)
   const aspectRatio = useExportStore((state) => state.aspectRatio)
@@ -139,6 +148,9 @@ export default function ExportDialog({ exportZoomOffset = 0 }: { exportZoomOffse
         outPath,
         attribution: state.attribution,
         cropZoom: effectiveCropZoom(state, exportZoomOffset),
+        drawings: useDrawingStore.getState().drawings,
+        drawingsAsFolder: state.drawingsAsFolder,
+        sizeScale: 2 ** previewDetailLevel,
         onProgress: (done, total) => useExportStore.getState().setRenderProgress(done, total),
         signal: controller.signal,
       })
@@ -208,6 +220,31 @@ export default function ExportDialog({ exportZoomOffset = 0 }: { exportZoomOffse
                   onChange={() => useExportStore.getState().setContainer('png-folder')}
                 />
                 PNG folder
+              </label>
+            </div>
+          </fieldset>
+        )}
+        {mode === 'layered' && hasVisibleDrawings && (
+          <fieldset className="mt-3" aria-label="Drawings">
+            <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">Drawings</legend>
+            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+              <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                <input
+                  type="radio"
+                  name="export-drawings"
+                  checked={drawingsAsFolder}
+                  onChange={() => useExportStore.getState().setDrawingsAsFolder(true)}
+                />
+                In a "Drawings" folder
+              </label>
+              <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                <input
+                  type="radio"
+                  name="export-drawings"
+                  checked={!drawingsAsFolder}
+                  onChange={() => useExportStore.getState().setDrawingsAsFolder(false)}
+                />
+                As separate layers
               </label>
             </div>
           </fieldset>

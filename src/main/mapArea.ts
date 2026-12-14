@@ -7,6 +7,8 @@ import type { CropBounds } from '../renderer/src/lib/chunkPlan'
 import { ASPECT_RATIO_PRESETS, BASEMAP_STYLES, MAX_DETAIL_LEVEL, RETIRED_BASEMAPS } from '../renderer/src/lib/mapSettings'
 import type { AspectRatioId } from '../renderer/src/lib/mapSettings'
 import { validatePresetStyle } from './presets'
+import { validateDrawings } from '../renderer/src/lib/drawings/model'
+import type { Drawing } from '../renderer/src/lib/drawings/model'
 
 export interface MapArea {
   kind: 'map-maker-area'
@@ -18,6 +20,8 @@ export interface MapArea {
   aspectRatio: AspectRatioId
   longEdgePx: number
   referenceZoom: number | null
+  /** Missing in areas saved before drawings existed. */
+  drawings?: Drawing[]
 }
 
 const MAX_AREA_BYTES = 17 * 1024 * 1024
@@ -61,6 +65,7 @@ function validateMapArea(value: unknown): asserts value is MapArea {
   }
   if (!isRecord(style)) throw new Error('The map area is missing its style.')
   validatePresetStyle(JSON.stringify(style))
+  if (value.drawings !== undefined) validateDrawings(value.drawings)
 }
 
 export function parseMapArea(json: string): MapArea {

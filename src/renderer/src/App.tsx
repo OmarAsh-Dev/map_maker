@@ -5,6 +5,13 @@ import AppLogo from './components/AppLogo'
 import MapAreaControls from './components/MapAreaControls'
 import MapCanvas from './components/MapCanvas'
 import CropOverlay from './components/CropOverlay'
+import DrawingLayers from './components/drawing/DrawingLayers'
+import DrawingInteraction from './components/drawing/DrawingInteraction'
+import DrawingHandles from './components/drawing/DrawingHandles'
+import DrawingToolbar from './components/drawing/DrawingToolbar'
+import DrawingsPanel from './components/drawing/DrawingsPanel'
+import SidebarTabs from './components/sidebar/SidebarTabs'
+import { useDrawingStore } from './stores/drawingStore'
 import PlaceSearch from './components/PlaceSearch'
 import ExportDialog from './components/ExportDialog'
 import PresetsBar from './components/PresetsBar'
@@ -24,6 +31,7 @@ const EMPTY_LAYER_MAP: LayerMap = {}
 const DETAIL_LEVELS = Array.from({ length: MAX_DETAIL_LEVEL }, (_, index) => index + 1)
 const THEME_STORAGE_KEY = 'map-maker-theme'
 const MAP_SETTINGS_ID = 'map-settings'
+const DRAWINGS_PANEL_ID = 'drawings-panel'
 type Theme = 'light' | 'dark'
 
 function readTheme(): Theme {
@@ -47,6 +55,7 @@ function App() {
   const basemapRevision = useMapStore((state) => state.basemapRevision)
   const presetActive = useMapStore((state) => state.presetActive)
   const cropMode = useExportStore((state) => state.cropMode)
+  const sidebarTab = useDrawingStore((state) => state.sidebarTab)
   const cropBounds = useExportStore((state) => state.cropBounds)
   const mapInstance = useExportStore((state) => state.mapInstance)
   const sidebarAction = sidebarCollapsed ? 'Expand map controls' : 'Collapse map controls'
@@ -87,6 +96,7 @@ function App() {
     })
     map.styleLoaded(area.style, layerMap, area.basemapUrl)
     setDetailLevel(area.detailLevel)
+    useDrawingStore.getState().replaceAll(area.drawings ?? [])
     setAreaToFrame(area.bounds)
     // Start with the saved style even if the previous basemap was still loading.
     setMapAreaRevision((revision) => revision + 1)
@@ -169,7 +179,8 @@ function App() {
           </button>
           <UpdateControl sidebarCollapsed={sidebarCollapsed} />
         </div>
-        <SidebarScrollArea id={MAP_SETTINGS_ID} hidden={sidebarCollapsed}>
+        {!sidebarCollapsed && <SidebarTabs />}
+        <SidebarScrollArea id={MAP_SETTINGS_ID} hidden={sidebarCollapsed || sidebarTab !== 'style'}>
           <div className="border-b border-ui-line p-3">
             <label
               htmlFor="basemap-select"
@@ -222,6 +233,9 @@ function App() {
           <FeatureTree />
           {selectedCategoryId !== null && <CategoryDetailPanel />}
         </SidebarScrollArea>
+        <SidebarScrollArea id={DRAWINGS_PANEL_ID} hidden={sidebarCollapsed || sidebarTab !== 'draw'}>
+          <DrawingsPanel />
+        </SidebarScrollArea>
       </aside>
       <div className="relative row-start-2 min-w-0">
         <MapCanvas
@@ -231,6 +245,7 @@ function App() {
           detailLevel={previewDetailLevel}
           onMapReady={handleMapReady}
         />
+        <DrawingLayers sizeScale={2 ** previewDetailLevel} />
         <PlaceSearch />
         <div className="absolute right-4 top-4 z-30 flex items-center gap-2">
           <button
@@ -264,8 +279,11 @@ function App() {
             Export
           </button>
         </div>
+        <DrawingInteraction detailScale={2 ** previewDetailLevel} />
+        <DrawingHandles detailScale={2 ** previewDetailLevel} />
+        <DrawingToolbar />
         <CropOverlay detailScale={2 ** previewDetailLevel} />
-        <ExportDialog exportZoomOffset={exportZoomOffset} />
+        <ExportDialog exportZoomOffset={exportZoomOffset} previewDetailLevel={previewDetailLevel} />
       </div>
     </main>
   )

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import sharp from 'sharp'
 import { renderAttributionPng } from './attribution'
 import { compositeChunks, hasVisibleChunkPixels, type CompositorChunk } from './compositor'
-import { assemblePsd } from './psd'
+import { assemblePsd, type PsdLayer } from './psd'
 import { writeLargePsd } from './largePsd'
 
 export interface ExportJobSpec {
@@ -16,7 +16,8 @@ export interface ExportJobSpec {
   actualHeight: number
   outWidth: number
   outHeight: number
-  groups: { id: string; label: string; embedAttribution?: boolean }[]
+  /** name/folder: a drawing layer's own name and the folder it goes in (PSD group or PNG subfolder). */
+  groups: { id: string; label: string; embedAttribution?: boolean; name?: string; folder?: string }[]
   outPath: string
   attribution: string | null
 }
@@ -30,11 +31,14 @@ export type ExportProgress =
 const FLAT_GROUP = 'Flat'
 const PSD_MEMORY_BUDGET = 512 * 1024 ** 2
 
+const DRAWING_PREFIX = 'Drawing - '
+
 function slugify(label: string): string {
   const slug = label
     .trim()
     .replace(/[<>:"/\\|?*]+/g, ' ')
     .replace(/\s+/g, '-')
+    .replace(/-{2,}/g, '-')
     .replace(/^[-.]+|[-.]+$/g, '')
   return slug.length > 0 ? slug : 'layer'
 }
@@ -43,6 +47,7 @@ export class ExportSession {
   private readonly spec: ExportJobSpec
   private readonly onProgress: (p: ExportProgress) => void
   private readonly buckets = new Map<string, CompositorChunk[]>()
+  private readonly emptyCounts = new Map<string, number>()
   private readonly composited = new Map<string, Buffer | null>()
   private readonly inFlight = new Map<string, Promise<void>>()
   private readonly totalGroups: number
@@ -66,8 +71,20 @@ export class ExportSession {
       this.buckets.set(key, bucket)
     }
     bucket.push(chunk)
+    await this.compositeIfComplete(key)
+  }
 
-    if (bucket.length !== this.spec.cols * this.spec.rows) return
+  /** A chunk the renderer skipped because nothing is drawn there: it counts but stores nothing. */
+  async addEmptyChunk(groupLabel: string, _col: number, _row: number): Promise<void> {
+    this.assertUsable()
+    const key = this.spec.mode === 'flat' ? FLAT_GROUP : groupLabel
+    this.emptyCounts.set(key, (this.emptyCounts.get(key) ?? 0) + 1)
+    await this.compositeIfComplete(key)
+  }
+
+  private async compositeIfComplete(key: string): Promise<void> {
+    const bucket = this.buckets.get(key) ?? []
+    if (bucket.length + (this.emptyCounts.get(key) ?? 0) !== this.spec.cols * this.spec.rows) return
 
     const task = this.compositeGroup(key, bucket)
     this.inFlight.set(key, task)
@@ -85,6 +102,7 @@ export class ExportSession {
       if (this.cancelled) return
       this.composited.set(key, png)
       this.buckets.delete(key)
+      this.emptyCounts.delete(key)
       this.groupsDone++
       this.onProgress({
         stage: 'compositing',
@@ -136,9 +154,10 @@ export class ExportSession {
     this.onProgress({ stage: 'assembling' })
 
     if (this.spec.container === 'psd') {
-      const layers = this.spec.groups.map((group) => ({
-        name: group.label,
+      const layers: PsdLayer[] = this.spec.groups.map((group) => ({
+        name: group.name ?? group.label,
         png: this.composited.get(group.label)!,
+        ...(group.folder && { folder: group.folder }),
       }))
       if (this.spec.attribution !== null) {
         layers.push({
@@ -174,10 +193,18 @@ export class ExportSession {
     }
     await mkdir(this.spec.outPath, { recursive: true })
     const credit = this.spec.attribution
+    const used = new Set<string>()
     for (const group of visibleGroups) {
       const png = this.composited.get(group.label)!
+      // Drawings are named after themselves: in their folder, or with a prefix beside the map layers.
+      const directory = group.folder ? join(this.spec.outPath, group.folder) : this.spec.outPath
+      const base = slugify(group.name === undefined ? group.label : group.folder ? group.name : DRAWING_PREFIX + group.name)
+      let file = join(directory, `${base}.png`)
+      for (let n = 2; used.has(file.toLowerCase()); n++) file = join(directory, `${base}-${n}.png`)
+      used.add(file.toLowerCase())
+      if (group.folder) await mkdir(directory, { recursive: true })
       await writeFile(
-        join(this.spec.outPath, `${slugify(group.label)}.png`),
+        file,
         group.embedAttribution && credit !== null ? await this.compositeAttribution(png, credit) : png
       )
     }

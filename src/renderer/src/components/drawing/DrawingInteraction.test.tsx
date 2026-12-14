@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import DrawingInteraction from './DrawingInteraction'
+import { fakeInteractionMap } from './testMap'
+import type { FakeInteractionMap } from './testMap'
+import { useDrawingStore } from '../../stores/drawingStore'
+import { useExportStore } from '../../stores/exportStore'
+
+const s = () => useDrawingStore.getState()
+let map: FakeInteractionMap
+
+beforeEach(() => {
+  useDrawingStore.setState(useDrawingStore.getInitialState(), true)
+  map = fakeInteractionMap()
+  useExportStore.setState({ mapInstance: map as never, cropMode: false })
+})
+
+afterEach(() => {
+  cleanup()
+  map.remove()
+  useExportStore.setState({ mapInstance: null, cropMode: false })
+})
+
+function setup(tool: Parameters<ReturnType<typeof s>['setTool']>[0]) {
+  act(() => s().setTool(tool))
+  render(<DrawingInteraction />)
+}
+
+describe('DrawingInteraction', () => {
+  it('draws a line by clicks and Enter, as one undo step', async () => {
+    const user = userEvent.setup()
+    setup('line')
+    act(() => { map.fire('click', 0, 0); map.fire('click', 100, 100) })
+    await user.keyboard('{Enter}')
+    expect(s().drawings).toHaveLength(1)
+    expect(s().drawings[0]).toMatchObject({ kind: 'line', name: 'Line 1', points: [[31, 30], [31.01, 29.99]] })
+    expect(s().tool).toBe('line')
+    s().undo()
+    expect(s().drawings).toHaveLength(0)
+  })
+
+  it('shows the draft while drawing and clears it when the line is finished', async () => {
+    const user = userEvent.setup()
+    setup('line')
+    act(() => { map.fire('click', 0, 0); map.fire('click', 100, 100) })
+    expect(map.getSource('map-maker-draft')?.data.features.length).toBeGreaterThan(0)
+    await user.keyboard('{Enter}')
+    expect(map.getSource('map-maker-draft')?.data.features).toEqual([])
+  })
+
+  it('finishes a line on double-click without a duplicate end point', () => {
+    setup('line')
+    act(() => {
+      map.fire('click', 0, 0)
+      map.fire('click', 50, 0)
+      map.fire('click', 50, 0)
+      map.fire('dblclick', 50, 0)
+    })
+    expect(s().drawings[0]).toMatchObject({ points: [[31, 30], [31.005, 30]] })
+  })
+
+  it('removes the last point with Backspace and cancels with Escape', async () => {
+    const user = userEvent.setup()
+    setup('line')
+    act(() => { map.fire('click', 0, 0); map.fire('click', 10, 0); map.fire('click', 20, 0) })
+    await user.keyboard('{Backspace}{Enter}')
+    expect(s().drawings[0]).toMatchObject({ points: [[31, 30], [31.001, 30]] })
+    act(() => { map.fire('click', 0, 0); map.fire('click', 10, 0) })
+    await user.keyboard('{Escape}')
+    expect(s().drawings).toHaveLength(1)
+  })
+
+  it('closes a polygon by clicking the first point', () => {
+    setup('polygon')
+    act(() => {
+      map.fire('click', 0, 0)
+      map.fire('click', 100, 0)
+      map.fire('click', 100, 100)
+      map.fire('click', 3, 2)
+    })
+    expect(s().drawings[0]).toMatchObject({ kind: 'polygon', name: 'Area 1' })
+    expect((s().drawings[0] as { points: unknown[] }).points).toHaveLength(3)
+  })
+
+  it('places a pin with one click', () => {
+    setup('pin')
+    act(() => map.fire('click', 10, 20))
+    expect(s().drawings[0]).toMatchObject({ kind: 'pin', name: 'Pin 1', at: [31.001, 29.998] })
+  })
+
+  it('places text with Enter and discards empty text', async () => {
+    const user = userEvent.setup()
+    setup('text')
+    act(() => map.fire('click', 10, 20))
+    await user.type(screen.getByLabelText('New text'), 'Nile{Enter}')
+    expect(s().drawings[0]).toMatchObject({ kind: 'text', text: 'Nile', at: [31.001, 29.998] })
+    act(() => map.fire('click', 30, 30))
+    await user.type(screen.getByLabelText('New text'), '{Enter}')
+    expect(s().drawings).toHaveLength(1)
+    expect(screen.queryByLabelText('New text')).toBeNull()
+  })
+
+  it('positions the text box in screen pixels at higher detail levels', () => {
+    act(() => s().setTool('text'))
+    render(<DrawingInteraction detailScale={2} />)
+    act(() => map.fire('click', 100, 40))
+    const box = screen.getByLabelText('New text') as HTMLTextAreaElement
+    expect(box.style.left).toBe('50px')
+    expect(box.style.top).toBe('20px')
+  })
+
+  it('drags a rectangle, with Shift making a square', () => {
+    setup('rectangle')
+    expect(map.dragPan.disable).toHaveBeenCalled()
+    act(() => {
+      map.fire('mousedown', 0, 0)
+      map.fire('mousemove', 100, 50, { shiftKey: true })
+      map.fire('mouseup', 100, 50, { shiftKey: true })
+    })
+    expect(s().drawings[0]).toMatchObject({ kind: 'rectangle', corners: [[31, 30], [31.01, 29.99]] })
+  })
+
+  it('drags a circle with radii in metres', () => {
+    setup('circle')
+    act(() => {
+      map.fire('mousedown', 0, 0)
+      map.fire('mousemove', 100, 100)
+      map.fire('mouseup', 100, 100)
+    })
+    const circle = s().drawings[0] as { kind: string; radiiM: [number, number] }
+    expect(circle.kind).toBe('circle')
+    expect(circle.radiiM[0]).toBeGreaterThan(400)
+  })
+
+  it('finishes a shape when the mouse is released off the map', () => {
+    setup('rectangle')
+    act(() => { map.fire('mousedown', 0, 0); map.fire('mousemove', 100, 50) })
+    act(() => { fireEvent.mouseUp(window) })
+    expect(s().drawings[0]).toMatchObject({ kind: 'rectangle', corners: [[31, 30], [31.01, 29.995]] })
+    act(() => { map.fire('mousemove', 200, 200) })
+    expect(s().drawings).toHaveLength(1)
+  })
+
+  it('ignores tiny accidental drags', () => {
+    setup('rectangle')
+    act(() => { map.fire('mousedown', 0, 0); map.fire('mouseup', 1, 1) })
+    expect(s().drawings).toHaveLength(0)
+  })
+
+  it('routes stops on Enter and keeps straight legs when there are no roads', async () => {
+    const user = userEvent.setup()
+    setup('route')
+    act(() => { map.fire('click', 0, 0); map.fire('click', 100, 0) })
+    await user.keyboard('{Enter}')
+    expect(s().drawings[0]).toMatchObject({ kind: 'route', name: 'Route 1', stops: [[31, 30], [31.01, 30]], legs: [{ routed: false }] })
+  })
+
+  it('puts route stops clicked beside a road onto it', async () => {
+    const user = userEvent.setup()
+    map.querySourceFeatures.mockReturnValue([{
+      properties: { class: 'primary' },
+      geometry: { type: 'LineString', coordinates: [[31, 30], [31.02, 30]] },
+    }] as never)
+    setup('route')
+    act(() => { map.fire('click', 10, 2); map.fire('click', 150, -3) })
+    await user.keyboard('{Enter}')
+    const route = s().drawings[0] as { stops: [number, number][]; legs: unknown[] }
+    expect(route.legs).toEqual([{ routed: true }])
+    expect(route.stops.map(([, lat]) => lat)).toEqual([30, 30])
+  })
+
+  it('turns off double-click zoom while drawing and restores it on Select', () => {
+    setup('line')
+    expect(map.doubleClickZoom.disable).toHaveBeenCalled()
+    act(() => s().setTool('select'))
+    expect(map.doubleClickZoom.enable).toHaveBeenCalled()
+  })
+
+  it('leaves crop mode when a drawing tool is picked, and the reverse', () => {
+    render(<DrawingInteraction />)
+    act(() => useExportStore.getState().setCropMode(true))
+    act(() => s().setTool('pin'))
+    expect(useExportStore.getState().cropMode).toBe(false)
+    act(() => useExportStore.getState().setCropMode(true))
+    expect(s().tool).toBe('select')
+  })
+
+  it('uses the last style picked for that kind', () => {
+    setup('pin')
+    act(() => map.fire('click', 0, 0))
+    act(() => s().update(s().drawings[0].id, { style: { ...(s().drawings[0].style as object), color: '#00ff00' } as never }))
+    act(() => map.fire('click', 10, 0))
+    expect(s().drawings[0]).toMatchObject({ name: 'Pin 2', style: { color: '#00ff00' } })
+    fireEvent.keyDown(window, { key: 'Escape' })
+  })
+})

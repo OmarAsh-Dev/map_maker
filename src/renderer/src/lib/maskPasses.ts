@@ -3,11 +3,13 @@ import { CATEGORY_GROUPS } from './categories'
 import { geometryOpacityProp, type LayerMap } from './styleMap'
 import { STROKE_SOURCE } from './geometryStroke'
 import { isSatelliteImageryVisible } from './satelliteBasemaps'
+import { drawingIdOf } from './drawings/layers'
 
 export type PassKind =
   | { type: 'flat' }
   | { type: 'geometry'; groupId: string }
   | { type: 'labels'; groupId: string }
+  | { type: 'drawing'; id: string }
 
 interface LooseLayer {
   id: string
@@ -78,6 +80,12 @@ export function applyPassMask(
 ): StyleSpecification {
   const next = cloneStyle(style)
   if (pass.type === 'flat') return next
+  if (pass.type === 'drawing') {
+    for (const layer of layersOf(next)) {
+      if (drawingIdOf(layer) !== pass.id) maskLayer(layer)
+    }
+    return next
+  }
 
   const { fill, casing, labels } = categorySets(layerMap, pass.groupId)
   const layers = layersOf(next)

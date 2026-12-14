@@ -47,6 +47,13 @@ export function registerExportIpc(): void {
     }
   )
 
+  ipcMain.on('export:empty-chunk', (_event, groupLabel: string, col: number, row: number) => {
+    const session = activeSession
+    if (!session) return
+    if (typeof groupLabel !== 'string' || !Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0) return
+    void session.addEmptyChunk(groupLabel, col, row).catch(() => {})
+  })
+
   ipcMain.handle('export:finish', async () => {
     const session = activeSession
     if (!session) throw new Error('No active export session')

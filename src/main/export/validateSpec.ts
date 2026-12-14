@@ -53,6 +53,11 @@ export function validateExportSpec(spec: unknown): void {
     if (g.embedAttribution !== undefined && typeof g.embedAttribution !== 'boolean') {
       throw new Error('export spec: embedAttribution must be a boolean')
     }
+    for (const key of ['name', 'folder'] as const) {
+      if (g[key] !== undefined && (typeof g[key] !== 'string' || g[key].length === 0)) {
+        throw new Error(`export spec: ${key} must be a non-empty string`)
+      }
+    }
   }
   if (typeof s.outPath !== 'string' || !isAbsolute(s.outPath)) {
     throw new Error(`export spec: outPath must be an absolute path, got ${String(s.outPath)}`)

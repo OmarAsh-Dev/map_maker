@@ -10,6 +10,7 @@ import type { LayerMap } from './styleMap'
 import { applyRequestCaps, MAX_RENDER_ZOOM } from './mapOptions'
 import { dataUrlToArrayBuffer } from './pngDataUrl'
 import { registerSpriteTint } from './spriteTint'
+import { registerDrawingImages } from './drawings/images'
 
 setWorkerUrl(maplibreWorkerUrl)
 
@@ -137,6 +138,7 @@ export class ChunkRenderer {
     try {
       map = new MaplibreMap(options)
       registerSpriteTint(map)
+      registerDrawingImages(map)
     } catch (err) {
       container.remove()
       this.container = null
@@ -185,7 +187,8 @@ export class ChunkRenderer {
       throw new Error('ChunkRenderer: renderer was destroyed before renderChunk completed')
     }
 
-    const passKey = pass.type === 'flat' ? 'flat' : `${pass.type}:${pass.groupId}`
+    const passKey = pass.type === 'flat' ? 'flat'
+      : pass.type === 'drawing' ? `drawing:${pass.id}` : `${pass.type}:${pass.groupId}`
     const maskLayers = pass.type === 'flat' ? undefined : layerMap
     const applied = this.appliedStyle
     if (applied?.base !== style || applied.pass !== passKey || applied.layerMap !== maskLayers) {

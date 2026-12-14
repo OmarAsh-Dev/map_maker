@@ -1,0 +1,232 @@
+export type LngLat = [number, number]
+export type DrawingKind = 'text' | 'pin' | 'line' | 'polygon' | 'rectangle' | 'circle' | 'route'
+export type Dash = 'none' | 'dashed' | 'dotted'
+export type FontWeight = 'regular' | 'bold' | 'italic'
+export type PinShape = 'pin' | 'dot' | 'ring' | 'square'
+
+export interface TextStyle {
+  font: FontWeight
+  size: number
+  color: string
+  haloColor: string
+  haloWidth: number
+  opacity: number
+}
+
+export interface StrokeStyle {
+  color: string
+  width: number
+  dash: Dash
+  opacity: number
+  arrow: boolean
+}
+
+export interface AreaStyle {
+  fillColor: string
+  fillOpacity: number
+  strokeColor: string
+  strokeWidth: number
+  dash: Dash
+}
+
+export interface PinStyle {
+  shape: PinShape
+  color: string
+  size: number
+  label: TextStyle
+}
+
+export interface RouteLeg {
+  routed: boolean
+}
+
+interface DrawingBase {
+  id: string
+  name: string
+  /** True once the user renamed it; text drawings then stop showing their text as name. */
+  named: boolean
+  hidden: boolean
+}
+
+export type Drawing = DrawingBase & (
+  | { kind: 'text'; at: LngLat; text: string; style: TextStyle }
+  | { kind: 'pin'; at: LngLat; label: string; style: PinStyle }
+  | { kind: 'line'; points: LngLat[]; style: StrokeStyle }
+  | { kind: 'polygon'; points: LngLat[]; style: AreaStyle }
+  | { kind: 'rectangle'; corners: [LngLat, LngLat]; style: AreaStyle }
+  | { kind: 'circle'; center: LngLat; radiiM: [number, number]; style: AreaStyle }
+  | { kind: 'route'; stops: LngLat[]; path: LngLat[]; legs: RouteLeg[]; style: StrokeStyle }
+)
+
+export const ACCENT_COLOR = '#e11d48'
+
+export const DEFAULT_TEXT_STYLE: TextStyle = {
+  font: 'regular',
+  size: 16,
+  color: ACCENT_COLOR,
+  haloColor: '#ffffff',
+  haloWidth: 2,
+  opacity: 1,
+}
+
+export const DEFAULT_STROKE_STYLE: StrokeStyle = {
+  color: ACCENT_COLOR,
+  width: 3,
+  dash: 'none',
+  opacity: 1,
+  arrow: false,
+}
+
+export const DEFAULT_AREA_STYLE: AreaStyle = {
+  fillColor: ACCENT_COLOR,
+  fillOpacity: 0.25,
+  strokeColor: ACCENT_COLOR,
+  strokeWidth: 3,
+  dash: 'none',
+}
+
+export const DEFAULT_PIN_STYLE: PinStyle = {
+  shape: 'pin',
+  color: ACCENT_COLOR,
+  size: 1,
+  label: DEFAULT_TEXT_STYLE,
+}
+
+export const KIND_NAMES: Record<DrawingKind, string> = {
+  text: 'Text',
+  pin: 'Pin',
+  line: 'Line',
+  polygon: 'Area',
+  rectangle: 'Rectangle',
+  circle: 'Circle',
+  route: 'Route',
+}
+
+export function nextDrawingName(kind: DrawingKind, existing: Drawing[]): string {
+  const prefix = KIND_NAMES[kind]
+  const pattern = new RegExp(`^${prefix} (\\d+)$`)
+  let highest = 0
+  for (const drawing of existing) {
+    if (drawing.kind !== kind) continue
+    const match = pattern.exec(drawing.name)
+    if (match) highest = Math.max(highest, Number(match[1]))
+  }
+  return `${prefix} ${highest + 1}`
+}
+
+export function displayName(drawing: Drawing): string {
+  if (drawing.kind === 'text' && !drawing.named) return drawing.text.trim() || 'Text'
+  return drawing.name
+}
+
+// ---- validation -------------------------------------------------------
+
+const INVALID = 'Invalid drawing data.'
+
+function fail(): never {
+  throw new Error(INVALID)
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isNum(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function isColor(value: unknown): boolean {
+  return typeof value === 'string' && value.length > 0 && value.length <= 64
+}
+
+function checkLngLat(value: unknown): void {
+  if (!Array.isArray(value) || value.length !== 2 || !isNum(value[0]) || !isNum(value[1])) fail()
+  if (value[1] < -90 || value[1] > 90) fail()
+}
+
+function checkPoints(value: unknown, min: number): void {
+  if (!Array.isArray(value) || value.length < min) fail()
+  value.forEach(checkLngLat)
+}
+
+const DASHES: readonly unknown[] = ['none', 'dashed', 'dotted']
+const FONTS: readonly unknown[] = ['regular', 'bold', 'italic']
+const SHAPES: readonly unknown[] = ['pin', 'dot', 'ring', 'square']
+
+function checkText(style: unknown): void {
+  if (!isRecord(style) || !FONTS.includes(style.font) || !isNum(style.size) || !isColor(style.color) ||
+      !isColor(style.haloColor) || !isNum(style.haloWidth) || !isNum(style.opacity)) fail()
+}
+
+function checkStroke(style: unknown): void {
+  if (!isRecord(style) || !isColor(style.color) || !isNum(style.width) || !DASHES.includes(style.dash) ||
+      !isNum(style.opacity) || typeof style.arrow !== 'boolean') fail()
+}
+
+function checkArea(style: unknown): void {
+  if (!isRecord(style) || !isColor(style.fillColor) || !isNum(style.fillOpacity) || !isColor(style.strokeColor) ||
+      !isNum(style.strokeWidth) || !DASHES.includes(style.dash)) fail()
+}
+
+function checkDrawing(value: unknown): void {
+  if (!isRecord(value)) fail()
+  if (typeof value.id !== 'string' || value.id.length === 0 || typeof value.name !== 'string' ||
+      typeof value.named !== 'boolean' || typeof value.hidden !== 'boolean') fail()
+  switch (value.kind) {
+    case 'text':
+      checkLngLat(value.at)
+      if (typeof value.text !== 'string') fail()
+      checkText(value.style)
+      return
+    case 'pin': {
+      checkLngLat(value.at)
+      if (typeof value.label !== 'string') fail()
+      const style = value.style
+      if (!isRecord(style) || !SHAPES.includes(style.shape) || !isColor(style.color) || !isNum(style.size)) fail()
+      checkText(style.label)
+      return
+    }
+    case 'line':
+      checkPoints(value.points, 2)
+      checkStroke(value.style)
+      return
+    case 'polygon':
+      checkPoints(value.points, 3)
+      checkArea(value.style)
+      return
+    case 'rectangle':
+      checkPoints(value.corners, 2)
+      if ((value.corners as unknown[]).length !== 2) fail()
+      checkArea(value.style)
+      return
+    case 'circle': {
+      checkLngLat(value.center)
+      const radii = value.radiiM
+      if (!Array.isArray(radii) || radii.length !== 2 || !radii.every((r) => isNum(r) && r > 0)) fail()
+      checkArea(value.style)
+      return
+    }
+    case 'route': {
+      checkPoints(value.stops, 2)
+      checkPoints(value.path, 2)
+      const legs = value.legs
+      if (!Array.isArray(legs) || legs.length !== (value.stops as unknown[]).length - 1 ||
+          !legs.every((leg) => isRecord(leg) && typeof leg.routed === 'boolean')) fail()
+      checkStroke(value.style)
+      return
+    }
+    default:
+      fail()
+  }
+}
+
+export function validateDrawings(value: unknown): asserts value is Drawing[] {
+  if (!Array.isArray(value)) fail()
+  const ids = new Set<string>()
+  for (const drawing of value) {
+    checkDrawing(drawing)
+    const id = (drawing as Drawing).id
+    if (ids.has(id)) fail()
+    ids.add(id)
+  }
+}
