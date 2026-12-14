@@ -136,8 +136,7 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
       const draft = draftRef.current
       if (!isPointDraft(draft) || !canFinish(draft)) return
       if (draft.kind === 'route') {
-        const { path, legs } = routeStops(collectRoadLines(map!), draft.points)
-        addDrawing({ kind: 'route', stops: draft.points, path, legs })
+        addDrawing({ kind: 'route', ...routeStops(collectRoadLines(map!), draft.points) })
       } else if (draft.kind === 'line') {
         addDrawing({ kind: 'line', points: draft.points })
       } else {

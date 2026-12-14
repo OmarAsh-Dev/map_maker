@@ -148,6 +148,20 @@ describe('DrawingInteraction', () => {
     expect(s().drawings[0]).toMatchObject({ kind: 'route', name: 'Route 1', stops: [[31, 30], [31.01, 30]], legs: [{ routed: false }] })
   })
 
+  it('puts route stops clicked beside a road onto it', async () => {
+    const user = userEvent.setup()
+    map.querySourceFeatures.mockReturnValue([{
+      properties: { class: 'primary' },
+      geometry: { type: 'LineString', coordinates: [[31, 30], [31.02, 30]] },
+    }] as never)
+    setup('route')
+    act(() => { map.fire('click', 10, 2); map.fire('click', 150, -3) })
+    await user.keyboard('{Enter}')
+    const route = s().drawings[0] as { stops: [number, number][]; legs: unknown[] }
+    expect(route.legs).toEqual([{ routed: true }])
+    expect(route.stops.map(([, lat]) => lat)).toEqual([30, 30])
+  })
+
   it('turns off double-click zoom while drawing and restores it on Select', () => {
     setup('line')
     expect(map.doubleClickZoom.disable).toHaveBeenCalled()

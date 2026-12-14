@@ -52,7 +52,116 @@ class NodeIndex {
   }
 }
 
-export function buildRoadGraph(lines: Pt[][], tolerance: number, distance: Distance): RoadGraph {
+const EPS = 1e-9
+
+function closestT(p: Pt, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const lengthSq = dx * dx + dy * dy
+  return lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / lengthSq))
+}
+
+function lerp(a: Pt, b: Pt, t: number): Pt {
+  return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+}
+
+/** Where segments ab and cd cross inside both (not at an end), as [t on ab, u on cd]. */
+function crossing(a: Pt, b: Pt, c: Pt, d: Pt): [number, number] | null {
+  const rx = b[0] - a[0]
+  const ry = b[1] - a[1]
+  const sx = d[0] - c[0]
+  const sy = d[1] - c[1]
+  const denom = rx * sy - ry * sx
+  if (Math.abs(denom) < EPS) return null
+  const t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / denom
+  const u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / denom
+  return t > EPS && t < 1 - EPS && u > EPS && u < 1 - EPS ? [t, u] : null
+}
+
+/**
+ * Makes every junction a shared vertex. Map tiles cut roads at their edges into
+ * overlapping pieces, and roads that cross or meet often share no point there.
+ * A vertex within `connect` of another road is added to that road, and roads
+ * that cross get the crossing point added to both.
+ */
+export function nodeLines(lines: Pt[][], connect: number): Pt[][] {
+  const segments: [Pt, Pt][] = []
+  for (const line of lines) {
+    for (let i = 1; i < line.length; i++) segments.push([line[i - 1], line[i]])
+  }
+  if (segments.length === 0) return lines
+  const meanLength = segments.reduce((sum, [a, b]) => sum + Math.hypot(b[0] - a[0], b[1] - a[1]), 0) / segments.length
+  const cell = Math.max(connect * 4, meanLength, EPS)
+  const grid = new Map<string, number[]>()
+  segments.forEach(([a, b], index) => {
+    const x0 = Math.floor((Math.min(a[0], b[0]) - connect) / cell)
+    const x1 = Math.floor((Math.max(a[0], b[0]) + connect) / cell)
+    const y0 = Math.floor((Math.min(a[1], b[1]) - connect) / cell)
+    const y1 = Math.floor((Math.max(a[1], b[1]) + connect) / cell)
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        const key = `${x},${y}`
+        const list = grid.get(key)
+        if (list) list.push(index)
+        else grid.set(key, [index])
+      }
+    }
+  })
+
+  const extras: { t: number; point: Pt }[][] = segments.map(() => [])
+  // Adds a road end or bend lying within `connect` of segment j to that segment.
+  const snapOnto = (point: Pt, j: number) => {
+    const [c, d] = segments[j]
+    if (Math.hypot(point[0] - c[0], point[1] - c[1]) < EPS || Math.hypot(point[0] - d[0], point[1] - d[1]) < EPS) return
+    const t = closestT(point, c, d)
+    const near = lerp(c, d, t)
+    if (Math.hypot(point[0] - near[0], point[1] - near[1]) <= connect) extras[j].push({ t, point })
+  }
+  const checked = new Set<string>()
+  for (const candidates of grid.values()) {
+    for (let x = 0; x < candidates.length; x++) {
+      for (let y = x + 1; y < candidates.length; y++) {
+        const i = Math.min(candidates[x], candidates[y])
+        const j = Math.max(candidates[x], candidates[y])
+        const key = `${i}:${j}`
+        if (i === j || checked.has(key)) continue
+        checked.add(key)
+        const [a, b] = segments[i]
+        const [c, d] = segments[j]
+        const cross = crossing(a, b, c, d)
+        if (cross) {
+          const point = lerp(a, b, cross[0])
+          extras[i].push({ t: cross[0], point })
+          extras[j].push({ t: cross[1], point })
+        }
+        snapOnto(a, j)
+        snapOnto(b, j)
+        snapOnto(c, i)
+        snapOnto(d, i)
+      }
+    }
+  }
+
+  const result: Pt[][] = []
+  let segment = 0
+  for (const line of lines) {
+    if (line.length < 2) {
+      result.push(line)
+      continue
+    }
+    const out: Pt[] = [line[0]]
+    for (let i = 1; i < line.length; i++, segment++) {
+      for (const { point } of extras[segment].sort((p, q) => p.t - q.t)) out.push(point)
+      out.push(line[i])
+    }
+    result.push(out)
+  }
+  return result
+}
+
+/** connect: how close a road end or bend must be to another road to join it (default: tolerance). */
+export function buildRoadGraph(lines: Pt[][], tolerance: number, distance: Distance, connect = tolerance): RoadGraph {
+  lines = nodeLines(lines, connect)
   const nodes: Pt[] = []
   const index = new NodeIndex(nodes, tolerance)
   const adjacency = new Map<number, { to: number; cost: number }[]>()

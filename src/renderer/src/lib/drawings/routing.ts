@@ -1,5 +1,5 @@
 import type { Map as MaplibreMap, StyleSpecification } from 'maplibre-gl'
-import { buildRoadGraph, shortestPath } from '../roadGraph'
+import { buildRoadGraph, nearestOnGraph, shortestPath } from '../roadGraph'
 import type { Pt, RoadGraph } from '../roadGraph'
 import { isSatelliteImageryOnly } from '../satelliteBasemaps'
 import { metresPerDegree } from './geometry'
@@ -13,6 +13,8 @@ export const ROUTE_CLASSES = new Set([
 const ROAD_SOURCE = 'openmaptiles'
 const ROAD_SOURCE_LAYER = 'transportation'
 const SNAP_TOLERANCE_M = 1
+/** Road ends and bends this close to another road join it (tile seams, side streets). */
+const CONNECT_M = 3
 const MAX_OFF_ROAD_M = 200
 
 /** Routes need OpenFreeMap road data, which satellite-only basemaps don't load. */
@@ -53,33 +55,39 @@ function same(a: Pt, b: Pt): boolean {
 function routeLeg(graph: RoadGraph, from: Pt, to: Pt): Pt[] | null {
   const route = shortestPath(graph, from, to, euclid)
   if (!route) return null
-  const start = route.path[0]
-  const end = route.path[route.path.length - 1]
-  if (euclid(from, start) > MAX_OFF_ROAD_M || euclid(to, end) > MAX_OFF_ROAD_M) return null
   const path = [...route.path]
   if (!same(path[0], from)) path.unshift(from)
   if (!same(path[path.length - 1], to)) path.push(to)
   return path
 }
 
-/** Routes each leg between consecutive stops along roads; legs that can't be routed stay straight. */
-export function routeStops(lines: LngLat[][], stops: LngLat[]): { path: LngLat[]; legs: RouteLeg[] } {
+/**
+ * Moves each stop onto the nearest road (within 200 m) and routes every leg
+ * between consecutive stops along roads. Legs that can't be routed stay straight.
+ */
+export function routeStops(lines: LngLat[][], stops: LngLat[]): { stops: LngLat[]; path: LngLat[]; legs: RouteLeg[] } {
   const projection = localProjection(stops[0]?.[1] ?? 0)
-  const graph = buildRoadGraph(lines.map((line) => line.map(projection.toLocal)), SNAP_TOLERANCE_M, euclid)
-  const local = stops.map(projection.toLocal)
-  const path: LngLat[] = [stops[0]]
+  const graph = buildRoadGraph(lines.map((line) => line.map(projection.toLocal)), SNAP_TOLERANCE_M, euclid, CONNECT_M)
+  const onRoad = stops.map((stop) => {
+    const local = projection.toLocal(stop)
+    const hit = nearestOnGraph(graph, local, euclid)
+    return hit && hit.dist <= MAX_OFF_ROAD_M ? { local: hit.point, lngLat: projection.toLngLat(hit.point), snapped: true } : { local, lngLat: stop, snapped: false }
+  })
+  const snappedStops = onRoad.map(({ lngLat }) => lngLat)
+  const path: LngLat[] = [snappedStops[0]]
   const legs: RouteLeg[] = []
   for (let i = 1; i < stops.length; i++) {
-    const leg = graph.segments.length > 0 ? routeLeg(graph, local[i - 1], local[i]) : null
+    const both = onRoad[i - 1].snapped && onRoad[i].snapped
+    const leg = both ? routeLeg(graph, onRoad[i - 1].local, onRoad[i].local) : null
     legs.push({ routed: leg !== null })
     if (leg) {
-      // Keep the stops exact; only the points between them are projected back.
-      path.push(...leg.slice(1, -1).map(projection.toLngLat), stops[i])
+      // The stops themselves stay exact; only the points between them are projected back.
+      path.push(...leg.slice(1, -1).map(projection.toLngLat), snappedStops[i])
     } else {
-      path.push(stops[i])
+      path.push(snappedStops[i])
     }
   }
-  return { path, legs }
+  return { stops: snappedStops, path, legs }
 }
 
 export function unroutedMessage(legs: RouteLeg[]): string | null {

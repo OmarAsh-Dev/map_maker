@@ -44,17 +44,43 @@ describe('routeStops', () => {
     expect(route.path.at(-2)).toEqual(B)
   })
 
-  it('starts and ends at the stops even when they sit beside the road', () => {
+  it('moves a stop clicked beside the road onto the road', () => {
     const beside: LngLat = [LNG0 + 0.0005, LAT0 + 0.0001]
     const route = routeStops(gridStreets(), [beside, B])
     expect(route.legs).toEqual([{ routed: true }])
-    expect(route.path[0]).toEqual(beside)
+    expect(route.stops[0][0]).toBeCloseTo(LNG0 + 0.0005, 9)
+    expect(route.stops[0][1]).toBeCloseTo(LAT0, 9)
+    expect(route.path[0]).toEqual(route.stops[0])
     expect(route.path.at(-1)).toEqual(B)
+  })
+
+  it('follows a road cut into overlapping pieces at tile edges', () => {
+    // One street, delivered by two tiles that each overshoot the seam with their own vertices.
+    const west: LngLat[] = [[LNG0, LAT0], [LNG0 + 0.0011, LAT0], [LNG0 + 0.0013, LAT0]]
+    const east: LngLat[] = [[LNG0 + 0.00095, LAT0], [LNG0 + 0.0017, LAT0], [LNG0 + 0.003, LAT0]]
+    const route = routeStops([west, east], [[LNG0 + 0.0002, LAT0], [LNG0 + 0.0028, LAT0]])
+    expect(route.legs).toEqual([{ routed: true }])
+    expect(route.path.every(([, lat]) => Math.abs(lat - LAT0) < 1e-9)).toBe(true)
+  })
+
+  it('turns at a crossing even when the two roads share no point there', () => {
+    const eastWest: LngLat[] = [[LNG0, LAT0], [LNG0 + 0.002, LAT0]]
+    const northSouth: LngLat[] = [[LNG0 + 0.001, LAT0 - 0.001], [LNG0 + 0.001, LAT0 + 0.001]]
+    const route = routeStops([eastWest, northSouth], [[LNG0, LAT0], [LNG0 + 0.001, LAT0 + 0.001]])
+    expect(route.legs).toEqual([{ routed: true }])
+    expect(pathLength(route.path)).toBeCloseTo(haversineM([LNG0, LAT0], [LNG0 + 0.001, LAT0]) + haversineM([LNG0 + 0.001, LAT0], [LNG0 + 0.001, LAT0 + 0.001]), 0)
+  })
+
+  it('joins a side street that stops just short of the main road', () => {
+    const main: LngLat[] = [[LNG0, LAT0], [LNG0 + 0.002, LAT0]]
+    const side: LngLat[] = [[LNG0 + 0.001, LAT0 + 0.00002], [LNG0 + 0.001, LAT0 + 0.001]]
+    const route = routeStops([main, side], [[LNG0, LAT0], [LNG0 + 0.001, LAT0 + 0.001]])
+    expect(route.legs).toEqual([{ routed: true }])
   })
 
   it('draws every leg straight when there are no roads', () => {
     const route = routeStops([], [A, B])
-    expect(route).toEqual({ path: [A, B], legs: [{ routed: false }] })
+    expect(route).toEqual({ stops: [A, B], path: [A, B], legs: [{ routed: false }] })
   })
 })
 
