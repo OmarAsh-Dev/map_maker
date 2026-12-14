@@ -76,6 +76,18 @@ describe('moving and reshaping', () => {
     expect(s().drawings[0]).toMatchObject({ at: [31, 30] })
   })
 
+  it('ends a move when the mouse is released off the map', () => {
+    s().replaceAll([pinDrawing({ id: 'p', at: [31, 30] })])
+    s().select('p')
+    render(<DrawingHandles />)
+    hitDrawing('p')
+    act(() => { map.fire('mousedown', 0, 0); map.fire('mousemove', 100, 0) })
+    fireEvent.mouseUp(window)
+    expect(map.dragPan.enable).toHaveBeenCalled()
+    act(() => map.fire('mousemove', 300, 0))
+    expect(s().drawings[0]).toMatchObject({ at: [31.01, 30] })
+  })
+
   it('drags a vertex as one undo step', () => {
     s().replaceAll([lineDrawing({ id: 'l', points: [[31, 30], [31.01, 30]] })])
     s().select('l')

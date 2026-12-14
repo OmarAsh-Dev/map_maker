@@ -204,6 +204,21 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
       const rect = computeDragRect({ mode: 'draw', start: dragStartRef.current }, event.point, {
         alt: event.originalEvent.altKey, shift: event.originalEvent.shiftKey, lockedRatio: null,
       })
+      finishShape(rect)
+    }
+
+    // The map only reports a release over itself; one over the sidebar or toolbar ends the drag too.
+    function onWindowMouseUp(): void {
+      const draft = draftRef.current
+      if (!shapeTool || !dragStartRef.current) return
+      if (draft && !isPointDraft(draft)) finishShape(draft.rect)
+      else {
+        dragStartRef.current = null
+        setDraft(null)
+      }
+    }
+
+    function finishShape(rect: ScreenRect): void {
       dragStartRef.current = null
       setDraft(null)
       if (rect.width < MIN_SHAPE_PX || rect.height < MIN_SHAPE_PX) return
@@ -232,9 +247,11 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
     ] as const
     for (const [type, fn] of handlers) map.on(type, fn as never)
     window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('mouseup', onWindowMouseUp)
     return () => {
       for (const [type, fn] of handlers) map.off(type, fn as never)
       window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('mouseup', onWindowMouseUp)
       dragStartRef.current = null
       hoverRef.current = null
       setDraft(null)

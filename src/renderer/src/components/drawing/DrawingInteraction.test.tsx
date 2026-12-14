@@ -134,6 +134,15 @@ describe('DrawingInteraction', () => {
     expect(circle.radiiM[0]).toBeGreaterThan(400)
   })
 
+  it('finishes a shape when the mouse is released off the map', () => {
+    setup('rectangle')
+    act(() => { map.fire('mousedown', 0, 0); map.fire('mousemove', 100, 50) })
+    act(() => { fireEvent.mouseUp(window) })
+    expect(s().drawings[0]).toMatchObject({ kind: 'rectangle', corners: [[31, 30], [31.01, 29.995]] })
+    act(() => { map.fire('mousemove', 200, 200) })
+    expect(s().drawings).toHaveLength(1)
+  })
+
   it('ignores tiny accidental drags', () => {
     setup('rectangle')
     act(() => { map.fire('mousedown', 0, 0); map.fire('mouseup', 1, 1) })

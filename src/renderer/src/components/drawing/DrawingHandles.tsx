@@ -134,8 +134,11 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     }
     const handlers = [['click', onClick], ['mousedown', onMouseDown], ['mousemove', onMouseMove], ['mouseup', onMouseUp]] as const
     for (const [type, fn] of handlers) map.on(type, fn as never)
+    // A release off the map (over the sidebar or toolbar) must end the move too.
+    window.addEventListener('mouseup', onMouseUp)
     return () => {
       for (const [type, fn] of handlers) map.off(type, fn as never)
+      window.removeEventListener('mouseup', onMouseUp)
       if (move) map.dragPan.enable()
     }
   }, [map, tool])
