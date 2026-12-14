@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
-import { canRoute, collectRoadLines, routeStops, unroutedMessage } from './routing'
+import { canRoute, collectRoadLines, rerouteChanged, routeStops, unroutedMessage } from './routing'
 import { createSatelliteStyle } from '../satelliteBasemaps'
 import { haversineM } from './geometry'
 import type { LngLat } from './model'
@@ -81,6 +81,28 @@ describe('routeStops', () => {
   it('draws every leg straight when there are no roads', () => {
     const route = routeStops([], [A, B])
     expect(route).toEqual({ stops: [A, B], path: [A, B], legs: [{ routed: false }] })
+  })
+})
+
+describe('rerouteChanged', () => {
+  const C: LngLat = [LNG0 + 2 * STEP, LAT0]
+
+  it('keeps legs whose stops did not move, even when their roads are no longer loaded', () => {
+    const before = routeStops(gridStreets(), [A, B, C])
+    const moved: LngLat = [LNG0 + STEP, LAT0]
+    const after = rerouteChanged([], before, [A, B, moved])
+    expect(after.legs).toEqual([{ routed: true }, { routed: false }])
+    const firstLeg = before.path.slice(0, before.path.findIndex((p) => p === B || (p[0] === B[0] && p[1] === B[1])) + 1)
+    expect(after.path.slice(0, firstLeg.length)).toEqual(firstLeg)
+    expect(after.path.at(-1)).toEqual(moved)
+  })
+
+  it('routes the merged leg when a stop is removed', () => {
+    const before = routeStops(gridStreets(), [A, B, C])
+    const after = rerouteChanged(gridStreets(), before, [A, C])
+    expect(after.legs).toEqual([{ routed: true }])
+    expect(after.path[0]).toEqual(A)
+    expect(after.path.at(-1)).toEqual(C)
   })
 })
 

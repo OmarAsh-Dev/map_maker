@@ -9,7 +9,7 @@ import { metresPerDegree } from '../../lib/drawings/geometry'
 import { isTypingTarget } from '../../lib/drawings/keys'
 import { DRAWING_PREFIX } from '../../lib/drawings/layers'
 import type { Drawing, LngLat } from '../../lib/drawings/model'
-import { collectRoadLines, routeStops } from '../../lib/drawings/routing'
+import { collectRoadLines, rerouteChanged } from '../../lib/drawings/routing'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
 
@@ -67,14 +67,16 @@ function handlePoint(rect: ScreenRect, dir: HandleDir): Point {
   return { x, y }
 }
 
-function rerouted(map: MaplibreMap, drawing: Drawing): Drawing {
-  if (drawing.kind !== 'route') return drawing
-  return { ...drawing, ...routeStops(collectRoadLines(map), drawing.stops) }
+/** Re-routes only the legs whose stops changed since `previous`; the rest keep their paths. */
+function rerouted(map: MaplibreMap, previous: Drawing, next: Drawing): Drawing {
+  if (previous.kind !== 'route' || next.kind !== 'route') return next
+  return { ...next, ...rerouteChanged(collectRoadLines(map), previous, next.stops) }
 }
 
-function straightRoute(drawing: Drawing): Drawing {
-  if (drawing.kind !== 'route') return drawing
-  return { ...drawing, path: drawing.stops, legs: drawing.stops.slice(1).map(() => ({ routed: false })) }
+/** While a stop is dragged, its legs are straight and every other leg keeps its path. */
+function straightRoute(previous: Drawing, next: Drawing): Drawing {
+  if (previous.kind !== 'route' || next.kind !== 'route') return next
+  return { ...next, ...rerouteChanged([], previous, next.stops) }
 }
 
 type HandleDrag =
@@ -212,7 +214,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
       if (original.kind === 'rectangle') next = { ...original, corners: rectToCorners(rect, unproject) }
       else if (original.kind === 'circle') next = { ...original, ...rectToCircle(rect, unproject) }
     }
-    store.update(original.id, straightRoute(next), { transient: true })
+    store.update(original.id, straightRoute(original, next), { transient: true })
   }
 
   function onPointerUp() {
@@ -220,14 +222,14 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     dragRef.current = null
     if (!state?.started || state.original.kind !== 'route') return
     const current = useDrawingStore.getState().drawings.find((d) => d.id === state.original.id)
-    if (current) useDrawingStore.getState().update(current.id, rerouted(map!, current), { transient: true })
+    if (current) useDrawingStore.getState().update(current.id, rerouted(map!, state.original, current), { transient: true })
   }
 
   function onVertexDown(event: ReactPointerEvent, index: number) {
     if (event.altKey) {
       event.stopPropagation()
       const removed = removeVertex(selected!, index)
-      if (removed) useDrawingStore.getState().update(selected!.id, rerouted(map!, removed))
+      if (removed) useDrawingStore.getState().update(selected!.id, rerouted(map!, selected!, removed))
       return
     }
     begin(event, { kind: 'vertex', index })

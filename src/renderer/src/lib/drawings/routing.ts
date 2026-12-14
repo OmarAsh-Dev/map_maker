@@ -90,6 +90,58 @@ export function routeStops(lines: LngLat[][], stops: LngLat[]): { stops: LngLat[
   return { stops: snappedStops, path, legs }
 }
 
+type RouteShape = { stops: LngLat[]; path: LngLat[]; legs: RouteLeg[] }
+
+const samePlace = (a: LngLat, b: LngLat) => a[0] === b[0] && a[1] === b[1]
+
+/** Each leg's part of the path, or null if the path doesn't pass through the stops in order. */
+function legSlices({ stops, path }: RouteShape): LngLat[][] | null {
+  const at: number[] = []
+  let from = 0
+  for (const stop of stops) {
+    const index = path.findIndex((point, i) => i >= from && samePlace(point, stop))
+    if (index < 0) return null
+    at.push(index)
+    from = index
+  }
+  return at.slice(1).map((end, i) => path.slice(at[i], end + 1))
+}
+
+/**
+ * Re-routes a route after its stops changed (one moved, added or removed).
+ * A leg between the same two stops as before keeps its path, so legs the user
+ * didn't touch never turn straight because their roads are no longer loaded.
+ */
+export function rerouteChanged(lines: LngLat[][], previous: RouteShape, stops: LngLat[]): RouteShape {
+  const slices = legSlices(previous)
+  const kept = new Map<string, { path: LngLat[]; leg: RouteLeg }>()
+  slices?.forEach((slice, i) => kept.set(JSON.stringify([previous.stops[i], previous.stops[i + 1]]), { path: slice, leg: previous.legs[i] }))
+  const result: RouteShape = { stops: [], path: [], legs: [] }
+  for (let i = 1; i < stops.length; i++) {
+    const old = kept.get(JSON.stringify([stops[i - 1], stops[i]]))
+    // A changed leg is routed from its (possibly just moved) stops; unchanged stops are already on the road.
+    let piece: { path: LngLat[]; leg: RouteLeg; from: LngLat; to: LngLat }
+    if (old) {
+      piece = { ...old, from: stops[i - 1], to: stops[i] }
+    } else {
+      const routed = routeStops(lines, [stops[i - 1], stops[i]])
+      piece = { path: routed.path, leg: routed.legs[0], from: routed.stops[0], to: routed.stops[1] }
+    }
+    const { from, to, leg } = piece
+    let path = piece.path
+    if (i === 1) result.stops.push(from)
+    else if (!samePlace(result.stops[result.stops.length - 1], from)) {
+      // The shared stop landed slightly differently for this leg: join it at the earlier position.
+      path = [result.stops[result.stops.length - 1], ...path.slice(1)]
+    }
+    result.stops.push(to)
+    result.path.push(...(i === 1 ? path : path.slice(1)))
+    result.legs.push(leg)
+  }
+  if (stops.length === 1) return { stops: [...stops], path: [...stops], legs: [] }
+  return result
+}
+
 export function unroutedMessage(legs: RouteLeg[]): string | null {
   const count = legs.filter((leg) => !leg.routed).length
   if (count === 0) return null

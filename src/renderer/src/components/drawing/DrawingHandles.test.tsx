@@ -125,6 +125,22 @@ describe('moving and reshaping', () => {
   })
 })
 
+describe('routes', () => {
+  it('keeps the legs next to unmoved stops when one stop is dragged', () => {
+    const path: [number, number][] = [[31, 30], [31.005, 30.002], [31.01, 30], [31.015, 30]]
+    s().replaceAll([routeDrawing({
+      id: 'r', stops: [[31, 30], [31.01, 30], [31.02, 30]],
+      path: [...path.slice(0, 3), [31.02, 30]], legs: [{ routed: true }, { routed: true }],
+    })])
+    s().select('r')
+    render(<DrawingHandles />)
+    drag(screen.getByLabelText('Point 3'), { x: 250, y: 50 })
+    const route = s().drawings[0] as { path: [number, number][]; legs: { routed: boolean }[] }
+    expect(route.legs).toEqual([{ routed: true }, { routed: false }])
+    expect(route.path.slice(0, 3)).toEqual(path.slice(0, 3))
+  })
+})
+
 describe('keys', () => {
   it('does not delete while typing in a text field', async () => {
     const user = userEvent.setup()
