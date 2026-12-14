@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import { syncDrawings } from './syncDrawings'
-import { isDrawingLayer, withDrawings } from './layers'
-import { lineDrawing, pinDrawing, polygonDrawing } from './testFactories'
+import { DRAWING_GLYPHS, isDrawingLayer, withDrawings } from './layers'
+import { lineDrawing, pinDrawing, polygonDrawing, textDrawing } from './testFactories'
 
 const baseStyle = {
   version: 8,
@@ -17,7 +17,8 @@ type Layer = { id: string; metadata?: unknown }
  * styleReady: whether the style document has loaded (MapLibre throws "Style is not done loading" otherwise).
  * tilesLoaded: isStyleLoaded(), which is also false while any source, even a drawing's GeoJSON, is loading.
  */
-function fakeMap(style: StyleSpecification, { styleReady = true, tilesLoaded = true } = {}) {
+function fakeMap(initialStyle: StyleSpecification, { styleReady = true, tilesLoaded = true } = {}) {
+  let style = initialStyle
   let layers: Layer[] = style.layers.map((layer) => ({ ...layer }))
   const sources = new Map<string, { setData: ReturnType<typeof vi.fn> }>()
   const check = () => { if (!styleReady) throw new Error('Style is not done loading.') }
@@ -36,6 +37,7 @@ function fakeMap(style: StyleSpecification, { styleReady = true, tilesLoaded = t
     getSource: (id: string) => sources.get(id),
     addSource: vi.fn((id: string) => { check(); sources.set(id, { setData: vi.fn() }) }),
     removeSource: vi.fn((id: string) => { sources.delete(id) }),
+    setGlyphs: vi.fn((url: string) => { style = { ...style, glyphs: url } }),
     /** Simulates a style swap, which drops runtime layers and sources. */
     resetStyle: () => { layers = style.layers.map((layer) => ({ ...layer })); sources.clear() },
     layerIds: () => layers.map((layer) => layer.id),
@@ -97,5 +99,11 @@ describe('syncDrawings', () => {
     const map = fakeMap(baseStyle, { tilesLoaded: false })
     syncDrawings(asMap(map), [lineDrawing({ id: 'l' })], 1)
     expect(map.getStyle()!.layers.some(isDrawingLayer)).toBe(true)
+  })
+  it('loads OpenFreeMap fonts on a style without any so text shows', () => {
+    const map = fakeMap({ ...baseStyle, glyphs: undefined })
+    syncDrawings(asMap(map), [textDrawing({ id: 't' })], 1)
+    expect(map.setGlyphs).toHaveBeenCalledWith(DRAWING_GLYPHS)
+    expect(map.layerIds()).toContain('map-maker-drawing:t:text')
   })
 })

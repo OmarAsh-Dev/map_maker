@@ -240,16 +240,26 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
   return layers
 }
 
+/** Fonts for drawing text on styles that have none (satellite-only basemaps). Same host as the tiles. */
+export const DRAWING_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf'
+
+/** Whether any visible drawing shows text (a text drawing or a labelled pin). */
+export function drawingsNeedText(drawings: Drawing[]): boolean {
+  return drawings.some((drawing) => !drawing.hidden &&
+    (drawing.kind === 'text' || (drawing.kind === 'pin' && drawing.label.trim() !== '')))
+}
+
 /** A copy of the style with every visible drawing on top; drawings[0] ends up topmost. */
 export function withDrawings(style: StyleSpecification, drawings: Drawing[], sizeScale: number): StyleSpecification {
   const sources = { ...style.sources }
   const layers = [...style.layers]
-  const withText = Boolean(style.glyphs)
+  const withText = true
   for (let index = drawings.length - 1; index >= 0; index--) {
     const drawing = drawings[index]
     if (drawing.hidden) continue
     sources[drawingSourceId(drawing.id)] = { type: 'geojson', data: drawingSourceData(drawing) }
     layers.push(...drawingLayers(drawing, sizeScale, withText))
   }
-  return { ...style, sources, layers }
+  const glyphs = style.glyphs ?? (drawingsNeedText(drawings) ? DRAWING_GLYPHS : undefined)
+  return { ...style, ...(glyphs && { glyphs }), sources, layers }
 }

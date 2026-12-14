@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import { DEFAULT_AREA_STYLE, DEFAULT_PIN_STYLE, DEFAULT_STROKE_STYLE } from './model'
-import { drawingIdOf, drawingLayers, drawingSourceData, isDrawingLayer, withDrawings } from './layers'
+import { DRAWING_GLYPHS, drawingIdOf, drawingLayers, drawingSourceData, isDrawingLayer, withDrawings } from './layers'
 import { lineDrawing, pinDrawing, polygonDrawing, routeDrawing, textDrawing } from './testFactories'
 
 const baseStyle = {
@@ -94,9 +94,16 @@ describe('withDrawings', () => {
     expect(Object.keys(baseStyle.sources)).toEqual([])
   })
 
-  it('leaves out text when the style has no glyphs', () => {
+  it('adds OpenFreeMap fonts for text when the style has none (satellite-only)', () => {
     const noGlyphs = { ...baseStyle, glyphs: undefined }
     const style = withDrawings(noGlyphs, [textDrawing({ id: 't' }), pinDrawing({ id: 'p', label: 'x' })], 1)
-    expect(style.layers.map((layer) => layer.id)).toEqual(['background', 'water', 'map-maker-drawing:p:icon'])
+    expect(style.glyphs).toBe(DRAWING_GLYPHS)
+    expect(style.layers.map((layer) => layer.id)).toEqual([
+      'background', 'water', 'map-maker-drawing:p:icon', 'map-maker-drawing:p:text', 'map-maker-drawing:t:text',
+    ])
+  })
+
+  it('keeps the style\'s own fonts', () => {
+    expect(withDrawings(baseStyle, [textDrawing({ id: 't' })], 1).glyphs).toBe(baseStyle.glyphs)
   })
 })

@@ -1,10 +1,10 @@
 import type { GeoJSONSource, LayerSpecification, Map as MaplibreMap } from 'maplibre-gl'
-import { DRAWING_PREFIX, drawingLayers, drawingSourceData, drawingSourceId } from './layers'
+import { DRAWING_GLYPHS, DRAWING_PREFIX, drawingsNeedText, drawingLayers, drawingSourceData, drawingSourceId } from './layers'
 import type { Drawing } from './model'
 
 type SyncMap = Pick<MaplibreMap,
   | 'getStyle' | 'getLayer' | 'addLayer' | 'removeLayer' | 'moveLayer'
-  | 'getSource' | 'addSource' | 'removeSource'>
+  | 'getSource' | 'addSource' | 'removeSource' | 'setGlyphs'>
 
 interface Applied {
   layers: Map<string, string>
@@ -30,8 +30,9 @@ export function syncDrawings(map: SyncMap, drawings: Drawing[], sizeScale: numbe
 }
 
 function applyDrawings(map: SyncMap, drawings: Drawing[], sizeScale: number): void {
+  if (!map.getStyle()?.glyphs && drawingsNeedText(drawings)) map.setGlyphs(DRAWING_GLYPHS)
   const style = map.getStyle()
-  const withText = Boolean(style?.glyphs)
+  const withText = true
   const visible = drawings.filter((drawing) => !drawing.hidden).reverse()
   const wanted: LayerSpecification[] = visible.flatMap((drawing) => drawingLayers(drawing, sizeScale, withText))
   const wantedKeys = new Map(wanted.map((layer): [string, string] => [layer.id, JSON.stringify(layer)]))
