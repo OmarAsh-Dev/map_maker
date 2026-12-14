@@ -84,11 +84,16 @@ function crossing(a: Pt, b: Pt, c: Pt, d: Pt): [number, number] | null {
  * A vertex within `connect` of another road is added to that road, and roads
  * that cross get the crossing point added to both.
  */
-export function nodeLines(lines: Pt[][], connect: number): Pt[][] {
+export function nodeLines(lines: Pt[][], connect: number, levels: number[] = []): Pt[][] {
   const segments: [Pt, Pt][] = []
-  for (const line of lines) {
-    for (let i = 1; i < line.length; i++) segments.push([line[i - 1], line[i]])
-  }
+  // Per segment: its line's level, and whether its start / end is the end of its line.
+  const info: { level: number; startEnd: boolean; endEnd: boolean }[] = []
+  lines.forEach((line, lineIndex) => {
+    for (let i = 1; i < line.length; i++) {
+      segments.push([line[i - 1], line[i]])
+      info.push({ level: levels[lineIndex] ?? 0, startEnd: i === 1, endEnd: i === line.length - 1 })
+    }
+  })
   if (segments.length === 0) return lines
   const meanLength = segments.reduce((sum, [a, b]) => sum + Math.hypot(b[0] - a[0], b[1] - a[1]), 0) / segments.length
   const cell = Math.max(connect * 4, meanLength, EPS)
@@ -110,7 +115,9 @@ export function nodeLines(lines: Pt[][], connect: number): Pt[][] {
 
   const extras: { t: number; point: Pt }[][] = segments.map(() => [])
   // Adds a road end or bend lying within `connect` of segment j to that segment.
-  const snapOnto = (point: Pt, j: number) => {
+  // Roads on different levels (a bridge over a street) only join at a road's own end, like a ramp.
+  const snapOnto = (point: Pt, j: number, isLineEnd: boolean, level: number) => {
+    if (level !== info[j].level && !isLineEnd) return
     const [c, d] = segments[j]
     if (Math.hypot(point[0] - c[0], point[1] - c[1]) < EPS || Math.hypot(point[0] - d[0], point[1] - d[1]) < EPS) return
     const t = closestT(point, c, d)
@@ -128,16 +135,17 @@ export function nodeLines(lines: Pt[][], connect: number): Pt[][] {
         checked.add(key)
         const [a, b] = segments[i]
         const [c, d] = segments[j]
-        const cross = crossing(a, b, c, d)
+        const sameLevel = info[i].level === info[j].level
+        const cross = sameLevel ? crossing(a, b, c, d) : null
         if (cross) {
           const point = lerp(a, b, cross[0])
           extras[i].push({ t: cross[0], point })
           extras[j].push({ t: cross[1], point })
         }
-        snapOnto(a, j)
-        snapOnto(b, j)
-        snapOnto(c, i)
-        snapOnto(d, i)
+        snapOnto(a, j, info[i].startEnd, info[i].level)
+        snapOnto(b, j, info[i].endEnd, info[i].level)
+        snapOnto(c, i, info[j].startEnd, info[j].level)
+        snapOnto(d, i, info[j].endEnd, info[j].level)
       }
     }
   }
@@ -160,8 +168,10 @@ export function nodeLines(lines: Pt[][], connect: number): Pt[][] {
 }
 
 /** connect: how close a road end or bend must be to another road to join it (default: tolerance). */
-export function buildRoadGraph(lines: Pt[][], tolerance: number, distance: Distance, connect = tolerance): RoadGraph {
-  lines = nodeLines(lines, connect)
+export function buildRoadGraph(
+  lines: Pt[][], tolerance: number, distance: Distance, connect = tolerance, levels: number[] = [],
+): RoadGraph {
+  lines = nodeLines(lines, connect, levels)
   const nodes: Pt[] = []
   const index = new NodeIndex(nodes, tolerance)
   const adjacency = new Map<number, { to: number; cost: number }[]>()

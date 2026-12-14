@@ -26,16 +26,25 @@ export function canRoute(style: StyleSpecification | null): boolean {
     (layer as { 'source-layer'?: string })['source-layer'] === ROAD_SOURCE_LAYER)
 }
 
-export function collectRoadLines(map: Pick<MaplibreMap, 'querySourceFeatures'>): LngLat[][] {
-  const lines: LngLat[][] = []
+/** A road line; `level` is 1 on a bridge and -1 in a tunnel (missing means ground level). */
+export type RoadLine = LngLat[] & { level?: number }
+
+const BRUNNEL_LEVEL: Record<string, number> = { bridge: 1, tunnel: -1 }
+
+export function collectRoadLines(map: Pick<MaplibreMap, 'querySourceFeatures'>): RoadLine[] {
+  const lines: RoadLine[] = []
   for (const feature of map.querySourceFeatures(ROAD_SOURCE, { sourceLayer: ROAD_SOURCE_LAYER })) {
     if (!ROUTE_CLASSES.has(String(feature.properties?.class))) continue
+    const level = BRUNNEL_LEVEL[String(feature.properties?.brunnel)] ?? 0
     const geometry = feature.geometry
-    if (geometry.type === 'LineString') lines.push(geometry.coordinates as LngLat[])
-    else if (geometry.type === 'MultiLineString') lines.push(...(geometry.coordinates as LngLat[][]))
+    const parts = geometry.type === 'LineString' ? [geometry.coordinates as LngLat[]]
+      : geometry.type === 'MultiLineString' ? (geometry.coordinates as LngLat[][]) : []
+    for (const part of parts) lines.push(level ? Object.assign([...part], { level }) : part)
   }
   return lines
 }
+
+const levelOf = (line: LngLat[]) => (line as RoadLine).level ?? 0
 
 /** Flat local metres around a latitude; plenty accurate across a city. */
 function localProjection(lat: number) {
@@ -67,7 +76,9 @@ function routeLeg(graph: RoadGraph, from: Pt, to: Pt): Pt[] | null {
  */
 export function routeStops(lines: LngLat[][], stops: LngLat[]): { stops: LngLat[]; path: LngLat[]; legs: RouteLeg[] } {
   const projection = localProjection(stops[0]?.[1] ?? 0)
-  const graph = buildRoadGraph(lines.map((line) => line.map(projection.toLocal)), SNAP_TOLERANCE_M, euclid, CONNECT_M)
+  const graph = buildRoadGraph(
+    lines.map((line) => line.map(projection.toLocal)), SNAP_TOLERANCE_M, euclid, CONNECT_M, lines.map(levelOf),
+  )
   const onRoad = stops.map((stop) => {
     const local = projection.toLocal(stop)
     const hit = nearestOnGraph(graph, local, euclid)

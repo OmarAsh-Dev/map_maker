@@ -144,4 +144,23 @@ describe('collectRoadLines', () => {
     expect(querySourceFeatures).toHaveBeenCalledWith('openmaptiles', { sourceLayer: 'transportation' })
     expect(lines).toEqual([[[0, 0], [1, 0]], [[2, 0], [3, 0]], [[4, 0], [5, 0]]])
   })
+
+  it('never turns between a bridge and the road it passes over', () => {
+    const querySourceFeatures = vi.fn(() => [
+      { properties: { class: 'primary' }, geometry: { type: 'LineString', coordinates: [[LNG0, LAT0], [LNG0 + 2 * STEP, LAT0]] } },
+      { properties: { class: 'motorway', brunnel: 'bridge' }, geometry: { type: 'LineString', coordinates: [[LNG0 + STEP, LAT0 - STEP], [LNG0 + STEP, LAT0 + STEP]] } },
+    ])
+    const lines = collectRoadLines({ querySourceFeatures } as never)
+    const onBridge: LngLat = [LNG0 + STEP, LAT0 + STEP]
+    expect(routeStops(lines, [A, onBridge]).legs).toEqual([{ routed: false }])
+  })
+
+  it('still turns where two bridges cross on the same level', () => {
+    const querySourceFeatures = vi.fn(() => [
+      { properties: { class: 'primary', brunnel: 'bridge' }, geometry: { type: 'LineString', coordinates: [[LNG0, LAT0], [LNG0 + 2 * STEP, LAT0]] } },
+      { properties: { class: 'primary', brunnel: 'bridge' }, geometry: { type: 'LineString', coordinates: [[LNG0 + STEP, LAT0 - STEP], [LNG0 + STEP, LAT0 + STEP]] } },
+    ])
+    const lines = collectRoadLines({ querySourceFeatures } as never)
+    expect(routeStops(lines, [A, [LNG0 + STEP, LAT0 + STEP]]).legs).toEqual([{ routed: true }])
+  })
 })
