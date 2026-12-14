@@ -19,6 +19,7 @@ import type { ExportChunkImage, ExportRenderer } from './exportEngine'
 import { ExportSession } from '../../../main/export/exportSession'
 import { buildLayerMapFromStyle } from './layerMapBuilder'
 import { createSatelliteStyle } from './satelliteBasemaps'
+import { MAX_RENDER_ZOOM } from './mapSettings'
 import type { ExportJobSpec } from '../../../main/export/exportSession'
 
 const { createChunkRenderer } = vi.hoisted(() => ({ createChunkRenderer: vi.fn() }))
@@ -512,6 +513,36 @@ describe('drawings in exports', () => {
     expect(drawingCalls).toEqual([{ pass: { type: 'drawing', id: 'p' }, col: 1, row: 1 }])
     expect(fakeApi.sendEmptyChunk).toHaveBeenCalledTimes(15)
     expect(fakeApi.sendEmptyChunk).toHaveBeenCalledWith('Drawing: Pin', 0, 0)
+  })
+
+  it('renders the next chunk for a pin whose big label reaches into it', async () => {
+    const { renderer, calls } = createFakeRenderer()
+    const plan = planChunks(BASE_BOUNDS, 8192)
+    const pin = pinDrawing({ id: 'p', name: 'Pin', at: chunkCenter(plan, 1, 1), label: 'A' })
+    await runExport(baseOpts({
+      mode: 'layered', renderer, longEdgePx: 8192,
+      drawings: [{ ...pin, style: { ...pin.style, size: 4, label: { ...pin.style.label, size: 200 } } }],
+    }))
+    expect(calls.filter(({ pass }) => pass.type === 'drawing')).toContainEqual({ pass: { type: 'drawing', id: 'p' }, col: 2, row: 1 })
+  })
+
+  it('keeps satellite drawings their on-screen size above the render zoom cap', async () => {
+    const { renderer } = createFakeRenderer()
+    createChunkRenderer.mockReturnValueOnce(renderer)
+    const style = createSatelliteStyle()
+    const bounds = { west: 0, south: 0, east: 0.00002, north: 0.00002 }
+    const plan = planChunks(bounds, 4096)
+    expect(plan.zoom).toBeGreaterThan(MAX_RENDER_ZOOM)
+    const cropZoom = plan.zoom - 3
+    await runExport(baseOpts({
+      style, layerMap: buildLayerMapFromStyle(style), bounds, longEdgePx: 4096, cropZoom,
+      drawings: [lineDrawing({ id: 'l', style: { ...lineDrawing().style, width: 3 } })],
+    }))
+    const { pixelRatio } = createChunkRenderer.mock.calls.at(-1)![0] as { pixelRatio: number }
+    const [rendered] = vi.mocked(renderer.ensureStyle).mock.calls[0]
+    const line = rendered.layers.find((layer) => layer.id.endsWith(':line') && drawingIdOf(layer) === 'l') as unknown as { paint: Record<string, number> }
+    // Output pixels = style pixels × pixel ratio; on screen the line was 3 px at cropZoom.
+    expect(line.paint['line-width'] * pixelRatio).toBeCloseTo(3 * 2 ** (plan.zoom - cropZoom))
   })
 
   it('renders both chunks for a drawing spanning a chunk edge', () => {
