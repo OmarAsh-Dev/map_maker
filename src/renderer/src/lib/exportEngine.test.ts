@@ -14,7 +14,8 @@ import type { PassKind } from './maskPasses'
 import { chunkNeedsDrawing, exportScaleFactor, runExport } from './exportEngine'
 import { lngLatToWorldPx, worldPxToLngLat } from './chunkPlan'
 import { drawingIdOf } from './drawings/layers'
-import { lineDrawing, pinDrawing } from './drawings/testFactories'
+import { curvedTextDrawing, lineDrawing, pinDrawing, textDrawing } from './drawings/testFactories'
+import { placeLetters } from './drawings/curvedText'
 import type { ExportChunkImage, ExportRenderer } from './exportEngine'
 import { ExportSession } from '../../../main/export/exportSession'
 import { buildLayerMapFromStyle } from './layerMapBuilder'
@@ -524,6 +525,42 @@ describe('drawings in exports', () => {
       drawings: [{ ...pin, style: { ...pin.style, size: 4, label: { ...pin.style.label, size: 200 } } }],
     }))
     expect(calls.filter(({ pass }) => pass.type === 'drawing')).toContainEqual({ pass: { type: 'drawing', id: 'p' }, col: 2, row: 1 })
+  })
+
+  it('lays out curved text at the zoom the export renders at', async () => {
+    const { renderer } = createFakeRenderer()
+    const curved = curvedTextDrawing({ id: 'c', text: 'Iran', points: [[0.01, 0.01], [0.03, 0.02]] })
+    await runExport(baseOpts({ renderer, cropZoom: 9, sizeScale: 2, drawings: [curved] }))
+    const [rendered] = vi.mocked(renderer.ensureStyle).mock.calls[0]
+    const source = rendered.sources['map-maker-drawing:c'] as { data: { features: { geometry: { coordinates: number[] } }[] } }
+    const expected = placeLetters(curved.points, curved.text, curved.style, 9, 2)
+    expect(source.data.features.map((f) => f.geometry.coordinates)).toEqual(expected.map((letter) => letter.at))
+  })
+
+  it('renders the next chunk for a banner whose shadow and tape reach into it', async () => {
+    const { renderer, calls } = createFakeRenderer()
+    const plan = planChunks(BASE_BOUNDS, 8192)
+    const half = plan.chunkPx / 2
+    // The letter alone stops short of the next chunk; its tape and shadow cross into it.
+    const size = (half - 64) * 0.8
+    const text = textDrawing({ id: 'b', text: 'A', at: chunkCenter(plan, 1, 1) })
+    await runExport(baseOpts({
+      mode: 'layered', renderer, longEdgePx: 8192,
+      drawings: [{ ...text, style: { ...text.style, size, haloWidth: 0, background: 'tape', shadow: { color: '#000000', opacity: 0.4, offsetX: 3, offsetY: 4, blur: 4 } } }],
+    }))
+    expect(calls.filter(({ pass }) => pass.type === 'drawing')).toContainEqual({ pass: { type: 'drawing', id: 'b' }, col: 2, row: 1 })
+  })
+
+  it('renders the chunk a curved text runs into past its curve', async () => {
+    const { renderer, calls } = createFakeRenderer()
+    const plan = planChunks(BASE_BOUNDS, 8192)
+    const [lng, lat] = chunkCenter(plan, 1, 1)
+    const curved = curvedTextDrawing({ id: 'c', text: 'ABCDEFGHIJ', points: [[lng, lat], [lng + 1e-6, lat]] })
+    await runExport(baseOpts({
+      mode: 'layered', renderer, longEdgePx: 8192,
+      drawings: [{ ...curved, style: { ...curved.style, size: plan.chunkPx / 8, letterSpacing: 1 } }],
+    }))
+    expect(calls.filter(({ pass }) => pass.type === 'drawing')).toContainEqual({ pass: { type: 'drawing', id: 'c' }, col: 2, row: 1 })
   })
 
   it('keeps satellite drawings their on-screen size above the render zoom cap', async () => {
