@@ -134,7 +134,26 @@ export function drawingImage(id: string): DrawingImage | null {
   return { width, height, data }
 }
 
+type ImageMap = Pick<MaplibreMap, 'hasImage' | 'addImage'>
+
+const ALL_IMAGE_IDS = [...Object.values(PIN_IMAGE_IDS), ARROW_IMAGE_ID, ...Object.values(BACKGROUND_IMAGE_IDS)]
+
+/**
+ * Adds the given drawing images the map doesn't have yet. Images must exist before a
+ * label using them is laid out: one supplied later (on styleimagemissing) stays missing
+ * from that label until the map lays it out again.
+ */
+export function addDrawingImages(map: ImageMap, ids: readonly string[] = ALL_IMAGE_IDS): void {
+  for (const id of ids) {
+    if (map.hasImage(id)) continue
+    const image = drawingImage(id)
+    if (image) map.addImage(id, image, { sdf: true, pixelRatio: 2, ...backgroundImageOptions(id) })
+  }
+}
+
 export function registerDrawingImages(map: Pick<MaplibreMap, 'on' | 'hasImage' | 'addImage'>): void {
+  // A new style starts without runtime images; add them all before its labels are laid out.
+  map.on('styledata', () => addDrawingImages(map))
   map.on('styleimagemissing', (event: { id: string }) => {
     if (map.hasImage(event.id)) return
     const image = drawingImage(event.id)

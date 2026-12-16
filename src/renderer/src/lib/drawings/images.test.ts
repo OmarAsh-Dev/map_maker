@@ -91,4 +91,22 @@ describe('registerDrawingImages', () => {
     expect(map.addImage).toHaveBeenCalledWith('map-maker-bg-tape', expect.objectContaining({ width: 64, height: 32 }),
       expect.objectContaining({ sdf: true, pixelRatio: 2, stretchX: expect.any(Array), stretchY: expect.any(Array), content: expect.any(Array) }))
   })
+
+  it('adds every drawing image as soon as a style loads, before any label is laid out', () => {
+    const listeners: Record<string, () => void> = {}
+    const added = new Set<string>()
+    const map = {
+      on: vi.fn((type: string, fn: () => void) => { listeners[type] = fn }),
+      hasImage: vi.fn((id: string) => added.has(id)),
+      addImage: vi.fn((id: string) => { added.add(id) }),
+    }
+    registerDrawingImages(map as never)
+    listeners.styledata()
+    expect([...added].sort()).toEqual([
+      'map-maker-arrow', 'map-maker-bg-box', 'map-maker-bg-tape', 'map-maker-pin-dot',
+      'map-maker-pin-pin', 'map-maker-pin-ring', 'map-maker-pin-square', 'map-maker-pin-star',
+    ])
+    listeners.styledata()
+    expect(map.addImage).toHaveBeenCalledTimes(8)
+  })
 })

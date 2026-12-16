@@ -1,10 +1,11 @@
 import type { GeoJSONSource, LayerSpecification, Map as MaplibreMap } from 'maplibre-gl'
 import { DRAWING_GLYPHS, DRAWING_PREFIX, drawingsNeedText, drawingLayers, drawingSourceData, drawingSourceId } from './layers'
 import type { Drawing } from './model'
+import { addDrawingImages } from './images'
 
 type SyncMap = Pick<MaplibreMap,
   | 'getStyle' | 'getLayer' | 'addLayer' | 'removeLayer' | 'moveLayer'
-  | 'getSource' | 'addSource' | 'removeSource' | 'setGlyphs' | 'getZoom'>
+  | 'getSource' | 'addSource' | 'removeSource' | 'setGlyphs' | 'getZoom' | 'hasImage' | 'addImage'>
 
 interface Applied {
   layers: Map<string, string>
@@ -58,6 +59,14 @@ function applyDrawings(map: SyncMap, drawings: Drawing[], sizeScale: number): vo
     else if (state.data.get(id) !== dataKey) source.setData(data)
     state.data.set(id, dataKey)
   }
+
+  // Images first: a label laid out before its image exists never shows it.
+  const images = new Set<string>()
+  for (const layer of wanted) {
+    const image = (layer as { layout?: Record<string, unknown> }).layout?.['icon-image']
+    if (typeof image === 'string') images.add(image)
+  }
+  addDrawingImages(map, [...images])
 
   for (const layer of wanted) {
     if (!map.getLayer(layer.id)) {

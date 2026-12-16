@@ -26,6 +26,9 @@ function fakeMap(initialStyle: StyleSpecification, { styleReady = true, tilesLoa
   return {
     isStyleLoaded: vi.fn(() => styleReady && tilesLoaded),
     getZoom: () => zoom,
+    images: new Set<string>(),
+    hasImage(id: string) { return this.images.has(id) },
+    addImage: vi.fn(function (this: { images: Set<string> }, id: string) { this.images.add(id) }),
     setZoom: (next: number) => { zoom = next },
     getStyle: () => styleReady
       ? ({ ...style, layers, sources: Object.fromEntries([...sources.keys()].map((id) => [id, {}])) })
@@ -120,5 +123,16 @@ describe('syncDrawings', () => {
     map.setZoom(11)
     syncDrawings(asMap(map), drawings, 1)
     expect(source.setData).toHaveBeenCalledTimes(1)
+  })
+
+  it("adds a drawing's images before its layers, so a tape shows the first time", () => {
+    const map = fakeMap(baseStyle)
+    const order: string[] = []
+    map.addImage.mockImplementation(function (this: { images: Set<string> }, id: string) { this.images.add(id); order.push(`image ${id}`) })
+    map.addLayer.mockImplementation((layer: { id: string }) => { order.push(`layer ${layer.id}`) })
+    const banner = textDrawing({ id: 'b' })
+    syncDrawings(asMap(map), [{ ...banner, style: { ...banner.style, background: 'tape' } }], 1)
+    expect(order.indexOf('image map-maker-bg-tape')).toBeGreaterThan(-1)
+    expect(order.indexOf('image map-maker-bg-tape')).toBeLessThan(order.indexOf('layer map-maker-drawing:b:text'))
   })
 })
