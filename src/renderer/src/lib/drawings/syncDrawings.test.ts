@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
-import { syncDrawings } from './syncDrawings'
+import { replaceCurvedText, syncDrawings } from './syncDrawings'
 import { DRAWING_GLYPHS, isDrawingLayer, withDrawings } from './layers'
 import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, textDrawing } from './testFactories'
 
@@ -134,5 +134,23 @@ describe('syncDrawings', () => {
     syncDrawings(asMap(map), [{ ...banner, style: { ...banner.style, background: 'tape' } }], 1)
     expect(order.indexOf('image map-maker-bg-tape')).toBeGreaterThan(-1)
     expect(order.indexOf('image map-maker-bg-tape')).toBeLessThan(order.indexOf('layer map-maker-drawing:b:text'))
+  })
+
+  it('on zoom, places only the curved text again and leaves other drawings alone', () => {
+    const map = fakeMap(baseStyle)
+    const route = lineDrawing({ id: 'r' })
+    const curve = curvedTextDrawing({ id: 'c', text: 'Iran', points: [[50, 30], [60, 30]] })
+    syncDrawings(asMap(map), [route, curve], 1)
+    map.addLayer.mockClear()
+    map.removeLayer.mockClear()
+    map.setZoom(11)
+    replaceCurvedText(asMap(map), [route, curve], 1)
+    expect(map.getSource('map-maker-drawing:c')!.setData).toHaveBeenCalledTimes(1)
+    expect(map.getSource('map-maker-drawing:r')!.setData).not.toHaveBeenCalled()
+    expect(map.addLayer).not.toHaveBeenCalled()
+    expect(map.removeLayer).not.toHaveBeenCalled()
+    // The next full sync sees the letters as already applied.
+    syncDrawings(asMap(map), [route, curve], 1)
+    expect(map.getSource('map-maker-drawing:c')!.setData).toHaveBeenCalledTimes(1)
   })
 })

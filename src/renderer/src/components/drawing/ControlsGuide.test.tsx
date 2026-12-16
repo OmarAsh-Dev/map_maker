@@ -56,6 +56,14 @@ describe('Controls guide', () => {
     expect(s().sidebarTab).toBe('controls')
   })
 
+  it('tool keys work on an Arabic keyboard too', () => {
+    render(<DrawingToolbar />)
+    fireEvent.keyDown(window, { key: 'ل', code: 'KeyG' })
+    expect(s().tool).toBe('polygon')
+    fireEvent.keyDown(window, { key: 'ق', code: 'KeyV' })
+    expect(s().tool).toBe('select')
+  })
+
   it('the ? key in a text box types a ?', async () => {
     const user = userEvent.setup()
     render(<><input aria-label="Search" /><DrawingToolbar /></>)

@@ -52,7 +52,8 @@ export default function DrawingToolbar() {
         if (useDrawingStore.getState().tool !== 'select') setTool('select')
         return
       }
-      const match = TOOLS.find(({ key }) => key === event.key.toLowerCase())
+      // The physical key too, so the keys work on other keyboard layouts (e.g. Arabic).
+      const match = TOOLS.find(({ key }) => key === event.key.toLowerCase() || event.code === `Key${key.toUpperCase()}`)
       if (!match || (match.tool === 'route' && !routable)) return
       setTool(match.tool)
     }

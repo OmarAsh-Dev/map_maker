@@ -30,6 +30,26 @@ export function syncDrawings(map: SyncMap, drawings: Drawing[], sizeScale: numbe
   }
 }
 
+/**
+ * Places curved text's letters again for the map's current zoom. Only their source data
+ * changes, so this is cheap enough to run while the map zooms.
+ */
+export function replaceCurvedText(map: SyncMap, drawings: Drawing[], sizeScale: number): void {
+  const state = applied.get(map)
+  if (!state || !map.getStyle()) return
+  for (const drawing of drawings) {
+    if (drawing.kind !== 'curvedText' || drawing.hidden) continue
+    const id = drawingSourceId(drawing.id)
+    const source = map.getSource(id) as GeoJSONSource | undefined
+    if (!source) continue
+    const data = drawingSourceData(drawing, { zoom: map.getZoom(), scale: sizeScale })
+    const dataKey = JSON.stringify(data)
+    if (state.data.get(id) === dataKey) continue
+    source.setData(data)
+    state.data.set(id, dataKey)
+  }
+}
+
 function applyDrawings(map: SyncMap, drawings: Drawing[], sizeScale: number): void {
   if (!map.getStyle()?.glyphs && drawingsNeedText(drawings)) map.setGlyphs(DRAWING_GLYPHS)
   const style = map.getStyle()
