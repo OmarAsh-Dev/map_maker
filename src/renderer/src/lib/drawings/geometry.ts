@@ -59,6 +59,7 @@ function drawingPoints(drawing: Drawing): LngLat[] {
     case 'pin':
       return [drawing.at]
     case 'line':
+    case 'curvedText':
       return drawing.points
     case 'route':
       return [...drawing.path, ...drawing.stops]

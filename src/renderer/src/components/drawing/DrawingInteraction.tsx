@@ -35,6 +35,7 @@ function toLngLat(event: MapPointerEvent): LngLat {
 
 const DEFAULT_STYLES: Record<DrawingKind, Drawing['style']> = {
   text: DEFAULT_TEXT_STYLE,
+  curvedText: DEFAULT_TEXT_STYLE,
   pin: DEFAULT_PIN_STYLE,
   line: DEFAULT_STROKE_STYLE,
   route: DEFAULT_STROKE_STYLE,

@@ -11,6 +11,7 @@ export function translateDrawing(drawing: Drawing, dLng: number, dLat: number): 
       return { ...drawing, at: move(drawing.at) }
     case 'line':
     case 'polygon':
+    case 'curvedText':
       return { ...drawing, points: drawing.points.map(move) }
     case 'rectangle':
       return { ...drawing, corners: [move(drawing.corners[0]), move(drawing.corners[1])] }
@@ -23,13 +24,13 @@ export function translateDrawing(drawing: Drawing, dLng: number, dLat: number): 
 
 /** The points a user drags one by one: line and polygon vertices, route stops. */
 export function vertexList(drawing: Drawing): LngLat[] {
-  if (drawing.kind === 'line' || drawing.kind === 'polygon') return drawing.points
+  if (drawing.kind === 'line' || drawing.kind === 'polygon' || drawing.kind === 'curvedText') return drawing.points
   if (drawing.kind === 'route') return drawing.stops
   return []
 }
 
 function withVertices(drawing: Drawing, vertices: LngLat[]): Drawing {
-  if (drawing.kind === 'line' || drawing.kind === 'polygon') return { ...drawing, points: vertices }
+  if (drawing.kind === 'line' || drawing.kind === 'polygon' || drawing.kind === 'curvedText') return { ...drawing, points: vertices }
   if (drawing.kind === 'route') return { ...drawing, stops: vertices }
   return drawing
 }

@@ -55,3 +55,10 @@ export function routeDrawing(opts: Base & { stops?: LngLat[]; path?: LngLat[]; l
     style: opts.style ?? DEFAULT_STROKE_STYLE,
   }
 }
+
+export function curvedTextDrawing(opts: Base & Partial<Pick<Of<'curvedText'>, 'points' | 'text' | 'style'>> = {}): Of<'curvedText'> {
+  return {
+    ...base(opts, 'Curved text 1'), kind: 'curvedText', points: opts.points ?? [[0, 0], [1, 0], [2, 1]],
+    text: opts.text ?? 'Label', style: opts.style ?? DEFAULT_TEXT_STYLE,
+  }
+}

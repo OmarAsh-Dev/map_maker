@@ -87,6 +87,9 @@ export function drawingSourceData(drawing: Drawing): FeatureCollection {
       features.push(...routeFeatures(drawing))
       if (drawing.style.arrow) features.push(arrowFeature(drawing.path))
       break
+    case 'curvedText':
+      // Letter features come with curved-text placement (Task 4).
+      break
     default:
       features.push(feature({ type: 'Polygon', coordinates: [areaRing(drawing)] }, { role: 'main' }))
   }
@@ -227,6 +230,9 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
       }
       break
     }
+    case 'curvedText':
+      // Letters are placed in Task 4 (curved text).
+      break
     default: {
       const { style } = drawing
       add({

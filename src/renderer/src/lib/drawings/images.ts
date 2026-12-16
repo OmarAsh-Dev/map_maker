@@ -6,6 +6,7 @@ export const PIN_IMAGE_IDS: Record<PinShape, string> = {
   dot: 'map-maker-pin-dot',
   ring: 'map-maker-pin-ring',
   square: 'map-maker-pin-square',
+  star: 'map-maker-pin-star',
 }
 
 export const ARROW_IMAGE_ID = 'map-maker-arrow'

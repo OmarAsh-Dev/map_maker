@@ -196,6 +196,7 @@ export default function DrawingStylePanel() {
   let fields: ReactNode
   switch (drawing.kind) {
     case 'text':
+    case 'curvedText':
       fields = (
         <>
           <TextContent drawing={drawing} field="text" label="Text" />

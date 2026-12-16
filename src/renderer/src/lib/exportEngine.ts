@@ -83,6 +83,7 @@ function drawingReachPx(drawing: Drawing): number {
   }
   switch (drawing.kind) {
     case 'text':
+    case 'curvedText':
       return textReach(drawing.text, drawing.style.size, drawing.style.haloWidth)
     case 'pin': {
       const icon = 32 * drawing.style.size

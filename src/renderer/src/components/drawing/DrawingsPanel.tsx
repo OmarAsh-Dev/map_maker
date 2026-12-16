@@ -7,6 +7,7 @@ import DrawingStylePanel from './DrawingStylePanel'
 
 const KIND_ICONS: Record<DrawingKind, string> = {
   text: 'T',
+  curvedText: '⌒',
   pin: '📍',
   line: '╱',
   polygon: '▱',
