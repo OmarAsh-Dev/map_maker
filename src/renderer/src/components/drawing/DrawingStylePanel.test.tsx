@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import DrawingStylePanel from './DrawingStylePanel'
 import { useDrawingStore } from '../../stores/drawingStore'
-import { circleDrawing, lineDrawing, pinDrawing, textDrawing } from '../../lib/drawings/testFactories'
+import { circleDrawing, curvedTextDrawing, lineDrawing, pinDrawing, textDrawing } from '../../lib/drawings/testFactories'
+import { CITY_PRESET, TEXT_PRESETS } from '../../lib/drawings/presets'
 
 const s = () => useDrawingStore.getState()
 
@@ -89,5 +90,53 @@ describe('DrawingStylePanel', () => {
     render(<DrawingStylePanel />)
     await user.click(screen.getByRole('button', { name: 'Delete' }))
     expect(s().drawings).toHaveLength(0)
+  })
+
+  it('applies the Banner preset in one undo step', async () => {
+    const user = userEvent.setup()
+    addAndSelect(textDrawing({ id: 't', text: 'Iran', at: [53, 32] }))
+    const before = s().drawings[0].style
+    render(<DrawingStylePanel />)
+    await user.click(screen.getByRole('button', { name: 'Banner' }))
+    expect(s().drawings[0]).toMatchObject({ text: 'Iran', at: [53, 32], style: TEXT_PRESETS[2].style })
+    s().undo()
+    expect(s().drawings[0].style).toEqual(before)
+  })
+
+  it('City preset puts the label above a dot', async () => {
+    const user = userEvent.setup()
+    addAndSelect(pinDrawing({ id: 'p', label: 'Tehran' }))
+    render(<DrawingStylePanel />)
+    await user.click(screen.getByRole('button', { name: 'City' }))
+    expect(s().drawings[0]).toMatchObject({ label: 'Tehran', style: CITY_PRESET })
+    expect((screen.getByLabelText('Label position') as HTMLSelectElement).value).toBe('above')
+    expect(screen.getByRole('option', { name: 'Star' })).toBeTruthy()
+  })
+
+  it('turns on a shadow and edits its blur', async () => {
+    const user = userEvent.setup()
+    addAndSelect(textDrawing({ id: 't' }))
+    render(<DrawingStylePanel />)
+    expect(screen.queryByLabelText('Shadow blur')).toBeNull()
+    await user.click(screen.getByLabelText('Shadow'))
+    expect(s().drawings[0].style).toMatchObject({ shadow: { color: '#000000', blur: 3 } })
+    fireEvent.change(screen.getByLabelText('Shadow blur'), { target: { value: '8' } })
+    expect(s().drawings[0].style).toMatchObject({ shadow: { blur: 8 } })
+    await user.click(screen.getByLabelText('All capitals'))
+    expect(s().drawings[0].style).toMatchObject({ uppercase: true })
+    await user.selectOptions(screen.getByLabelText('Background'), 'Tape')
+    expect(s().drawings[0].style).toMatchObject({ background: 'tape' })
+    expect(screen.getByLabelText('Background color')).toBeTruthy()
+  })
+
+  it('curved text has no background or rotation controls', () => {
+    addAndSelect(curvedTextDrawing({ id: 'c' }))
+    render(<DrawingStylePanel />)
+    expect(screen.getByLabelText('All capitals')).toBeTruthy()
+    expect(screen.getByLabelText('Letter spacing')).toBeTruthy()
+    expect(screen.queryByLabelText('Background')).toBeNull()
+    expect(screen.queryByLabelText('Rotation')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Country' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Banner' })).toBeNull()
   })
 })

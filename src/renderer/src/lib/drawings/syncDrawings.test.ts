@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
-import { syncDrawings } from './syncDrawings'
+import { replaceCurvedText, syncDrawings } from './syncDrawings'
 import { DRAWING_GLYPHS, isDrawingLayer, withDrawings } from './layers'
-import { lineDrawing, pinDrawing, polygonDrawing, textDrawing } from './testFactories'
+import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, textDrawing } from './testFactories'
 
 const baseStyle = {
   version: 8,
@@ -19,11 +19,17 @@ type Layer = { id: string; metadata?: unknown }
  */
 function fakeMap(initialStyle: StyleSpecification, { styleReady = true, tilesLoaded = true } = {}) {
   let style = initialStyle
+  let zoom = 10
   let layers: Layer[] = style.layers.map((layer) => ({ ...layer }))
   const sources = new Map<string, { setData: ReturnType<typeof vi.fn> }>()
   const check = () => { if (!styleReady) throw new Error('Style is not done loading.') }
   return {
     isStyleLoaded: vi.fn(() => styleReady && tilesLoaded),
+    getZoom: () => zoom,
+    images: new Set<string>(),
+    hasImage(id: string) { return this.images.has(id) },
+    addImage: vi.fn(function (this: { images: Set<string> }, id: string) { this.images.add(id) }),
+    setZoom: (next: number) => { zoom = next },
     getStyle: () => styleReady
       ? ({ ...style, layers, sources: Object.fromEntries([...sources.keys()].map((id) => [id, {}])) })
       : undefined,
@@ -54,10 +60,10 @@ describe('syncDrawings', () => {
     const map = fakeMap(baseStyle)
     const list = [pinDrawing({ id: 'p' }), lineDrawing({ id: 'l' }), polygonDrawing({ id: 'a' })]
     syncDrawings(asMap(map), list, 1)
-    expect(map.layerIds()).toEqual(withDrawings(baseStyle, list, 1).layers.map((layer) => layer.id))
+    expect(map.layerIds()).toEqual(withDrawings(baseStyle, list, 1, 10).layers.map((layer) => layer.id))
     const reordered = [list[2], list[0], list[1]]
     syncDrawings(asMap(map), reordered, 1)
-    expect(map.layerIds()).toEqual(withDrawings(baseStyle, reordered, 1).layers.map((layer) => layer.id))
+    expect(map.layerIds()).toEqual(withDrawings(baseStyle, reordered, 1, 10).layers.map((layer) => layer.id))
   })
 
   it('updates data in place and removes drawings no longer listed', () => {
@@ -105,5 +111,46 @@ describe('syncDrawings', () => {
     syncDrawings(asMap(map), [textDrawing({ id: 't' })], 1)
     expect(map.setGlyphs).toHaveBeenCalledWith(DRAWING_GLYPHS)
     expect(map.layerIds()).toContain('map-maker-drawing:t:text')
+  })
+
+  it('re-places curved text when the map zooms', () => {
+    const map = fakeMap(baseStyle)
+    const drawings = [curvedTextDrawing({ id: 'c', text: 'Iran', points: [[50, 30], [60, 30]] })]
+    syncDrawings(asMap(map), drawings, 1)
+    const source = map.getSource('map-maker-drawing:c')!
+    syncDrawings(asMap(map), drawings, 1)
+    expect(source.setData).not.toHaveBeenCalled()
+    map.setZoom(11)
+    syncDrawings(asMap(map), drawings, 1)
+    expect(source.setData).toHaveBeenCalledTimes(1)
+  })
+
+  it("adds a drawing's images before its layers, so a tape shows the first time", () => {
+    const map = fakeMap(baseStyle)
+    const order: string[] = []
+    map.addImage.mockImplementation(function (this: { images: Set<string> }, id: string) { this.images.add(id); order.push(`image ${id}`) })
+    map.addLayer.mockImplementation((layer: { id: string }) => { order.push(`layer ${layer.id}`) })
+    const banner = textDrawing({ id: 'b' })
+    syncDrawings(asMap(map), [{ ...banner, style: { ...banner.style, background: 'tape' } }], 1)
+    expect(order.indexOf('image map-maker-bg-tape')).toBeGreaterThan(-1)
+    expect(order.indexOf('image map-maker-bg-tape')).toBeLessThan(order.indexOf('layer map-maker-drawing:b:text'))
+  })
+
+  it('on zoom, places only the curved text again and leaves other drawings alone', () => {
+    const map = fakeMap(baseStyle)
+    const route = lineDrawing({ id: 'r' })
+    const curve = curvedTextDrawing({ id: 'c', text: 'Iran', points: [[50, 30], [60, 30]] })
+    syncDrawings(asMap(map), [route, curve], 1)
+    map.addLayer.mockClear()
+    map.removeLayer.mockClear()
+    map.setZoom(11)
+    replaceCurvedText(asMap(map), [route, curve], 1)
+    expect(map.getSource('map-maker-drawing:c')!.setData).toHaveBeenCalledTimes(1)
+    expect(map.getSource('map-maker-drawing:r')!.setData).not.toHaveBeenCalled()
+    expect(map.addLayer).not.toHaveBeenCalled()
+    expect(map.removeLayer).not.toHaveBeenCalled()
+    // The next full sync sees the letters as already applied.
+    syncDrawings(asMap(map), [route, curve], 1)
+    expect(map.getSource('map-maker-drawing:c')!.setData).toHaveBeenCalledTimes(1)
   })
 })

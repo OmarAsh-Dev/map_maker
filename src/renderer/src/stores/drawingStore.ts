@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import type { StoreApi, UseBoundStore } from 'zustand'
 import type { Drawing, DrawingKind } from '../lib/drawings/model'
 
-export type Tool = 'select' | 'text' | 'pin' | 'line' | 'polygon' | 'rectangle' | 'circle' | 'route'
-export type SidebarTab = 'style' | 'draw'
+export type Tool = 'select' | 'text' | 'curvedText' | 'pin' | 'line' | 'polygon' | 'rectangle' | 'circle' | 'route'
+export type SidebarTab = 'style' | 'draw' | 'controls'
 
 const MAX_HISTORY = 100
 
@@ -13,6 +13,8 @@ export interface DrawingStore {
   selectedId: string | null
   tool: Tool
   sidebarTab: SidebarTab
+  /** Counts requests to show the controls guide, so a collapsed sidebar can open for each one. */
+  controlsRequests: number
   lastStyles: Partial<Record<DrawingKind, Drawing['style']>>
   revision: number
   savedRevision: number
@@ -20,6 +22,8 @@ export interface DrawingStore {
   future: Drawing[][]
   setTool(tool: Tool): void
   setSidebarTab(tab: SidebarTab): void
+  /** Shows the controls guide (the ? key or button). */
+  showControls(): void
   select(id: string | null): void
   add(drawing: Drawing): void
   update(id: string, patch: Partial<Drawing>, opts?: { transient?: boolean }): void
@@ -58,13 +62,19 @@ export const useDrawingStore: UseBoundStore<StoreApi<DrawingStore>> = create<Dra
     selectedId: null,
     tool: 'select',
     sidebarTab: 'style',
+    controlsRequests: 0,
     lastStyles: {},
     revision: 0,
     savedRevision: 0,
     past: [],
     future: [],
-    setTool: (tool) => set(tool === 'select' ? { tool } : { tool, sidebarTab: 'draw', selectedId: null }),
+    // Picking a tool shows the Draw tab, unless the Controls tab is open: it's read while drawing.
+    setTool: (tool) =>
+      set(tool === 'select' ? { tool } : {
+        tool, selectedId: null, sidebarTab: get().sidebarTab === 'controls' ? 'controls' : 'draw',
+      }),
     setSidebarTab: (tab) => set({ sidebarTab: tab }),
+    showControls: () => set({ sidebarTab: 'controls', controlsRequests: get().controlsRequests + 1 }),
     select: (id) => set(id === null ? { selectedId: null } : { selectedId: id, sidebarTab: 'draw' }),
     add: (drawing) => {
       commit([drawing, ...get().drawings], {

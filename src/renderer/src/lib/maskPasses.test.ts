@@ -135,7 +135,7 @@ describe('drawing passes', () => {
   const styleWithDrawings = withDrawings(baseStyle, [
     pinDrawing({ id: 'a', at: [0, 0] }),
     lineDrawing({ id: 'b', points: [[0, 0], [1, 1]] }),
-  ], 1)
+  ], 1, 10)
 
   function visibleDrawingLayers(style: StyleSpecification): string[] {
     return style.layers

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { insertVertex, moveVertex, removeVertex, translateDrawing, vertexList } from './edit'
-import { circleDrawing, lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing } from './testFactories'
+import { circleDrawing, curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing } from './testFactories'
 
 describe('translateDrawing', () => {
   it('moves points, centers and corners by the same delta', () => {
@@ -41,5 +41,17 @@ describe('vertex edits', () => {
   it('will not remove a vertex below the minimum', () => {
     expect(removeVertex(polygonDrawing({ points: [[0, 0], [1, 0], [1, 1]] }), 0)).toBeNull()
     expect(removeVertex(lineDrawing({ points: [[0, 0], [1, 0]] }), 0)).toBeNull()
+  })
+})
+
+describe('curved text edits', () => {
+  it('edits its points like a line', () => {
+    const curved = curvedTextDrawing({ points: [[0, 0], [1, 0], [2, 0]] })
+    expect(vertexList(curved)).toEqual([[0, 0], [1, 0], [2, 0]])
+    expect(moveVertex(curved, 1, [1, 1])).toMatchObject({ points: [[0, 0], [1, 1], [2, 0]] })
+    expect(insertVertex(curved, 0, [0.5, 0])).toMatchObject({ points: [[0, 0], [0.5, 0], [1, 0], [2, 0]] })
+    expect(removeVertex(curved, 1)).toMatchObject({ points: [[0, 0], [2, 0]] })
+    expect(removeVertex(curvedTextDrawing({ points: [[0, 0], [1, 0]] }), 0)).toBeNull()
+    expect(translateDrawing(curved, 1, 2)).toMatchObject({ points: [[1, 2], [2, 2], [3, 2]] })
   })
 })

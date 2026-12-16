@@ -1,8 +1,18 @@
 export type LngLat = [number, number]
-export type DrawingKind = 'text' | 'pin' | 'line' | 'polygon' | 'rectangle' | 'circle' | 'route'
+export type DrawingKind = 'text' | 'curvedText' | 'pin' | 'line' | 'polygon' | 'rectangle' | 'circle' | 'route'
 export type Dash = 'none' | 'dashed' | 'dotted'
 export type FontWeight = 'regular' | 'bold' | 'italic'
-export type PinShape = 'pin' | 'dot' | 'ring' | 'square'
+export type PinShape = 'pin' | 'dot' | 'ring' | 'square' | 'star'
+export type TextBackground = 'none' | 'tape' | 'box'
+export type LabelPosition = 'right' | 'above'
+
+export interface TextShadow {
+  color: string
+  opacity: number
+  offsetX: number
+  offsetY: number
+  blur: number
+}
 
 export interface TextStyle {
   font: FontWeight
@@ -11,6 +21,14 @@ export interface TextStyle {
   haloColor: string
   haloWidth: number
   opacity: number
+  uppercase: boolean
+  /** Extra space between letters, in ems. */
+  letterSpacing: number
+  /** Degrees clockwise; text drawings only. */
+  rotation: number
+  shadow: TextShadow | null
+  background: TextBackground
+  backgroundColor: string
 }
 
 export interface StrokeStyle {
@@ -33,6 +51,7 @@ export interface PinStyle {
   shape: PinShape
   color: string
   size: number
+  labelPosition: LabelPosition
   label: TextStyle
 }
 
@@ -50,6 +69,7 @@ interface DrawingBase {
 
 export type Drawing = DrawingBase & (
   | { kind: 'text'; at: LngLat; text: string; style: TextStyle }
+  | { kind: 'curvedText'; points: LngLat[]; text: string; style: TextStyle }
   | { kind: 'pin'; at: LngLat; label: string; style: PinStyle }
   | { kind: 'line'; points: LngLat[]; style: StrokeStyle }
   | { kind: 'polygon'; points: LngLat[]; style: AreaStyle }
@@ -67,6 +87,12 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
   haloColor: '#ffffff',
   haloWidth: 2,
   opacity: 1,
+  uppercase: false,
+  letterSpacing: 0,
+  rotation: 0,
+  shadow: null,
+  background: 'none',
+  backgroundColor: '#f5f532',
 }
 
 export const DEFAULT_STROKE_STYLE: StrokeStyle = {
@@ -89,11 +115,13 @@ export const DEFAULT_PIN_STYLE: PinStyle = {
   shape: 'pin',
   color: ACCENT_COLOR,
   size: 1,
+  labelPosition: 'right',
   label: DEFAULT_TEXT_STYLE,
 }
 
 export const KIND_NAMES: Record<DrawingKind, string> = {
   text: 'Text',
+  curvedText: 'Curved text',
   pin: 'Pin',
   line: 'Line',
   polygon: 'Area',
@@ -115,7 +143,9 @@ export function nextDrawingName(kind: DrawingKind, existing: Drawing[]): string 
 }
 
 export function displayName(drawing: Drawing): string {
-  if (drawing.kind === 'text' && !drawing.named) return drawing.text.trim() || 'Text'
+  if ((drawing.kind === 'text' || drawing.kind === 'curvedText') && !drawing.named) {
+    return drawing.text.trim() || KIND_NAMES[drawing.kind]
+  }
   return drawing.name
 }
 
@@ -151,11 +181,24 @@ function checkPoints(value: unknown, min: number): void {
 
 const DASHES: readonly unknown[] = ['none', 'dashed', 'dotted']
 const FONTS: readonly unknown[] = ['regular', 'bold', 'italic']
-const SHAPES: readonly unknown[] = ['pin', 'dot', 'ring', 'square']
+const SHAPES: readonly unknown[] = ['pin', 'dot', 'ring', 'square', 'star']
+const BACKGROUNDS: readonly unknown[] = ['none', 'tape', 'box']
+const POSITIONS: readonly unknown[] = ['right', 'above']
+
+/** A field saved files may lack: missing is fine, anything else must pass the check. */
+const optional = (value: unknown, check: (v: unknown) => boolean) => value === undefined || check(value)
+
+function isShadow(value: unknown): boolean {
+  return value === null || (isRecord(value) && isColor(value.color) && isNum(value.opacity) &&
+    isNum(value.offsetX) && isNum(value.offsetY) && isNum(value.blur))
+}
 
 function checkText(style: unknown): void {
   if (!isRecord(style) || !FONTS.includes(style.font) || !isNum(style.size) || !isColor(style.color) ||
       !isColor(style.haloColor) || !isNum(style.haloWidth) || !isNum(style.opacity)) fail()
+  if (!optional(style.uppercase, (v) => typeof v === 'boolean') || !optional(style.letterSpacing, isNum) ||
+      !optional(style.rotation, isNum) || !optional(style.shadow, isShadow) ||
+      !optional(style.background, (v) => BACKGROUNDS.includes(v)) || !optional(style.backgroundColor, isColor)) fail()
 }
 
 function checkStroke(style: unknown): void {
@@ -178,11 +221,17 @@ function checkDrawing(value: unknown): void {
       if (typeof value.text !== 'string') fail()
       checkText(value.style)
       return
+    case 'curvedText':
+      checkPoints(value.points, 2)
+      if (typeof value.text !== 'string') fail()
+      checkText(value.style)
+      return
     case 'pin': {
       checkLngLat(value.at)
       if (typeof value.label !== 'string') fail()
       const style = value.style
-      if (!isRecord(style) || !SHAPES.includes(style.shape) || !isColor(style.color) || !isNum(style.size)) fail()
+      if (!isRecord(style) || !SHAPES.includes(style.shape) || !isColor(style.color) || !isNum(style.size) ||
+          !optional(style.labelPosition, (v) => POSITIONS.includes(v))) fail()
       checkText(style.label)
       return
     }
@@ -220,7 +269,20 @@ function checkDrawing(value: unknown): void {
   }
 }
 
-export function validateDrawings(value: unknown): asserts value is Drawing[] {
+function withDefaults(drawing: Drawing): Drawing {
+  const text = (style: TextStyle): TextStyle => ({ ...DEFAULT_TEXT_STYLE, ...style })
+  if (drawing.kind === 'text' || drawing.kind === 'curvedText') return { ...drawing, style: text(drawing.style) }
+  if (drawing.kind === 'pin') {
+    return { ...drawing, style: { ...DEFAULT_PIN_STYLE, ...drawing.style, label: text(drawing.style.label) } }
+  }
+  return drawing
+}
+
+/**
+ * Checks drawings read from a file and returns them with fields added since
+ * the file was saved filled from the defaults. Throws "Invalid drawing data.".
+ */
+export function normalizeDrawings(value: unknown): Drawing[] {
   if (!Array.isArray(value)) fail()
   const ids = new Set<string>()
   for (const drawing of value) {
@@ -229,4 +291,5 @@ export function validateDrawings(value: unknown): asserts value is Drawing[] {
     if (ids.has(id)) fail()
     ids.add(id)
   }
+  return (value as Drawing[]).map(withDefaults)
 }

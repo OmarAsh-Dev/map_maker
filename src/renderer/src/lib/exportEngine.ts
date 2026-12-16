@@ -10,7 +10,7 @@ import { styleForRendering } from './styleMap'
 import { drawingBounds } from './drawings/geometry'
 import { withDrawings } from './drawings/layers'
 import { displayName } from './drawings/model'
-import type { Drawing } from './drawings/model'
+import type { Drawing, TextStyle } from './drawings/model'
 
 const FLAT_GROUP = 'Flat'
 const LARGE_EXPORT_EDGE_PX = 8192
@@ -74,22 +74,27 @@ export function chunkNeedsDrawing(
 
 /** The largest size in style pixels a drawing reaches past its points. */
 function drawingReachPx(drawing: Drawing): number {
-  // Text wraps at 10 ems, so long lines also add rows; count generously in both directions.
-  const textReach = (text: string, size: number, halo: number) => {
+  // Labels don't wrap; count the longest line and the line count generously in both directions.
+  const textReach = (text: string, style: TextStyle) => {
     const lines = text.split('\n')
     const longest = Math.max(1, ...lines.map((line) => line.length))
-    const rows = lines.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 10)), 0)
-    return halo + size * Math.max(longest, 1.2 * rows)
+    const shadow = style.shadow ? Math.max(Math.abs(style.shadow.offsetX), Math.abs(style.shadow.offsetY)) + style.shadow.blur : 0
+    const background = style.background === 'none' ? 0 : 0.6 * style.size
+    return style.haloWidth + shadow + background +
+      style.size * Math.max(longest * (1 + style.letterSpacing), 1.2 * lines.length)
   }
   switch (drawing.kind) {
     case 'text':
-      return textReach(drawing.text, drawing.style.size, drawing.style.haloWidth)
+      return textReach(drawing.text, drawing.style)
+    case 'curvedText':
+      // Letters are centred on the curve and may run past its ends: the whole text length covers that.
+      return textReach(drawing.text.replace(/\n/g, ' '), drawing.style)
     case 'pin': {
       const icon = 32 * drawing.style.size
       if (!drawing.label) return icon
-      const { size, haloWidth } = drawing.style.label
-      // The label starts 1.2 × pin size ems to the right of the pin and sits up to 1 em higher.
-      return icon + (1.2 * drawing.style.size + 1) * size + textReach(drawing.label, size, haloWidth)
+      const { size } = drawing.style.label
+      // The label starts 1.2 × pin size ems to the right of the pin (or sits above it) and up to 1 em higher.
+      return icon + (2.2 * drawing.style.size + 1) * size + textReach(drawing.label, drawing.style.label)
     }
     case 'line':
     case 'route':
@@ -177,7 +182,8 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
   // Satellite plates render at factor 1, so drawings are enlarged in the style instead.
   // The pixel ratio covers referenceZoom → plan zoom; the style covers the crop zoom → referenceZoom.
   const drawingScale = opts.sizeScale * (satelliteOnly ? exportScaleFactor(referenceZoom ?? plan.zoom, opts.cropZoom) : 1)
-  const style = withDrawings(mapStyle, opts.drawings, drawingScale)
+  // Curved text is laid out where the export renders: the reference zoom, in style pixels times drawingScale.
+  const style = withDrawings(mapStyle, opts.drawings, drawingScale, referenceZoom ?? plan.zoom)
   const groups = opts.mode === 'flat' ? [] : exportGroups(opts.layerMap, mapStyle)
   const passes = computePasses(opts.mode, groups)
   const groupEntries = flattenGroupsForExport(groups, opts.container === 'png-folder')

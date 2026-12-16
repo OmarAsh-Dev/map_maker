@@ -7,7 +7,7 @@ import type { CropBounds } from '../renderer/src/lib/chunkPlan'
 import { ASPECT_RATIO_PRESETS, BASEMAP_STYLES, MAX_DETAIL_LEVEL, RETIRED_BASEMAPS } from '../renderer/src/lib/mapSettings'
 import type { AspectRatioId } from '../renderer/src/lib/mapSettings'
 import { validatePresetStyle } from './presets'
-import { validateDrawings } from '../renderer/src/lib/drawings/model'
+import { normalizeDrawings } from '../renderer/src/lib/drawings/model'
 import type { Drawing } from '../renderer/src/lib/drawings/model'
 
 export interface MapArea {
@@ -65,7 +65,8 @@ function validateMapArea(value: unknown): asserts value is MapArea {
   }
   if (!isRecord(style)) throw new Error('The map area is missing its style.')
   validatePresetStyle(JSON.stringify(style))
-  if (value.drawings !== undefined) validateDrawings(value.drawings)
+  // Older files lack newer drawing fields; fill them in so the app sees complete drawings.
+  if (value.drawings !== undefined) value.drawings = normalizeDrawings(value.drawings)
 }
 
 export function parseMapArea(json: string): MapArea {

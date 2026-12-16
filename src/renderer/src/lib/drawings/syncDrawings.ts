@@ -1,10 +1,11 @@
 import type { GeoJSONSource, LayerSpecification, Map as MaplibreMap } from 'maplibre-gl'
 import { DRAWING_GLYPHS, DRAWING_PREFIX, drawingsNeedText, drawingLayers, drawingSourceData, drawingSourceId } from './layers'
 import type { Drawing } from './model'
+import { addDrawingImages } from './images'
 
 type SyncMap = Pick<MaplibreMap,
   | 'getStyle' | 'getLayer' | 'addLayer' | 'removeLayer' | 'moveLayer'
-  | 'getSource' | 'addSource' | 'removeSource' | 'setGlyphs'>
+  | 'getSource' | 'addSource' | 'removeSource' | 'setGlyphs' | 'getZoom' | 'hasImage' | 'addImage'>
 
 interface Applied {
   layers: Map<string, string>
@@ -26,6 +27,26 @@ export function syncDrawings(map: SyncMap, drawings: Drawing[], sizeScale: numbe
   } catch (error) {
     // The style document is still loading; its styledata event syncs again.
     if (!(error instanceof Error && /not done loading/i.test(error.message))) throw error
+  }
+}
+
+/**
+ * Places curved text's letters again for the map's current zoom. Only their source data
+ * changes, so this is cheap enough to run while the map zooms.
+ */
+export function replaceCurvedText(map: SyncMap, drawings: Drawing[], sizeScale: number): void {
+  const state = applied.get(map)
+  if (!state || !map.getStyle()) return
+  for (const drawing of drawings) {
+    if (drawing.kind !== 'curvedText' || drawing.hidden) continue
+    const id = drawingSourceId(drawing.id)
+    const source = map.getSource(id) as GeoJSONSource | undefined
+    if (!source) continue
+    const data = drawingSourceData(drawing, { zoom: map.getZoom(), scale: sizeScale })
+    const dataKey = JSON.stringify(data)
+    if (state.data.get(id) === dataKey) continue
+    source.setData(data)
+    state.data.set(id, dataKey)
   }
 }
 
@@ -51,13 +72,21 @@ function applyDrawings(map: SyncMap, drawings: Drawing[], sizeScale: number): vo
   for (const drawing of visible) {
     const id = drawingSourceId(drawing.id)
     wantedSources.add(id)
-    const data = drawingSourceData(drawing)
+    const data = drawingSourceData(drawing, drawing.kind === 'curvedText' ? { zoom: map.getZoom(), scale: sizeScale } : undefined)
     const dataKey = JSON.stringify(data)
     const source = map.getSource(id) as GeoJSONSource | undefined
     if (!source) map.addSource(id, { type: 'geojson', data })
     else if (state.data.get(id) !== dataKey) source.setData(data)
     state.data.set(id, dataKey)
   }
+
+  // Images first: a label laid out before its image exists never shows it.
+  const images = new Set<string>()
+  for (const layer of wanted) {
+    const image = (layer as { layout?: Record<string, unknown> }).layout?.['icon-image']
+    if (typeof image === 'string') images.add(image)
+  }
+  addDrawingImages(map, [...images])
 
   for (const layer of wanted) {
     if (!map.getLayer(layer.id)) {

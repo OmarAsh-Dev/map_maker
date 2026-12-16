@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseMapArea, readMapAreaFile, serializeMapArea, writeMapAreaFile } from './mapArea'
-import { pinDrawing } from '../renderer/src/lib/drawings/testFactories'
+import { pinDrawing, textDrawing } from '../renderer/src/lib/drawings/testFactories'
 
 const AREA = {
   kind: 'map-maker-area',
@@ -20,6 +20,12 @@ const AREA = {
 describe('Map Maker area files', () => {
   it('opens an older area without drawings', () => {
     expect(parseMapArea(JSON.stringify(AREA)).drawings).toBeUndefined()
+  })
+
+  it('opens a file saved before labels with defaults filled in', () => {
+    const { uppercase: _u, letterSpacing: _l, rotation: _r, shadow: _s, background: _b, backgroundColor: _c, ...old } = textDrawing({ id: 't' }).style
+    const area = parseMapArea(JSON.stringify({ ...AREA, drawings: [{ ...textDrawing({ id: 't' }), style: old }] }))
+    expect(area.drawings![0].style).toMatchObject({ uppercase: false, background: 'none' })
   })
 
   it('round-trips drawings', () => {

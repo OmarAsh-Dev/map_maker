@@ -2,7 +2,7 @@ import type { Point, ScreenRect } from '../cropGeometry'
 import { haversineM } from './geometry'
 import type { LngLat } from './model'
 
-export type PointDraft = { kind: 'line' | 'polygon' | 'route'; points: LngLat[] }
+export type PointDraft = { kind: 'line' | 'polygon' | 'route' | 'curvedText'; points: LngLat[] }
 export type ShapeDraft = { kind: 'rectangle' | 'circle'; rect: ScreenRect }
 export type Draft = PointDraft | ShapeDraft
 

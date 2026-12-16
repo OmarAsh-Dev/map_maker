@@ -1,7 +1,8 @@
 import { useRef } from 'react'
 import type { ReactNode } from 'react'
 import { useDrawingStore } from '../../stores/drawingStore'
-import type { AreaStyle, Dash, Drawing, FontWeight, PinShape, StrokeStyle, TextStyle } from '../../lib/drawings/model'
+import type { AreaStyle, Dash, Drawing, FontWeight, LabelPosition, PinShape, StrokeStyle, TextBackground, TextStyle } from '../../lib/drawings/model'
+import { CITY_PRESET, DEFAULT_SHADOW, TEXT_PRESETS } from '../../lib/drawings/presets'
 
 /**
  * One undo step per gesture: the first change after focus or pointer-down
@@ -88,7 +89,33 @@ const times = (value: number) => `${value}×`
 
 const DASH_OPTIONS: [Dash, string][] = [['none', 'None'], ['dashed', 'Dashed'], ['dotted', 'Dotted']]
 const FONT_OPTIONS: [FontWeight, string][] = [['regular', 'Regular'], ['bold', 'Bold'], ['italic', 'Italic']]
-const SHAPE_OPTIONS: [PinShape, string][] = [['pin', 'Pin'], ['dot', 'Dot'], ['ring', 'Ring'], ['square', 'Square']]
+const SHAPE_OPTIONS: [PinShape, string][] = [['pin', 'Pin'], ['dot', 'Dot'], ['ring', 'Ring'], ['square', 'Square'], ['star', 'Star']]
+const BACKGROUND_OPTIONS: [TextBackground, string][] = [['none', 'None'], ['tape', 'Tape'], ['box', 'Box']]
+const POSITION_OPTIONS: [LabelPosition, string][] = [['right', 'Right'], ['above', 'Above']]
+const em = (value: number) => `${value} em`
+const degrees = (value: number) => `${value}°`
+
+function Checkbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <Row label={label} htmlFor={fieldId(label)}>
+      <input id={fieldId(label)} type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+    </Row>
+  )
+}
+
+/** One-click looks; each applies in one undo step and keeps the drawing's words and place. */
+function Presets({ names, onPick }: { names: string[]; onPick: (name: string) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1" role="group" aria-label="Presets">
+      {names.map((name) => (
+        <button key={name} type="button" onClick={() => onPick(name)}
+          className="rounded border border-ui-edge bg-ui-field px-2 py-0.5 text-xs text-ui-ink hover:border-ui-primary">
+          {name}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 /** A slider bound to one numeric style key, with its own undo gesture. */
 function Slider(props: Omit<RangeProps, 'gestureProps' | 'onChange'> & { onValue: (apply: (patch: Partial<Drawing>) => void, value: number) => void; id: string }) {
@@ -98,15 +125,20 @@ function Slider(props: Omit<RangeProps, 'gestureProps' | 'onChange'> & { onValue
     onChange={(value) => onValue((patch) => gesture.apply(id, patch), value)} />
 }
 
-function TextStyleFields({ id, style, prefix, setStyle }: {
+function TextStyleFields({ id, style, prefix, setStyle, rotatable = false }: {
   id: string
   style: TextStyle
   prefix: string
   setStyle: (next: TextStyle, apply?: (patch: Partial<Drawing>) => void) => void
+  /** Rotation and background: text drawings only. */
+  rotatable?: boolean
 }) {
   const label = (text: string) => (prefix ? `${prefix} ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text)
   const gestureColor = useGesture()
   const gestureHalo = useGesture()
+  const gestureShadow = useGesture()
+  const gestureBackground = useGesture()
+  const { shadow } = style
   return (
     <>
       <SelectInput label={label('Font')} value={style.font} options={FONT_OPTIONS}
@@ -121,6 +153,38 @@ function TextStyleFields({ id, style, prefix, setStyle }: {
         onValue={(apply, haloWidth) => setStyle({ ...style, haloWidth }, apply)} />
       <Slider id={id} label={label('Opacity')} value={style.opacity} min={0} max={1} step={0.01} format={percent}
         onValue={(apply, opacity) => setStyle({ ...style, opacity }, apply)} />
+      <Checkbox label={label('All capitals')} checked={style.uppercase}
+        onChange={(uppercase) => setStyle({ ...style, uppercase })} />
+      <Slider id={id} label={label('Letter spacing')} value={style.letterSpacing} min={0} max={1} step={0.05} format={em}
+        onValue={(apply, letterSpacing) => setStyle({ ...style, letterSpacing }, apply)} />
+      {rotatable && (
+        <Slider id={id} label={label('Rotation')} value={style.rotation} min={-180} max={180} step={1} format={degrees}
+          onValue={(apply, rotation) => setStyle({ ...style, rotation }, apply)} />
+      )}
+      <Checkbox label={label('Shadow')} checked={shadow !== null}
+        onChange={(on) => setStyle({ ...style, shadow: on ? DEFAULT_SHADOW : null })} />
+      {shadow && (
+        <>
+          <ColorInput label={label('Shadow color')} value={shadow.color}
+            onChange={(color) => setStyle({ ...style, shadow: { ...shadow, color } }, (patch) => gestureShadow.apply(id, patch))} />
+          <Slider id={id} label={label('Shadow opacity')} value={shadow.opacity} min={0} max={1} step={0.01} format={percent}
+            onValue={(apply, opacity) => setStyle({ ...style, shadow: { ...shadow, opacity } }, apply)} />
+          <Slider id={id} label={label('Shadow X')} value={shadow.offsetX} min={-20} max={20} step={1} format={px}
+            onValue={(apply, offsetX) => setStyle({ ...style, shadow: { ...shadow, offsetX } }, apply)} />
+          <Slider id={id} label={label('Shadow Y')} value={shadow.offsetY} min={-20} max={20} step={1} format={px}
+            onValue={(apply, offsetY) => setStyle({ ...style, shadow: { ...shadow, offsetY } }, apply)} />
+          <Slider id={id} label={label('Shadow blur')} value={shadow.blur} min={0} max={20} step={1} format={px}
+            onValue={(apply, blur) => setStyle({ ...style, shadow: { ...shadow, blur } }, apply)} />
+        </>
+      )}
+      {rotatable && (
+        <SelectInput label={label('Background')} value={style.background} options={BACKGROUND_OPTIONS}
+          onChange={(background) => setStyle({ ...style, background })} />
+      )}
+      {rotatable && style.background !== 'none' && (
+        <ColorInput label={label('Background color')} value={style.backgroundColor}
+          onChange={(backgroundColor) => setStyle({ ...style, backgroundColor }, (patch) => gestureBackground.apply(id, patch))} />
+      )}
     </>
   )
 }
@@ -196,17 +260,24 @@ export default function DrawingStylePanel() {
   let fields: ReactNode
   switch (drawing.kind) {
     case 'text':
+    case 'curvedText': {
+      const curved = drawing.kind === 'curvedText'
+      const presets = curved ? TEXT_PRESETS.filter(({ name }) => name === 'Country') : TEXT_PRESETS
       fields = (
         <>
+          <Presets names={presets.map(({ name }) => name)}
+            onPick={(name) => setStyle(presets.find((preset) => preset.name === name)!.style)} />
           <TextContent drawing={drawing} field="text" label="Text" />
-          <TextStyleFields id={drawing.id} style={drawing.style} prefix="" setStyle={setStyle} />
+          <TextStyleFields id={drawing.id} style={drawing.style} prefix="" setStyle={setStyle} rotatable={!curved} />
         </>
       )
       break
+    }
     case 'pin': {
       const { style } = drawing
       fields = (
         <>
+          <Presets names={['City']} onPick={() => setStyle(CITY_PRESET)} />
           <SelectInput label="Shape" value={style.shape} options={SHAPE_OPTIONS}
             onChange={(shape) => setStyle({ ...style, shape })} />
           <ColorInput label="Color" value={style.color}
@@ -214,6 +285,8 @@ export default function DrawingStylePanel() {
           <Slider id={drawing.id} label="Size" value={style.size} min={0.5} max={4} step={0.1} format={times}
             onValue={(apply, size) => setStyle({ ...style, size }, apply)} />
           <TextContent drawing={drawing} field="label" label="Label" />
+          <SelectInput label="Label position" value={style.labelPosition} options={POSITION_OPTIONS}
+            onChange={(labelPosition) => setStyle({ ...style, labelPosition })} />
           <TextStyleFields id={drawing.id} style={style.label} prefix="Label"
             setStyle={(label, apply) => setStyle({ ...style, label }, apply)} />
         </>

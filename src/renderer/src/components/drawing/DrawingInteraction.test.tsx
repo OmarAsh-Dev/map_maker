@@ -50,6 +50,60 @@ describe('DrawingInteraction', () => {
     expect(map.getSource('map-maker-draft')?.data.features).toEqual([])
   })
 
+  it('finishes a route by clicking its last stop again', () => {
+    setup('route')
+    act(() => { map.fire('click', 0, 0); map.fire('click', 100, 0); map.fire('click', 101, 1) })
+    expect(s().drawings).toHaveLength(1)
+    expect(s().drawings[0]).toMatchObject({ kind: 'route', stops: [[31, 30], [31.01, 30]] })
+  })
+
+  it('a double-click finishes once and starts nothing new', () => {
+    setup('line')
+    act(() => {
+      map.fire('click', 0, 0)
+      map.fire('click', 100, 0)
+      map.fire('click', 100, 0)
+      map.fire('dblclick', 100, 0)
+      map.fire('mousemove', 200, 0)
+    })
+    expect(s().drawings).toHaveLength(1)
+    expect(s().drawings[0]).toMatchObject({ points: [[31, 30], [31.01, 30]] })
+    expect(map.getSource('map-maker-draft')?.data.features).toEqual([])
+  })
+
+  it('shows how to finish while drawing', () => {
+    setup('line')
+    expect(screen.queryByRole('status')).toBeNull()
+    act(() => { map.fire('click', 0, 0) })
+    expect(screen.getByRole('status').textContent)
+      .toBe('Double-click or click the last point to finish · Enter finishes · Esc cancels · Backspace removes the last point')
+    act(() => { map.fire('click', 100, 0); map.fire('click', 100, 0) })
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('draws curved text: curve, then words', async () => {
+    const user = userEvent.setup()
+    setup('curvedText')
+    act(() => { map.fire('click', 0, 0); map.fire('click', 100, 0); map.fire('click', 200, 100); map.fire('click', 200, 100) })
+    expect(s().drawings).toHaveLength(0)
+    await user.type(screen.getByLabelText('New text'), 'Saudi Arabia{Enter}')
+    expect(s().drawings[0]).toMatchObject({
+      kind: 'curvedText', name: 'Curved text 1', text: 'Saudi Arabia', points: [[31, 30], [31.01, 30], [31.02, 29.99]],
+    })
+    s().undo()
+    expect(s().drawings).toHaveLength(0)
+  })
+
+  it('cancels curved text with empty words', async () => {
+    const user = userEvent.setup()
+    setup('curvedText')
+    act(() => { map.fire('click', 0, 0); map.fire('click', 100, 0) })
+    await user.keyboard('{Enter}')
+    await user.type(screen.getByLabelText('New text'), '{Enter}')
+    expect(s().drawings).toHaveLength(0)
+    expect(screen.queryByLabelText('New text')).toBeNull()
+  })
+
   it('finishes a line on double-click without a duplicate end point', () => {
     setup('line')
     act(() => {

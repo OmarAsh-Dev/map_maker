@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
-import { DEFAULT_AREA_STYLE, DEFAULT_PIN_STYLE, DEFAULT_STROKE_STYLE } from './model'
+import { DEFAULT_AREA_STYLE, DEFAULT_PIN_STYLE, DEFAULT_STROKE_STYLE, DEFAULT_TEXT_STYLE } from './model'
+import type { TextStyle } from './model'
 import { DRAWING_GLYPHS, drawingIdOf, drawingLayers, drawingSourceData, isDrawingLayer, withDrawings } from './layers'
-import { lineDrawing, pinDrawing, polygonDrawing, routeDrawing, textDrawing } from './testFactories'
+import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, routeDrawing, textDrawing } from './testFactories'
 
 const baseStyle = {
   version: 8,
@@ -54,6 +55,90 @@ describe('drawingLayers', () => {
   })
 })
 
+type Spec = { id: string; layout: Record<string, unknown>; paint: Record<string, unknown> }
+const SHADOW = { color: '#000000', opacity: 0.5, offsetX: 2, offsetY: 3, blur: 3 }
+const textWith = (style: Partial<TextStyle>, scale = 2) =>
+  drawingLayers(textDrawing({ id: 't', style: { ...DEFAULT_TEXT_STYLE, ...style } }), scale) as unknown as Spec[]
+
+describe('label styles', () => {
+  it('applies uppercase, spacing and rotation', () => {
+    const [layer] = textWith({ uppercase: true, letterSpacing: 0.3, rotation: -3 })
+    expect(layer.layout).toMatchObject({
+      'text-transform': 'uppercase', 'text-letter-spacing': 0.3, 'text-rotate': -3, 'text-rotation-alignment': 'map',
+    })
+  })
+
+  it('never wraps labels', () => {
+    expect(textWith({})[0].layout['text-max-width']).toBe(1000)
+  })
+
+  it('draws a soft shadow below the text, offset down-right whatever the rotation', () => {
+    const layers = textWith({ shadow: SHADOW, rotation: 30 })
+    expect(layers.map((layer) => layer.id)).toEqual(['map-maker-drawing:t:shadow', 'map-maker-drawing:t:text'])
+    expect(layers[0].layout).toEqual(layers[1].layout)
+    expect(layers[0].paint).toMatchObject({
+      'text-color': '#000000', 'text-halo-color': '#000000', 'text-halo-blur': 6, 'text-halo-width': 2 * 2 + 3 * 2,
+      'text-opacity': 0.5, 'text-translate': [4, 6], 'text-translate-anchor': 'viewport',
+    })
+  })
+
+  it('puts a tape behind the text that stretches to fit', () => {
+    const [layer] = textWith({ background: 'tape', backgroundColor: '#f5f532', size: 20, rotation: -3 })
+    expect(layer.layout).toMatchObject({
+      'icon-image': 'map-maker-bg-tape', 'icon-text-fit': 'both', 'icon-rotate': -3, 'icon-rotation-alignment': 'map',
+      'icon-text-fit-padding': [0.3 * 20 * 2, 0.6 * 20 * 2, 0.3 * 20 * 2, 0.6 * 20 * 2],
+      'icon-allow-overlap': true, 'icon-ignore-placement': true,
+    })
+    expect(layer.paint).toMatchObject({ 'icon-color': '#f5f532' })
+  })
+
+  it("the banner's shadow includes the tape", () => {
+    const [shadow] = textWith({ background: 'box', shadow: SHADOW })
+    expect(shadow.layout['icon-image']).toBe('map-maker-bg-box')
+    expect(shadow.paint).toMatchObject({ 'icon-color': '#000000', 'icon-opacity': 0.5, 'icon-translate': [4, 6], 'icon-translate-anchor': 'viewport' })
+  })
+
+  it('puts a city label above its dot', () => {
+    const layers = drawingLayers(pinDrawing({ id: 'p', label: 'Tehran', style: { ...DEFAULT_PIN_STYLE, shape: 'dot', size: 0.5, labelPosition: 'above' } }), 1) as unknown as Spec[]
+    expect(layers[1].layout).toMatchObject({ 'text-anchor': 'bottom', 'text-offset': [0, -1.2 * 0.5] })
+  })
+
+  it('star pins use the star image', () => {
+    const [icon] = drawingLayers(pinDrawing({ id: 'p', style: { ...DEFAULT_PIN_STYLE, shape: 'star' } }), 1) as unknown as Spec[]
+    expect(icon.layout['icon-image']).toBe('map-maker-pin-star')
+  })
+
+  it('plain text has no shadow layer and no background', () => {
+    const layers = textWith({})
+    expect(layers).toHaveLength(1)
+    expect(layers[0].layout).toMatchObject({ 'text-transform': 'none', 'text-letter-spacing': 0 })
+    expect(layers[0].layout['icon-image']).toBeUndefined()
+    expect(layers[0].layout['text-rotate']).toBeUndefined()
+  })
+})
+
+describe('curved text', () => {
+  it('is one rotated symbol per letter', () => {
+    const curved = curvedTextDrawing({ id: 'c', text: 'Iran', points: [[50, 30], [55, 31], [60, 30]] })
+    const data = drawingSourceData(curved, { zoom: 5, scale: 1, measure: () => 0.6 })
+    expect(data.features).toHaveLength(4)
+    expect(data.features.map((f) => f.properties)).toEqual(
+      ['I', 'r', 'a', 'n'].map((char) => ({ role: 'letter', char, rotate: expect.any(Number) })))
+    const layers = drawingLayers(curved, 1) as unknown as Spec[]
+    expect(layers.map((layer) => layer.id)).toEqual(['map-maker-drawing:c:text'])
+    expect(layers[0].layout).toMatchObject({
+      'text-field': ['get', 'char'], 'text-rotate': ['get', 'rotate'], 'text-rotation-alignment': 'map',
+      'text-allow-overlap': true, 'text-ignore-placement': true,
+    })
+    expect(layers[0].layout['icon-image']).toBeUndefined()
+    expect(layers[0].layout['text-transform']).toBe('none') // letters already upper-cased when placed
+  })
+
+  it('has no letters without a layout zoom', () => {
+    expect(drawingSourceData(curvedTextDrawing()).features).toEqual([])
+  })
+})
+
 describe('drawingSourceData', () => {
   it('adds an arrow point rotated to the last segment', () => {
     const data = drawingSourceData(lineDrawing({ points: [[0, 0], [1, 0]], style: { ...DEFAULT_STROKE_STYLE, arrow: true } }))
@@ -84,7 +169,7 @@ describe('drawingSourceData', () => {
 describe('withDrawings', () => {
   it('puts the first list item on top and skips hidden drawings', () => {
     const list = [pinDrawing({ id: 'top' }), lineDrawing({ id: 'mid' }), lineDrawing({ id: 'off', hidden: true })]
-    const style = withDrawings(baseStyle, list, 1)
+    const style = withDrawings(baseStyle, list, 1, 10)
     const ids = style.layers.map((layer) => layer.id)
     expect(ids.slice(0, 2)).toEqual(['background', 'water'])
     expect(ids.indexOf('map-maker-drawing:mid:line')).toBeLessThan(ids.indexOf('map-maker-drawing:top:icon'))
@@ -96,7 +181,7 @@ describe('withDrawings', () => {
 
   it('adds OpenFreeMap fonts for text when the style has none (satellite-only)', () => {
     const noGlyphs = { ...baseStyle, glyphs: undefined }
-    const style = withDrawings(noGlyphs, [textDrawing({ id: 't' }), pinDrawing({ id: 'p', label: 'x' })], 1)
+    const style = withDrawings(noGlyphs, [textDrawing({ id: 't' }), pinDrawing({ id: 'p', label: 'x' })], 1, 10)
     expect(style.glyphs).toBe(DRAWING_GLYPHS)
     expect(style.layers.map((layer) => layer.id)).toEqual([
       'background', 'water', 'map-maker-drawing:p:icon', 'map-maker-drawing:p:text', 'map-maker-drawing:t:text',
@@ -104,6 +189,6 @@ describe('withDrawings', () => {
   })
 
   it('keeps the style\'s own fonts', () => {
-    expect(withDrawings(baseStyle, [textDrawing({ id: 't' })], 1).glyphs).toBe(baseStyle.glyphs)
+    expect(withDrawings(baseStyle, [textDrawing({ id: 't' })], 1, 10).glyphs).toBe(baseStyle.glyphs)
   })
 })

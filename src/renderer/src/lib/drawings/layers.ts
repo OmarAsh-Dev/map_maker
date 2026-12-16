@@ -2,7 +2,9 @@ import type { LayerSpecification, StyleSpecification } from 'maplibre-gl'
 import type { Feature, FeatureCollection, Geometry } from 'geojson'
 import { areaRing } from './geometry'
 import type { Dash, Drawing, FontWeight, LngLat, TextStyle } from './model'
-import { ARROW_IMAGE_ID, PIN_IMAGE_IDS } from './images'
+import { placeLetters } from './curvedText'
+import type { MeasureChar } from './curvedText'
+import { ARROW_IMAGE_ID, BACKGROUND_IMAGE_IDS, PIN_IMAGE_IDS } from './images'
 
 export const DRAWING_META = 'map-maker:drawing'
 export const DRAWING_PREFIX = 'map-maker-drawing:'
@@ -70,7 +72,14 @@ function routeFeatures(drawing: Extract<Drawing, { kind: 'route' }>): Feature[] 
   return features
 }
 
-export function drawingSourceData(drawing: Drawing): FeatureCollection {
+/** Where curved text is laid out: the zoom and size scale it is placed at. */
+export interface LetterLayout {
+  zoom: number
+  scale: number
+  measure?: MeasureChar
+}
+
+export function drawingSourceData(drawing: Drawing, layout?: LetterLayout): FeatureCollection {
   const features: Feature[] = []
   switch (drawing.kind) {
     case 'text':
@@ -87,6 +96,12 @@ export function drawingSourceData(drawing: Drawing): FeatureCollection {
       features.push(...routeFeatures(drawing))
       if (drawing.style.arrow) features.push(arrowFeature(drawing.path))
       break
+    case 'curvedText':
+      if (!layout) break
+      for (const { char, at, rotate } of placeLetters(drawing.points, drawing.text, drawing.style, layout.zoom, layout.scale, layout.measure)) {
+        features.push(feature({ type: 'Point', coordinates: at }, { role: 'letter', char, rotate }))
+      }
+      break
     default:
       features.push(feature({ type: 'Polygon', coordinates: [areaRing(drawing)] }, { role: 'main' }))
   }
@@ -97,22 +112,72 @@ function meta(drawing: Drawing): Record<string, unknown> {
   return { [DRAWING_META]: drawing.id }
 }
 
-function textLayout(style: TextStyle, field: string, scale: number): Record<string, unknown> {
-  return {
+/** Rotation and background only apply to text drawings, not pin labels. */
+interface TextOptions {
+  rotatable: boolean
+}
+
+function textLayout(style: TextStyle, field: string, scale: number, { rotatable }: TextOptions): Record<string, unknown> {
+  const layout: Record<string, unknown> = {
     'text-field': ['get', field],
     'text-font': FONTS[style.font],
     'text-size': style.size * scale,
+    'text-transform': style.uppercase ? 'uppercase' : 'none',
+    'text-letter-spacing': style.letterSpacing,
+    // Labels break only where the user pressed Enter.
+    'text-max-width': 1000,
     'text-allow-overlap': true,
     'text-ignore-placement': true,
   }
+  if (rotatable && style.rotation !== 0) {
+    layout['text-rotate'] = style.rotation
+    layout['text-rotation-alignment'] = 'map'
+  }
+  if (rotatable && style.background !== 'none') {
+    const v = 0.3 * style.size * scale
+    const h = 0.6 * style.size * scale
+    Object.assign(layout, {
+      'icon-image': BACKGROUND_IMAGE_IDS[style.background],
+      'icon-text-fit': 'both',
+      'icon-text-fit-padding': [v, h, v, h],
+      'icon-rotate': style.rotation,
+      'icon-rotation-alignment': 'map',
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+    })
+  }
+  return layout
 }
 
-function textPaint(style: TextStyle, scale: number): Record<string, unknown> {
+function textPaint(style: TextStyle, scale: number, layout: Record<string, unknown>): Record<string, unknown> {
   return {
     'text-color': style.color,
     'text-halo-color': style.haloColor,
     'text-halo-width': style.haloWidth * scale,
     'text-opacity': style.opacity,
+    ...(layout['icon-image'] ? { 'icon-color': style.backgroundColor, 'icon-opacity': style.opacity } : {}),
+  }
+}
+
+/** The text (and its background) again in the shadow colour, blurred and moved down-right on screen. */
+function shadowPaint(style: TextStyle, scale: number, layout: Record<string, unknown>): Record<string, unknown> | null {
+  const { shadow } = style
+  if (!shadow) return null
+  const translate = [shadow.offsetX * scale, shadow.offsetY * scale]
+  return {
+    'text-color': shadow.color,
+    'text-halo-color': shadow.color,
+    'text-halo-width': style.haloWidth * scale + shadow.blur * scale,
+    'text-halo-blur': shadow.blur * scale,
+    'text-opacity': shadow.opacity * style.opacity,
+    'text-translate': translate,
+    'text-translate-anchor': 'viewport',
+    ...(layout['icon-image'] ? {
+      'icon-color': shadow.color,
+      'icon-opacity': shadow.opacity * style.opacity,
+      'icon-translate': translate,
+      'icon-translate-anchor': 'viewport',
+    } : {}),
   }
 }
 
@@ -150,17 +215,16 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
   const source = drawingSourceId(drawing.id)
   const layers: LayerSpecification[] = []
   const add = (layer: Record<string, unknown>) => layers.push({ source, metadata: meta(drawing), ...layer } as LayerSpecification)
+  // A text layer, with its shadow layer just below it when the style has a shadow.
+  const addText = (style: TextStyle, layout: Record<string, unknown>) => {
+    const shadow = shadowPaint(style, sizeScale, layout)
+    if (shadow) add({ id: `${source}:shadow`, type: 'symbol', layout, paint: shadow })
+    add({ id: `${source}:text`, type: 'symbol', layout, paint: textPaint(style, sizeScale, layout) })
+  }
 
   switch (drawing.kind) {
     case 'text':
-      if (withText) {
-        add({
-          id: `${source}:text`,
-          type: 'symbol',
-          layout: textLayout(drawing.style, 'text', sizeScale),
-          paint: textPaint(drawing.style, sizeScale),
-        })
-      }
+      if (withText) addText(drawing.style, textLayout(drawing.style, 'text', sizeScale, { rotatable: true }))
       break
     case 'pin': {
       const { style } = drawing
@@ -177,16 +241,12 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
         paint: { 'icon-color': style.color },
       })
       if (withText && drawing.label.trim()) {
-        add({
-          id: `${source}:text`,
-          type: 'symbol',
-          layout: {
-            ...textLayout(style.label, 'label', sizeScale),
-            'text-anchor': 'left',
-            'text-offset': [1.2 * style.size, style.shape === 'pin' ? -1 : 0],
-          },
-          paint: textPaint(style.label, sizeScale),
-        })
+        const above = style.labelPosition === 'above'
+        // Offsets are in ems of the label; 'above' clears the marker's top (a pin is taller than it is wide).
+        const position = above
+          ? { 'text-anchor': 'bottom', 'text-offset': [0, -(style.shape === 'pin' ? 2.2 : 1.2) * style.size] }
+          : { 'text-anchor': 'left', 'text-offset': [1.2 * style.size, style.shape === 'pin' ? -1 : 0] }
+        addText(style.label, { ...textLayout(style.label, 'label', sizeScale, { rotatable: false }), ...position })
       }
       break
     }
@@ -227,6 +287,17 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
       }
       break
     }
+    case 'curvedText':
+      if (withText) {
+        // Letters are already upper-cased and spaced when placed; each one is turned to the curve.
+        const style = { ...drawing.style, uppercase: false, letterSpacing: 0, rotation: 0, background: 'none' as const }
+        addText(style, {
+          ...textLayout(style, 'char', sizeScale, { rotatable: false }),
+          'text-rotate': ['get', 'rotate'],
+          'text-rotation-alignment': 'map',
+        })
+      }
+      break
     default: {
       const { style } = drawing
       add({
@@ -246,18 +317,21 @@ export const DRAWING_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{
 /** Whether any visible drawing shows text (a text drawing or a labelled pin). */
 export function drawingsNeedText(drawings: Drawing[]): boolean {
   return drawings.some((drawing) => !drawing.hidden &&
-    (drawing.kind === 'text' || (drawing.kind === 'pin' && drawing.label.trim() !== '')))
+    (drawing.kind === 'text' || drawing.kind === 'curvedText' || (drawing.kind === 'pin' && drawing.label.trim() !== '')))
 }
 
-/** A copy of the style with every visible drawing on top; drawings[0] ends up topmost. */
-export function withDrawings(style: StyleSpecification, drawings: Drawing[], sizeScale: number): StyleSpecification {
+/**
+ * A copy of the style with every visible drawing on top; drawings[0] ends up topmost.
+ * Curved text is laid out at `layoutZoom` with sizes times `sizeScale`.
+ */
+export function withDrawings(style: StyleSpecification, drawings: Drawing[], sizeScale: number, layoutZoom: number): StyleSpecification {
   const sources = { ...style.sources }
   const layers = [...style.layers]
   const withText = true
   for (let index = drawings.length - 1; index >= 0; index--) {
     const drawing = drawings[index]
     if (drawing.hidden) continue
-    sources[drawingSourceId(drawing.id)] = { type: 'geojson', data: drawingSourceData(drawing) }
+    sources[drawingSourceId(drawing.id)] = { type: 'geojson', data: drawingSourceData(drawing, { zoom: layoutZoom, scale: sizeScale }) }
     layers.push(...drawingLayers(drawing, sizeScale, withText))
   }
   const glyphs = style.glyphs ?? (drawingsNeedText(drawings) ? DRAWING_GLYPHS : undefined)
