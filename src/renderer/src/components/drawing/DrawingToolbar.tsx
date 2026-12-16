@@ -48,7 +48,8 @@ export default function DrawingToolbar() {
       if (isTypingTarget(event.target)) return
       // The guide takes the keys while it is open (it closes itself on Esc).
       if (guideOpenRef.current) return
-      if (event.key === '?') {
+      // '؟' is what Shift+/ types on an Arabic keyboard.
+      if (event.key === '?' || event.key === '؟' || (event.code === 'Slash' && event.shiftKey)) {
         event.preventDefault()
         setGuideOpen(true)
         return

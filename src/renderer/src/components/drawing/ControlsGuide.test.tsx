@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import DrawingToolbar from './DrawingToolbar'
@@ -40,6 +40,12 @@ describe('Controls guide', () => {
     await user.keyboard('?')
     await user.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('opens with the ? key on an Arabic keyboard too', () => {
+    render(<DrawingToolbar />)
+    fireEvent.keyDown(window, { key: '؟', code: 'Slash', shiftKey: true })
+    expect(screen.getByRole('dialog', { name: 'Controls' })).toBeTruthy()
   })
 
   it('the ? key in a text box types a ?', async () => {
