@@ -16,9 +16,15 @@ export default function DrawingLayers({ sizeScale }: { sizeScale: number }) {
     if (!map) return
     // A style swap (basemap, preset, category edit) drops runtime layers; put them back.
     const resync = () => syncDrawings(map, useDrawingStore.getState().drawings, sizeScale)
+    // Curved text keeps its pixel size while the map zooms, so its letters are placed again.
+    const rezoom = () => {
+      if (useDrawingStore.getState().drawings.some((drawing) => drawing.kind === 'curvedText' && !drawing.hidden)) resync()
+    }
     map.on('styledata', resync)
+    map.on('zoom', rezoom)
     return () => {
       map.off('styledata', resync)
+      map.off('zoom', rezoom)
     }
   }, [map, sizeScale])
 

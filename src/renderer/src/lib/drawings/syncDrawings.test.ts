@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import { syncDrawings } from './syncDrawings'
 import { DRAWING_GLYPHS, isDrawingLayer, withDrawings } from './layers'
-import { lineDrawing, pinDrawing, polygonDrawing, textDrawing } from './testFactories'
+import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, textDrawing } from './testFactories'
 
 const baseStyle = {
   version: 8,
@@ -19,11 +19,14 @@ type Layer = { id: string; metadata?: unknown }
  */
 function fakeMap(initialStyle: StyleSpecification, { styleReady = true, tilesLoaded = true } = {}) {
   let style = initialStyle
+  let zoom = 10
   let layers: Layer[] = style.layers.map((layer) => ({ ...layer }))
   const sources = new Map<string, { setData: ReturnType<typeof vi.fn> }>()
   const check = () => { if (!styleReady) throw new Error('Style is not done loading.') }
   return {
     isStyleLoaded: vi.fn(() => styleReady && tilesLoaded),
+    getZoom: () => zoom,
+    setZoom: (next: number) => { zoom = next },
     getStyle: () => styleReady
       ? ({ ...style, layers, sources: Object.fromEntries([...sources.keys()].map((id) => [id, {}])) })
       : undefined,
@@ -54,10 +57,10 @@ describe('syncDrawings', () => {
     const map = fakeMap(baseStyle)
     const list = [pinDrawing({ id: 'p' }), lineDrawing({ id: 'l' }), polygonDrawing({ id: 'a' })]
     syncDrawings(asMap(map), list, 1)
-    expect(map.layerIds()).toEqual(withDrawings(baseStyle, list, 1).layers.map((layer) => layer.id))
+    expect(map.layerIds()).toEqual(withDrawings(baseStyle, list, 1, 10).layers.map((layer) => layer.id))
     const reordered = [list[2], list[0], list[1]]
     syncDrawings(asMap(map), reordered, 1)
-    expect(map.layerIds()).toEqual(withDrawings(baseStyle, reordered, 1).layers.map((layer) => layer.id))
+    expect(map.layerIds()).toEqual(withDrawings(baseStyle, reordered, 1, 10).layers.map((layer) => layer.id))
   })
 
   it('updates data in place and removes drawings no longer listed', () => {
@@ -105,5 +108,17 @@ describe('syncDrawings', () => {
     syncDrawings(asMap(map), [textDrawing({ id: 't' })], 1)
     expect(map.setGlyphs).toHaveBeenCalledWith(DRAWING_GLYPHS)
     expect(map.layerIds()).toContain('map-maker-drawing:t:text')
+  })
+
+  it('re-places curved text when the map zooms', () => {
+    const map = fakeMap(baseStyle)
+    const drawings = [curvedTextDrawing({ id: 'c', text: 'Iran', points: [[50, 30], [60, 30]] })]
+    syncDrawings(asMap(map), drawings, 1)
+    const source = map.getSource('map-maker-drawing:c')!
+    syncDrawings(asMap(map), drawings, 1)
+    expect(source.setData).not.toHaveBeenCalled()
+    map.setZoom(11)
+    syncDrawings(asMap(map), drawings, 1)
+    expect(source.setData).toHaveBeenCalledTimes(1)
   })
 })

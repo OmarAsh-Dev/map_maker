@@ -2,6 +2,8 @@ import type { LayerSpecification, StyleSpecification } from 'maplibre-gl'
 import type { Feature, FeatureCollection, Geometry } from 'geojson'
 import { areaRing } from './geometry'
 import type { Dash, Drawing, FontWeight, LngLat, TextStyle } from './model'
+import { placeLetters } from './curvedText'
+import type { MeasureChar } from './curvedText'
 import { ARROW_IMAGE_ID, BACKGROUND_IMAGE_IDS, PIN_IMAGE_IDS } from './images'
 
 export const DRAWING_META = 'map-maker:drawing'
@@ -70,7 +72,14 @@ function routeFeatures(drawing: Extract<Drawing, { kind: 'route' }>): Feature[] 
   return features
 }
 
-export function drawingSourceData(drawing: Drawing): FeatureCollection {
+/** Where curved text is laid out: the zoom and size scale it is placed at. */
+export interface LetterLayout {
+  zoom: number
+  scale: number
+  measure?: MeasureChar
+}
+
+export function drawingSourceData(drawing: Drawing, layout?: LetterLayout): FeatureCollection {
   const features: Feature[] = []
   switch (drawing.kind) {
     case 'text':
@@ -88,7 +97,10 @@ export function drawingSourceData(drawing: Drawing): FeatureCollection {
       if (drawing.style.arrow) features.push(arrowFeature(drawing.path))
       break
     case 'curvedText':
-      // Letter features come with curved-text placement (Task 4).
+      if (!layout) break
+      for (const { char, at, rotate } of placeLetters(drawing.points, drawing.text, drawing.style, layout.zoom, layout.scale, layout.measure)) {
+        features.push(feature({ type: 'Point', coordinates: at }, { role: 'letter', char, rotate }))
+      }
       break
     default:
       features.push(feature({ type: 'Polygon', coordinates: [areaRing(drawing)] }, { role: 'main' }))
@@ -276,7 +288,15 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
       break
     }
     case 'curvedText':
-      // Letters are placed in Task 4 (curved text).
+      if (withText) {
+        // Letters are already upper-cased and spaced when placed; each one is turned to the curve.
+        const style = { ...drawing.style, uppercase: false, letterSpacing: 0, rotation: 0, background: 'none' as const }
+        addText(style, {
+          ...textLayout(style, 'char', sizeScale, { rotatable: false }),
+          'text-rotate': ['get', 'rotate'],
+          'text-rotation-alignment': 'map',
+        })
+      }
       break
     default: {
       const { style } = drawing
@@ -297,18 +317,21 @@ export const DRAWING_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{
 /** Whether any visible drawing shows text (a text drawing or a labelled pin). */
 export function drawingsNeedText(drawings: Drawing[]): boolean {
   return drawings.some((drawing) => !drawing.hidden &&
-    (drawing.kind === 'text' || (drawing.kind === 'pin' && drawing.label.trim() !== '')))
+    (drawing.kind === 'text' || drawing.kind === 'curvedText' || (drawing.kind === 'pin' && drawing.label.trim() !== '')))
 }
 
-/** A copy of the style with every visible drawing on top; drawings[0] ends up topmost. */
-export function withDrawings(style: StyleSpecification, drawings: Drawing[], sizeScale: number): StyleSpecification {
+/**
+ * A copy of the style with every visible drawing on top; drawings[0] ends up topmost.
+ * Curved text is laid out at `layoutZoom` with sizes times `sizeScale`.
+ */
+export function withDrawings(style: StyleSpecification, drawings: Drawing[], sizeScale: number, layoutZoom: number): StyleSpecification {
   const sources = { ...style.sources }
   const layers = [...style.layers]
   const withText = true
   for (let index = drawings.length - 1; index >= 0; index--) {
     const drawing = drawings[index]
     if (drawing.hidden) continue
-    sources[drawingSourceId(drawing.id)] = { type: 'geojson', data: drawingSourceData(drawing) }
+    sources[drawingSourceId(drawing.id)] = { type: 'geojson', data: drawingSourceData(drawing, { zoom: layoutZoom, scale: sizeScale }) }
     layers.push(...drawingLayers(drawing, sizeScale, withText))
   }
   const glyphs = style.glyphs ?? (drawingsNeedText(drawings) ? DRAWING_GLYPHS : undefined)

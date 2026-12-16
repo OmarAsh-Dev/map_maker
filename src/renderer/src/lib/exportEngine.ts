@@ -178,7 +178,7 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
   // Satellite plates render at factor 1, so drawings are enlarged in the style instead.
   // The pixel ratio covers referenceZoom → plan zoom; the style covers the crop zoom → referenceZoom.
   const drawingScale = opts.sizeScale * (satelliteOnly ? exportScaleFactor(referenceZoom ?? plan.zoom, opts.cropZoom) : 1)
-  const style = withDrawings(mapStyle, opts.drawings, drawingScale)
+  const style = withDrawings(mapStyle, opts.drawings, drawingScale, plan.zoom)
   const groups = opts.mode === 'flat' ? [] : exportGroups(opts.layerMap, mapStyle)
   const passes = computePasses(opts.mode, groups)
   const groupEntries = flattenGroupsForExport(groups, opts.container === 'png-folder')

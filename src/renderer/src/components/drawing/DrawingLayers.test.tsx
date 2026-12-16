@@ -8,7 +8,7 @@ vi.mock('../../lib/drawings/syncDrawings', () => ({ syncDrawings }))
 import DrawingLayers from './DrawingLayers'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
-import { pinDrawing } from '../../lib/drawings/testFactories'
+import { curvedTextDrawing, pinDrawing } from '../../lib/drawings/testFactories'
 
 function fakeMap() {
   const handlers = new Map<string, () => void>()
@@ -49,6 +49,23 @@ describe('DrawingLayers', () => {
 
     unmount()
     expect(map.off).toHaveBeenCalledWith('styledata', expect.any(Function))
+  })
+
+  it('re-places curved text while zooming, and skips the work when there is none', () => {
+    const map = fakeMap()
+    useExportStore.setState({ mapInstance: map as never })
+    const { unmount } = render(<DrawingLayers sizeScale={1} />)
+    act(() => useDrawingStore.getState().add(pinDrawing({ id: 'p' })))
+    syncDrawings.mockClear()
+    map.fire('zoom')
+    expect(syncDrawings).not.toHaveBeenCalled()
+
+    act(() => useDrawingStore.getState().add(curvedTextDrawing({ id: 'c' })))
+    syncDrawings.mockClear()
+    map.fire('zoom')
+    expect(syncDrawings).toHaveBeenCalledTimes(1)
+    unmount()
+    expect(map.off).toHaveBeenCalledWith('zoom', expect.any(Function))
   })
 
   it('does nothing without a map', () => {

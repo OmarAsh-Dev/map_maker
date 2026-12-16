@@ -4,7 +4,7 @@ import type { Drawing } from './model'
 
 type SyncMap = Pick<MaplibreMap,
   | 'getStyle' | 'getLayer' | 'addLayer' | 'removeLayer' | 'moveLayer'
-  | 'getSource' | 'addSource' | 'removeSource' | 'setGlyphs'>
+  | 'getSource' | 'addSource' | 'removeSource' | 'setGlyphs' | 'getZoom'>
 
 interface Applied {
   layers: Map<string, string>
@@ -51,7 +51,7 @@ function applyDrawings(map: SyncMap, drawings: Drawing[], sizeScale: number): vo
   for (const drawing of visible) {
     const id = drawingSourceId(drawing.id)
     wantedSources.add(id)
-    const data = drawingSourceData(drawing)
+    const data = drawingSourceData(drawing, drawing.kind === 'curvedText' ? { zoom: map.getZoom(), scale: sizeScale } : undefined)
     const dataKey = JSON.stringify(data)
     const source = map.getSource(id) as GeoJSONSource | undefined
     if (!source) map.addSource(id, { type: 'geojson', data })
