@@ -20,6 +20,7 @@ function Icon({ children }: { children: ReactNode }) {
 const TOOLS: { tool: Tool; label: string; key: string; icon: ReactNode }[] = [
   { tool: 'select', label: 'Select', key: 'v', icon: <Icon><path d="M5 3l14 8-6 2-2 6z" /></Icon> },
   { tool: 'text', label: 'Text', key: 't', icon: <Icon><path d="M5 5h14M12 5v14" /></Icon> },
+  { tool: 'curvedText', label: 'Curved text', key: 'k', icon: <Icon><path d="M4 17c3-7 13-7 16 0" /><path d="M9 9.5l1 3M15 9.5l-1 3" /></Icon> },
   { tool: 'pin', label: 'Pin', key: 'p', icon: <Icon><path d="M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 4.8-6 11-6 11z" /><circle cx="12" cy="10" r="2" /></Icon> },
   { tool: 'line', label: 'Line', key: 'l', icon: <Icon><path d="M5 19L19 5" /></Icon> },
   { tool: 'polygon', label: 'Polygon', key: 'g', icon: <Icon><path d="M12 3l8 6-3 11H7L4 9z" /></Icon> },

@@ -28,7 +28,7 @@ beforeEach(() => {
 describe('DrawingToolbar', () => {
   it('lists the eight tools with Select pressed', () => {
     render(<DrawingToolbar />)
-    for (const name of ['Select', 'Text', 'Pin', 'Line', 'Polygon', 'Rectangle', 'Circle', 'Route']) {
+    for (const name of ['Select', 'Text', 'Curved text', 'Pin', 'Line', 'Polygon', 'Rectangle', 'Circle', 'Route']) {
       expect(screen.getByRole('button', { name })).toBeTruthy()
     }
     expect(screen.getByRole('button', { name: 'Select' }).getAttribute('aria-pressed')).toBe('true')
@@ -41,7 +41,7 @@ describe('DrawingToolbar', () => {
     expect(s().tool).toBe('line')
     await user.keyboard('g')
     expect(s().tool).toBe('polygon')
-    for (const [key, tool] of [['t', 'text'], ['p', 'pin'], ['l', 'line'], ['r', 'rectangle'], ['c', 'circle'], ['u', 'route'], ['v', 'select']] as const) {
+    for (const [key, tool] of [['t', 'text'], ['k', 'curvedText'], ['p', 'pin'], ['l', 'line'], ['r', 'rectangle'], ['c', 'circle'], ['u', 'route'], ['v', 'select']] as const) {
       await user.keyboard(key)
       expect(s().tool).toBe(tool)
     }

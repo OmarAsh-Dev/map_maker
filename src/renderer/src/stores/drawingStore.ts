@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { StoreApi, UseBoundStore } from 'zustand'
 import type { Drawing, DrawingKind } from '../lib/drawings/model'
 
-export type Tool = 'select' | 'text' | 'pin' | 'line' | 'polygon' | 'rectangle' | 'circle' | 'route'
+export type Tool = 'select' | 'text' | 'curvedText' | 'pin' | 'line' | 'polygon' | 'rectangle' | 'circle' | 'route'
 export type SidebarTab = 'style' | 'draw'
 
 const MAX_HISTORY = 100

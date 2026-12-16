@@ -97,7 +97,12 @@ function showDraft(map: MaplibreMap, features: Feature[]): void {
   })
 }
 
-const POINT_TOOLS: Tool[] = ['line', 'polygon', 'route']
+const POINT_TOOLS: Tool[] = ['line', 'polygon', 'route', 'curvedText']
+
+export const FINISH_HINT = 'Double-click or click the last point to finish · Enter finishes · Esc cancels · Backspace removes the last point'
+
+/** Where the words box opens: a point on screen, and the text or curved text it will make. */
+type TextTarget = { point: Point; lngLat: LngLat; curve?: LngLat[] }
 
 /** detailScale: how much the map container is enlarged for the preview detail level (2 ** level). */
 export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: number }) {
@@ -107,7 +112,8 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
   const draftRef = useRef<Draft | null>(null)
   const dragStartRef = useRef<Point | null>(null)
   const hoverRef = useRef<LngLat | null>(null)
-  const [textAt, setTextAt] = useState<{ point: Point; lngLat: LngLat } | null>(null)
+  const [textAt, setTextAt] = useState<TextTarget | null>(null)
+  const [drawingPoints, setDrawingPoints] = useState(false)
 
   // Drawing and area selection never run together.
   useEffect(() => {
@@ -126,6 +132,7 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
     const refresh = () => showDraft(map, draftFeatures(draftRef.current, unproject, hoverRef.current))
     const setDraft = (draft: Draft | null) => {
       draftRef.current = draft
+      setDrawingPoints(isPointDraft(draft))
       refresh()
     }
 
@@ -138,6 +145,13 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
       if (!isPointDraft(draft) || !canFinish(draft)) return
       if (draft.kind === 'route') {
         addDrawing({ kind: 'route', ...routeStops(collectRoadLines(map!), draft.points) })
+      } else if (draft.kind === 'curvedText') {
+        // The words come next, in a box at the middle of the curve.
+        const middle = draft.points[Math.floor((draft.points.length - 1) / 2)]
+        const next = draft.points[Math.floor((draft.points.length - 1) / 2) + 1]
+        const at: LngLat = [(middle[0] + next[0]) / 2, (middle[1] + next[1]) / 2]
+        const point = map!.project(at)
+        setTextAt({ point: { x: point.x, y: point.y }, lngLat: at, curve: draft.points })
       } else if (draft.kind === 'line') {
         addDrawing({ kind: 'line', points: draft.points })
       } else {
@@ -159,6 +173,12 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
       if (!POINT_TOOLS.includes(tool)) return
       const current = (draftRef.current as PointDraft | null) ?? { kind: tool as PointDraft['kind'], points: [] }
       if (current.points.length > 0) {
+        // Clicking the last point again finishes (this is also the second click of a double-click).
+        const last = map!.project(current.points[current.points.length - 1])
+        if (Math.hypot(last.x - event.point.x, last.y - event.point.y) <= SAME_POINT_PX) {
+          finishPoints()
+          return
+        }
         const first = map!.project(current.points[0])
         if (closesPolygon(current, event.point, first)) {
           finishPoints()
@@ -257,23 +277,34 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
       hoverRef.current = null
       setDraft(null)
       setTextAt(null)
+      setDrawingPoints(false)
       if (tool !== 'select') map.doubleClickZoom.enable()
       if (shapeTool) map.dragPan.enable()
     }
   }, [map, tool])
 
-  if (!textAt) return null
-  return <TextEntry key={`${textAt.point.x},${textAt.point.y}`} at={textAt} scale={detailScale} onDone={() => setTextAt(null)} />
+  return (
+    <>
+      {drawingPoints && (
+        <p role="status" className="pointer-events-none absolute bottom-16 left-1/2 z-30 -translate-x-1/2 rounded bg-ui-surface/90 px-2 py-1 text-xs text-ui-ink shadow">
+          {FINISH_HINT}
+        </p>
+      )}
+      {textAt && <TextEntry key={`${textAt.point.x},${textAt.point.y}`} at={textAt} scale={detailScale} onDone={() => setTextAt(null)} />}
+    </>
+  )
 }
 
-function TextEntry({ at, scale, onDone }: { at: { point: Point; lngLat: LngLat }; scale: number; onDone: () => void }) {
+function TextEntry({ at, scale, onDone }: { at: TextTarget; scale: number; onDone: () => void }) {
   const [value, setValue] = useState('')
   const doneRef = useRef(false)
   function finish(commit: boolean): void {
     if (doneRef.current) return
     doneRef.current = true
     const text = value.trim()
-    if (commit && text) addDrawing({ kind: 'text', at: at.lngLat, text })
+    if (commit && text) {
+      addDrawing(at.curve ? { kind: 'curvedText', points: at.curve, text } : { kind: 'text', at: at.lngLat, text })
+    }
     onDone()
   }
   return (

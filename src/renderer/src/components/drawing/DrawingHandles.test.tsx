@@ -7,7 +7,7 @@ import { fakeInteractionMap } from './testMap'
 import type { FakeInteractionMap } from './testMap'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
-import { lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing } from '../../lib/drawings/testFactories'
+import { lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, curvedTextDrawing } from '../../lib/drawings/testFactories'
 
 const s = () => useDrawingStore.getState()
 let map: FakeInteractionMap
@@ -96,6 +96,14 @@ describe('moving and reshaping', () => {
     expect(s().drawings[0]).toMatchObject({ points: [[31, 30], [31.01, 29.99]] })
     s().undo()
     expect(s().drawings[0]).toMatchObject({ points: [[31, 30], [31.01, 30]] })
+  })
+
+  it('drags a curved text point', () => {
+    s().replaceAll([curvedTextDrawing({ id: 'c', points: [[31, 30], [31.01, 30]] })])
+    s().select('c')
+    render(<DrawingHandles />)
+    drag(screen.getByLabelText('Point 2'), { x: 100, y: 100 })
+    expect(s().drawings[0]).toMatchObject({ points: [[31, 30], [31.01, 29.99]] })
   })
 
   it('adds a vertex by dragging a midpoint', () => {
