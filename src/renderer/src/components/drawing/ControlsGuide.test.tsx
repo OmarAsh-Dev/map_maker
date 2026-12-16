@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import ControlsGuide from './ControlsGuide'
 import DrawingToolbar from './DrawingToolbar'
 import { TOOL_KEYS } from '../../lib/drawings/controls'
 import { useDrawingStore } from '../../stores/drawingStore'
@@ -17,12 +18,9 @@ beforeEach(() => {
 })
 
 describe('Controls guide', () => {
-  it('lists every toolbar tool with its key', async () => {
-    const user = userEvent.setup()
-    render(<DrawingToolbar />)
-    await user.click(screen.getByRole('button', { name: 'Controls (?)' }))
-    const guide = screen.getByRole('dialog', { name: 'Controls' })
-    expect(TOOL_KEYS).toHaveLength(screen.getAllByRole('button', { pressed: false }).length + 1)
+  it('lists every toolbar tool with its key', () => {
+    render(<ControlsGuide />)
+    const guide = screen.getByRole('region', { name: 'Controls' })
     for (const { label, key } of TOOL_KEYS) {
       expect(within(guide).getByRole('heading', { name: `${label} (${key.toUpperCase()})` })).toBeTruthy()
     }
@@ -30,37 +28,48 @@ describe('Controls guide', () => {
     expect(within(guide).getAllByText('Double-click, click the last point again, or Enter')).toHaveLength(4)
   })
 
-  it('opens with ? and closes with Esc', async () => {
+  it('the toolbar lists the same tools as the guide', () => {
+    render(<DrawingToolbar />)
+    // Route is disabled without a map basemap, so its title explains that instead.
+    for (const { label, key } of TOOL_KEYS.filter(({ tool }) => tool !== 'route')) {
+      expect(screen.getByRole('button', { name: label }).getAttribute('title')).toMatch(`(${key.toUpperCase()})`)
+    }
+  })
+
+  it('? opens the Controls tab', async () => {
     const user = userEvent.setup()
     render(<DrawingToolbar />)
     await user.keyboard('?')
-    expect(screen.getByRole('dialog', { name: 'Controls' })).toBeTruthy()
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog')).toBeNull()
-    await user.keyboard('?')
-    await user.click(screen.getByRole('button', { name: 'Close' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(s().sidebarTab).toBe('controls')
+  })
+
+  it('the Controls button opens the Controls tab', async () => {
+    const user = userEvent.setup()
+    render(<DrawingToolbar />)
+    await user.click(screen.getByRole('button', { name: 'Controls (?)' }))
+    expect(s().sidebarTab).toBe('controls')
   })
 
   it('opens with the ? key on an Arabic keyboard too', () => {
     render(<DrawingToolbar />)
     fireEvent.keyDown(window, { key: '؟', code: 'Slash', shiftKey: true })
-    expect(screen.getByRole('dialog', { name: 'Controls' })).toBeTruthy()
+    expect(s().sidebarTab).toBe('controls')
   })
 
   it('the ? key in a text box types a ?', async () => {
     const user = userEvent.setup()
     render(<><input aria-label="Search" /><DrawingToolbar /></>)
     await user.type(screen.getByLabelText('Search'), 'where?')
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(s().sidebarTab).toBe('style')
     expect((screen.getByLabelText('Search') as HTMLInputElement).value).toBe('where?')
   })
 
-  it("tool keys don't switch tools while the guide is open", async () => {
+  it('picking a tool keeps the Controls tab open, so you can read it while drawing', async () => {
     const user = userEvent.setup()
     render(<DrawingToolbar />)
     await user.keyboard('?')
     await user.keyboard('l')
-    expect(s().tool).toBe('select')
+    expect(s().tool).toBe('line')
+    expect(s().sidebarTab).toBe('controls')
   })
 })

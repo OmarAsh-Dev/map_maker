@@ -86,7 +86,7 @@ export const CONTROL_SECTIONS: ControlSection[] = [
     ],
   },
   {
-    title: 'Select area',
+    title: 'Export area',
     items: [
       { keys: 'Drag', action: 'Draw the export area' },
       { keys: 'Shift while dragging', action: 'Keep the aspect ratio' },

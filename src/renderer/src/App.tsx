@@ -10,6 +10,7 @@ import DrawingInteraction from './components/drawing/DrawingInteraction'
 import DrawingHandles from './components/drawing/DrawingHandles'
 import DrawingToolbar from './components/drawing/DrawingToolbar'
 import DrawingsPanel from './components/drawing/DrawingsPanel'
+import ControlsGuide from './components/drawing/ControlsGuide'
 import SidebarTabs from './components/sidebar/SidebarTabs'
 import { useDrawingStore } from './stores/drawingStore'
 import PlaceSearch from './components/PlaceSearch'
@@ -32,6 +33,7 @@ const DETAIL_LEVELS = Array.from({ length: MAX_DETAIL_LEVEL }, (_, index) => ind
 const THEME_STORAGE_KEY = 'map-maker-theme'
 const MAP_SETTINGS_ID = 'map-settings'
 const DRAWINGS_PANEL_ID = 'drawings-panel'
+const CONTROLS_PANEL_ID = 'controls-panel'
 type Theme = 'light' | 'dark'
 
 function readTheme(): Theme {
@@ -60,6 +62,15 @@ function App() {
   const mapInstance = useExportStore((state) => state.mapInstance)
   const sidebarAction = sidebarCollapsed ? 'Expand map controls' : 'Collapse map controls'
   const usesWindowTitleBar = window.api?.usesWindowTitleBar
+
+  // Asking for the controls (the ? key or button) opens a collapsed sidebar to show them.
+  useEffect(
+    () =>
+      useDrawingStore.subscribe((state, previous) => {
+        if (state.controlsRequests !== previous.controlsRequests) setSidebarCollapsed(false)
+      }),
+    [],
+  )
 
   useEffect(() => {
     if (usesWindowTitleBar) window.api.setWindowTheme(theme)
@@ -235,6 +246,9 @@ function App() {
         </SidebarScrollArea>
         <SidebarScrollArea id={DRAWINGS_PANEL_ID} hidden={sidebarCollapsed || sidebarTab !== 'draw'}>
           <DrawingsPanel />
+        </SidebarScrollArea>
+        <SidebarScrollArea id={CONTROLS_PANEL_ID} hidden={sidebarCollapsed || sidebarTab !== 'controls'}>
+          <ControlsGuide />
         </SidebarScrollArea>
       </aside>
       <div className="relative row-start-2 min-w-0">

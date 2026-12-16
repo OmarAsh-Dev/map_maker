@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { canRoute } from '../../lib/drawings/routing'
 import { isTypingTarget } from '../../lib/drawings/keys'
 import { TOOL_KEYS } from '../../lib/drawings/controls'
-import ControlsGuide from './ControlsGuide'
 import { useDrawingStore } from '../../stores/drawingStore'
 import type { Tool } from '../../stores/drawingStore'
 import { useMapStore } from '../../stores/mapStore'
@@ -37,21 +36,16 @@ export default function DrawingToolbar() {
   const active = useDrawingStore((state) => state.tool)
   const setTool = useDrawingStore((state) => state.setTool)
   const routable = canRoute(useMapStore((state) => state.style))
-  const [guideOpen, setGuideOpen] = useState(false)
-  const guideOpenRef = useRef(false)
-  guideOpenRef.current = guideOpen
-  const closeGuide = useCallback(() => setGuideOpen(false), [])
+  const openGuide = () => useDrawingStore.getState().showControls()
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return
       if (isTypingTarget(event.target)) return
-      // The guide takes the keys while it is open (it closes itself on Esc).
-      if (guideOpenRef.current) return
       // '؟' is what Shift+/ types on an Arabic keyboard.
       if (event.key === '?' || event.key === '؟' || (event.code === 'Slash' && event.shiftKey)) {
         event.preventDefault()
-        setGuideOpen(true)
+        useDrawingStore.getState().showControls()
         return
       }
       if (event.key === 'Escape') {
@@ -69,7 +63,6 @@ export default function DrawingToolbar() {
   return (
     <div role="toolbar" aria-label="Drawing tools"
       className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 gap-1 rounded-lg bg-ui-surface p-1.5 shadow">
-      {guideOpen && <ControlsGuide onClose={closeGuide} />}
       {TOOLS.map(({ tool, label, key, icon }) => {
         const disabled = tool === 'route' && !routable
         return (
@@ -89,7 +82,7 @@ export default function DrawingToolbar() {
           </button>
         )
       })}
-      <button type="button" aria-label="Controls (?)" title="Controls (?)" onClick={() => setGuideOpen(true)}
+      <button type="button" aria-label="Controls (?)" title="Controls (?)" onClick={openGuide}
         className="flex h-8 w-8 items-center justify-center rounded text-sm font-semibold text-ui-ink hover:bg-ui-hover">
         ?
       </button>

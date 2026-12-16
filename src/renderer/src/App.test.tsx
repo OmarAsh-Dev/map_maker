@@ -533,3 +533,23 @@ describe('level of detail', () => {
     expect(useExportStore.getState().mapInstance?.getZoom()).toBe(14)
   })
 })
+
+it('shows the controls guide in a sidebar tab with the side panel scrollbar', () => {
+  render(<App />)
+  const sidebar = within(screen.getByRole('complementary', { name: 'Map controls' }))
+  fireEvent.click(sidebar.getByRole('tab', { name: 'Controls' }))
+  const panel = document.getElementById('controls-panel')!
+  expect(panel).toBeVisible()
+  expect(panel.closest('.sidebar-scroll-area')).not.toBeNull()
+  expect(within(panel).getByRole('heading', { name: 'Line (L)' })).toBeTruthy()
+  expect(document.getElementById('map-settings')).not.toBeVisible()
+})
+
+it('opens the sidebar when ? asks for the controls while it is collapsed', () => {
+  render(<App />)
+  const sidebar = within(screen.getByRole('complementary', { name: 'Map controls' }))
+  fireEvent.click(sidebar.getByRole('tab', { name: 'Controls' }))
+  fireEvent.click(sidebar.getByRole('button', { name: 'Collapse map controls' }))
+  fireEvent.keyDown(window, { key: '?' })
+  expect(document.getElementById('controls-panel')).toBeVisible()
+})
