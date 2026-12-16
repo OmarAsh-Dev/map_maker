@@ -2,7 +2,7 @@ import type { LayerSpecification, StyleSpecification } from 'maplibre-gl'
 import type { Feature, FeatureCollection, Geometry } from 'geojson'
 import { areaRing } from './geometry'
 import type { Dash, Drawing, FontWeight, LngLat, TextStyle } from './model'
-import { ARROW_IMAGE_ID, PIN_IMAGE_IDS } from './images'
+import { ARROW_IMAGE_ID, BACKGROUND_IMAGE_IDS, PIN_IMAGE_IDS } from './images'
 
 export const DRAWING_META = 'map-maker:drawing'
 export const DRAWING_PREFIX = 'map-maker-drawing:'
@@ -100,22 +100,72 @@ function meta(drawing: Drawing): Record<string, unknown> {
   return { [DRAWING_META]: drawing.id }
 }
 
-function textLayout(style: TextStyle, field: string, scale: number): Record<string, unknown> {
-  return {
+/** Rotation and background only apply to text drawings, not pin labels. */
+interface TextOptions {
+  rotatable: boolean
+}
+
+function textLayout(style: TextStyle, field: string, scale: number, { rotatable }: TextOptions): Record<string, unknown> {
+  const layout: Record<string, unknown> = {
     'text-field': ['get', field],
     'text-font': FONTS[style.font],
     'text-size': style.size * scale,
+    'text-transform': style.uppercase ? 'uppercase' : 'none',
+    'text-letter-spacing': style.letterSpacing,
+    // Labels break only where the user pressed Enter.
+    'text-max-width': 1000,
     'text-allow-overlap': true,
     'text-ignore-placement': true,
   }
+  if (rotatable && style.rotation !== 0) {
+    layout['text-rotate'] = style.rotation
+    layout['text-rotation-alignment'] = 'map'
+  }
+  if (rotatable && style.background !== 'none') {
+    const v = 0.3 * style.size * scale
+    const h = 0.6 * style.size * scale
+    Object.assign(layout, {
+      'icon-image': BACKGROUND_IMAGE_IDS[style.background],
+      'icon-text-fit': 'both',
+      'icon-text-fit-padding': [v, h, v, h],
+      'icon-rotate': style.rotation,
+      'icon-rotation-alignment': 'map',
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+    })
+  }
+  return layout
 }
 
-function textPaint(style: TextStyle, scale: number): Record<string, unknown> {
+function textPaint(style: TextStyle, scale: number, layout: Record<string, unknown>): Record<string, unknown> {
   return {
     'text-color': style.color,
     'text-halo-color': style.haloColor,
     'text-halo-width': style.haloWidth * scale,
     'text-opacity': style.opacity,
+    ...(layout['icon-image'] ? { 'icon-color': style.backgroundColor, 'icon-opacity': style.opacity } : {}),
+  }
+}
+
+/** The text (and its background) again in the shadow colour, blurred and moved down-right on screen. */
+function shadowPaint(style: TextStyle, scale: number, layout: Record<string, unknown>): Record<string, unknown> | null {
+  const { shadow } = style
+  if (!shadow) return null
+  const translate = [shadow.offsetX * scale, shadow.offsetY * scale]
+  return {
+    'text-color': shadow.color,
+    'text-halo-color': shadow.color,
+    'text-halo-width': style.haloWidth * scale + shadow.blur * scale,
+    'text-halo-blur': shadow.blur * scale,
+    'text-opacity': shadow.opacity * style.opacity,
+    'text-translate': translate,
+    'text-translate-anchor': 'viewport',
+    ...(layout['icon-image'] ? {
+      'icon-color': shadow.color,
+      'icon-opacity': shadow.opacity * style.opacity,
+      'icon-translate': translate,
+      'icon-translate-anchor': 'viewport',
+    } : {}),
   }
 }
 
@@ -153,17 +203,16 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
   const source = drawingSourceId(drawing.id)
   const layers: LayerSpecification[] = []
   const add = (layer: Record<string, unknown>) => layers.push({ source, metadata: meta(drawing), ...layer } as LayerSpecification)
+  // A text layer, with its shadow layer just below it when the style has a shadow.
+  const addText = (style: TextStyle, layout: Record<string, unknown>) => {
+    const shadow = shadowPaint(style, sizeScale, layout)
+    if (shadow) add({ id: `${source}:shadow`, type: 'symbol', layout, paint: shadow })
+    add({ id: `${source}:text`, type: 'symbol', layout, paint: textPaint(style, sizeScale, layout) })
+  }
 
   switch (drawing.kind) {
     case 'text':
-      if (withText) {
-        add({
-          id: `${source}:text`,
-          type: 'symbol',
-          layout: textLayout(drawing.style, 'text', sizeScale),
-          paint: textPaint(drawing.style, sizeScale),
-        })
-      }
+      if (withText) addText(drawing.style, textLayout(drawing.style, 'text', sizeScale, { rotatable: true }))
       break
     case 'pin': {
       const { style } = drawing
@@ -180,16 +229,12 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
         paint: { 'icon-color': style.color },
       })
       if (withText && drawing.label.trim()) {
-        add({
-          id: `${source}:text`,
-          type: 'symbol',
-          layout: {
-            ...textLayout(style.label, 'label', sizeScale),
-            'text-anchor': 'left',
-            'text-offset': [1.2 * style.size, style.shape === 'pin' ? -1 : 0],
-          },
-          paint: textPaint(style.label, sizeScale),
-        })
+        const above = style.labelPosition === 'above'
+        // Offsets are in ems of the label; 'above' clears the marker's top (a pin is taller than it is wide).
+        const position = above
+          ? { 'text-anchor': 'bottom', 'text-offset': [0, -(style.shape === 'pin' ? 2.2 : 1.2) * style.size] }
+          : { 'text-anchor': 'left', 'text-offset': [1.2 * style.size, style.shape === 'pin' ? -1 : 0] }
+        addText(style.label, { ...textLayout(style.label, 'label', sizeScale, { rotatable: false }), ...position })
       }
       break
     }
