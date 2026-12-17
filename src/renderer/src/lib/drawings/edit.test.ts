@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { insertOnSegment, insertVertex, setPointCurve, moveVertex, removeVertex, translateDrawing, vertexList } from './edit'
+import { smoothCurves } from './curves'
+import {
+  insertOnSegment, insertVertex, setPointCurve, moveVertex, removeVertex, smoothDrawing, toggleCorner, translateDrawing, vertexList,
+} from './edit'
 import { circleDrawing, curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing } from './testFactories'
 
 describe('translateDrawing', () => {
@@ -76,5 +79,43 @@ describe('curve edits', () => {
     const set = setPointCurve(lineDrawing({ points: [[0, 0], [1, 0]] }), 1, { in: [0.9, 0], out: [1.1, 0] })
     expect(set).toMatchObject({ curves: [null, { in: [0.9, 0], out: [1.1, 0] }] })
     expect(setPointCurve(set, 1, null)).toMatchObject({ curves: [null, null] })
+  })
+})
+
+describe('smoothing', () => {
+  const points: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]]
+
+  it('smooths lines and curved text as open paths and areas as closed ones', () => {
+    expect(smoothDrawing(lineDrawing({ points }))).toMatchObject({ points, curves: smoothCurves(points, false) })
+    expect(smoothDrawing(curvedTextDrawing({ points }))).toMatchObject({ curves: smoothCurves(points, false) })
+    expect(smoothDrawing(polygonDrawing({ points }))).toMatchObject({ curves: smoothCurves(points, true) })
+  })
+
+  it('leaves routes and other kinds unchanged', () => {
+    const route = routeDrawing({ stops: [[0, 0], [2, 0]] })
+    expect(smoothDrawing(route)).toBe(route)
+    expect(smoothDrawing(route)).not.toHaveProperty('curves')
+    const pin = pinDrawing()
+    expect(smoothDrawing(pin)).toBe(pin)
+  })
+})
+
+describe('toggleCorner', () => {
+  const points: [number, number][] = [[0, 0], [1, 0], [2, 1]]
+
+  it('turns a corner into a smooth point with the smoothing handles, and back', () => {
+    const smooth = toggleCorner(lineDrawing({ points }), 1)
+    expect(smooth).toMatchObject({ curves: [null, smoothCurves(points, false)[1], null] })
+    expect(toggleCorner(smooth, 1)).toMatchObject({ curves: [null, null, null] })
+  })
+
+  it('uses closed-path handles for areas', () => {
+    const smooth = toggleCorner(polygonDrawing({ points }), 0)
+    expect(smooth).toMatchObject({ curves: [smoothCurves(points, true)[0], null, null] })
+  })
+
+  it('leaves routes unchanged', () => {
+    const route = routeDrawing({ stops: [[0, 0], [2, 0]] })
+    expect(toggleCorner(route, 0)).toBe(route)
   })
 })

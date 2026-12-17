@@ -1,14 +1,16 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { Map as MaplibreMap } from 'maplibre-gl'
 import { computeDragRect } from '../../lib/cropGeometry'
 import type { HandleDir, Point, ScreenRect } from '../../lib/cropGeometry'
 import { rectToCircle, rectToCorners } from '../../lib/drawings/drafts'
-import { insertVertex, moveVertex, removeVertex, vertexList } from '../../lib/drawings/edit'
+import { mirrorHandle } from '../../lib/drawings/curves'
+import { insertOnSegment, moveVertex, removeVertex, setPointCurve, toggleCorner, vertexList } from '../../lib/drawings/edit'
 import { metresPerDegree } from '../../lib/drawings/geometry'
+import { isTypingTarget } from '../../lib/drawings/keys'
 import { DRAWING_PREFIX } from '../../lib/drawings/layers'
 import { boxUnion, drawingBox, fromMapPx, toMapPx, translateByPx } from '../../lib/drawings/mapSpace'
-import type { Drawing, LngLat } from '../../lib/drawings/model'
+import type { CurveHandles, Drawing, LngLat } from '../../lib/drawings/model'
 import { collectRoadLines, rerouteChanged } from '../../lib/drawings/routing'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
@@ -101,8 +103,18 @@ function straightRoute(previous: Drawing, next: Drawing): Drawing {
   return { ...next, ...rerouteChanged([], previous, next.stops) }
 }
 
+/** Lines, areas and curved text: the drawings whose points can have curve handles. */
+function isPath(drawing: Drawing): drawing is Extract<Drawing, { kind: 'line' | 'polygon' | 'curvedText' }> {
+  return drawing.kind === 'line' || drawing.kind === 'polygon' || drawing.kind === 'curvedText'
+}
+
+function pointCurve(drawing: Drawing, index: number): CurveHandles | null {
+  return isPath(drawing) ? drawing.curves?.[index] ?? null : null
+}
+
 type HandleDrag =
   | { kind: 'vertex'; index: number }
+  | { kind: 'curve'; index: number; side: 'in' | 'out'; /** Alt: move this handle without mirroring the other. */ alone: boolean }
   | { kind: 'insert'; afterIndex: number; inserted: boolean }
   | { kind: 'resize'; dir: HandleDir; initialRect: ScreenRect }
 
@@ -121,9 +133,41 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   const [selectionBox, setSelectionBox] = useState<MapBox | null>(null)
   const dragRef = useRef<{ drag: HandleDrag; original: Drawing; started: boolean } | null>(null)
+  // The clicked point of the selected line, area or curved text: Delete removes it instead of the drawing.
+  const [selectedPoint, setSelectedPoint] = useState<number | null>(null)
+  const selectedId = selected?.id ?? null
 
   usePanControls(map, !cropMode, detailScale)
   useEditKeys(map)
+
+  useEffect(() => { setSelectedPoint(null) }, [selectedId])
+
+  // Delete or Backspace removes the selected point. Capture phase, so it runs before useEditKeys,
+  // which skips the prevented event and so keeps the drawing. Pressing the map drops the point selection.
+  useEffect(() => {
+    if (selectedPoint === null) return
+    const index = selectedPoint
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || isTypingTarget(event.target) || event.ctrlKey || event.metaKey) return
+      if (event.key !== 'Delete' && event.key !== 'Backspace') return
+      const store = useDrawingStore.getState()
+      const drawing = store.drawings.find((d) => d.id === store.selectedId)
+      if (store.tool !== 'select' || !drawing || !isPath(drawing) || index >= drawing.points.length) return
+      event.preventDefault()
+      // Below the minimum point count nothing is removed, as with Alt+click.
+      const removed = removeVertex(drawing, index)
+      if (!removed) return
+      store.update(drawing.id, removed)
+      setSelectedPoint(null)
+    }
+    const clear = () => setSelectedPoint(null)
+    window.addEventListener('keydown', onKeyDown, true)
+    map?.on('mousedown', clear)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      map?.off('mousedown', clear)
+    }
+  }, [map, selectedPoint])
 
   // Handles follow the map.
   useEffect(() => {
@@ -309,8 +353,16 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     let next: Drawing = original
     if (drag.kind === 'vertex') {
       next = moveVertex(original, drag.index, lngLatOf(event))
+    } else if (drag.kind === 'curve') {
+      const curve = pointCurve(original, drag.index)
+      if (!curve) return
+      const handle = lngLatOf(event)
+      const otherSide = drag.side === 'in' ? 'out' : 'in'
+      const other = drag.alone || event.altKey ? curve[otherSide] : mirrorHandle(vertexList(original)[drag.index], handle)
+      next = setPointCurve(original, drag.index, drag.side === 'in' ? { in: handle, out: other } : { in: other, out: handle })
     } else if (drag.kind === 'insert') {
-      next = moveVertex(insertVertex(original, drag.afterIndex, lngLatOf(event)), drag.afterIndex + 1, lngLatOf(event))
+      // Split the segment where its curve is (keeping the shape), then drag the new point.
+      next = moveVertex(insertOnSegment(original, drag.afterIndex), drag.afterIndex + 1, lngLatOf(event))
     } else {
       const rect = computeDragRect({ mode: 'resize', dir: drag.dir, initialRect: drag.initialRect }, mapPointOf(event), {
         alt: event.altKey, shift: event.shiftKey, lockedRatio: null,
@@ -334,9 +386,18 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
       event.stopPropagation()
       const removed = removeVertex(selected!, index)
       if (removed) useDrawingStore.getState().update(selected!.id, rerouted(map!, selected!, removed))
+      setSelectedPoint(null)
       return
     }
+    if (isPath(selected!)) setSelectedPoint(index)
     begin(event, { kind: 'vertex', index })
+  }
+
+  // Double-clicking a point switches it between corner and smooth (and must not reach the map's text editing).
+  function onVertexDoubleClick(event: ReactMouseEvent, index: number) {
+    event.stopPropagation()
+    event.preventDefault()
+    useDrawingStore.getState().update(selected!.id, toggleCorner(selected!, index))
   }
 
   const handleProps = { onPointerMove, onPointerUp, onPointerCancel: onPointerUp }
@@ -344,20 +405,44 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
 
   const vertices = vertexList(selected)
   const screenVertices = vertices.map(toScreen)
-  const closed = selected.kind === 'polygon'
-  const midpoints = selected.kind === 'route' ? [] : screenVertices.flatMap((p, i) => {
-    const next = screenVertices[i + 1] ?? (closed ? screenVertices[0] : null)
-    return next ? [{ afterIndex: i, x: (p.x + next.x) / 2, y: (p.y + next.y) / 2 }] : []
+  const path = isPath(selected)
+  const segmentCount = !path ? 0 : selected.kind === 'polygon' ? vertices.length : vertices.length - 1
+  // The "+" sits where a split would put the new point: halfway along the (possibly curved) segment.
+  const midpoints = Array.from({ length: segmentCount }, (_, i) => ({
+    afterIndex: i, ...toScreen(vertexList(insertOnSegment(selected, i))[i + 1]),
+  }))
+  const curveHandles = screenVertices.flatMap((point, index) => {
+    const curve = pointCurve(selected, index)
+    return curve ? [{ index, point, in: toScreen(curve.in), out: toScreen(curve.out) }] : []
   })
   const mapRect = shapeScreenRect(map, selected)
+  const sides = ['in', 'out'] as const
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20">
       {boxOverlay}
+      {curveHandles.length > 0 && (
+        <svg aria-hidden="true" className="absolute inset-0 h-full w-full overflow-visible">
+          {curveHandles.flatMap((h) => sides.map((side) => (
+            <line key={`${side}${h.index}`} x1={h.point.x} y1={h.point.y} x2={h[side].x} y2={h[side].y}
+              strokeWidth={1} className="stroke-sky-600" />
+          )))}
+        </svg>
+      )}
+      {curveHandles.flatMap((h) => sides.map((side) => (
+        <div key={`${side}${h.index}`} role="button" aria-label={`Handle ${side} ${h.index + 1}`} {...handleProps}
+          onPointerDown={(event) => begin(event, { kind: 'curve', index: h.index, side, alone: event.altKey })}
+          onDoubleClick={(event) => event.stopPropagation()}
+          style={{ left: h[side].x, top: h[side].y }}
+          className="pointer-events-auto absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full bg-sky-600" />
+      )))}
       {screenVertices.map((p, i) => (
         <div key={`v${i}`} role="button" aria-label={`Point ${i + 1}`} {...handleProps}
+          aria-pressed={path ? selectedPoint === i : undefined}
           onPointerDown={(event) => onVertexDown(event, i)}
-          style={{ left: p.x, top: p.y }} className={`${handleClass} cursor-move rounded-full`} />
+          onDoubleClick={path ? (event) => onVertexDoubleClick(event, i) : undefined}
+          style={{ left: p.x, top: p.y }}
+          className={`${handleClass} cursor-move rounded-full ${selectedPoint === i ? 'ring-2 ring-sky-400' : ''}`} />
       ))}
       {midpoints.map(({ afterIndex, x, y }) => (
         <div key={`m${afterIndex}`} role="button" aria-label={`Add point after ${afterIndex + 1}`} {...handleProps}

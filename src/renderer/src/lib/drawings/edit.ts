@@ -1,4 +1,4 @@
-import { splitSegment } from './curves'
+import { smoothCurves, splitSegment } from './curves'
 import type { CurveHandles, Drawing, LngLat, PointCurves } from './model'
 
 const shift = ([lng, lat]: LngLat, dLng: number, dLat: number): LngLat => [lng + dLng, lat + dLat]
@@ -87,4 +87,17 @@ export function removeVertex(drawing: Drawing, index: number): Drawing | null {
   const minimum = drawing.kind === 'polygon' ? 3 : 2
   if (vertices.length <= minimum) return null
   return withVertices(drawing, vertices.filter((_, i) => i !== index), curvesOf(drawing)?.filter((_, i) => i !== index))
+}
+
+/** Smooth handles through every point of a line, area or curved text; other kinds are returned unchanged. */
+export function smoothDrawing(drawing: Drawing): Drawing {
+  if (drawing.kind !== 'line' && drawing.kind !== 'polygon' && drawing.kind !== 'curvedText') return drawing
+  return { ...drawing, curves: smoothCurves(drawing.points, drawing.kind === 'polygon') }
+}
+
+/** Turns a corner point smooth (with the handles Smooth would give it) or a smooth point back into a corner. */
+export function toggleCorner(drawing: Drawing, index: number): Drawing {
+  if (drawing.kind !== 'line' && drawing.kind !== 'polygon' && drawing.kind !== 'curvedText') return drawing
+  if (drawing.curves?.[index]) return setPointCurve(drawing, index, null)
+  return setPointCurve(drawing, index, smoothCurves(drawing.points, drawing.kind === 'polygon')[index])
 }

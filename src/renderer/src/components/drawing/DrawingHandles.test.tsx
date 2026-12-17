@@ -8,6 +8,8 @@ import { fakeInteractionMap } from './testMap'
 import type { FakeInteractionMap } from './testMap'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
+import { mirrorHandle, smoothCurves } from '../../lib/drawings/curves'
+import type { CurveHandles, LngLat } from '../../lib/drawings/model'
 import { lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, curvedTextDrawing, textDrawing } from '../../lib/drawings/testFactories'
 
 const s = () => useDrawingStore.getState()
@@ -435,6 +437,160 @@ describe('editing text', () => {
     hitDrawing('l')
     act(() => map.fire('dblclick', 10, 10))
     expect(s().editingTextId).toBeNull()
+  })
+})
+
+describe('pen curves', () => {
+  const points: LngLat[] = [[31, 30], [31.01, 30]]
+  const curve: CurveHandles = { in: [30.999, 30], out: [31.001, 30] }
+  const curvesOf = () => (s().drawings[0] as { curves: (CurveHandles | null)[] }).curves
+  const expectNear = (actual: LngLat, expected: LngLat) => {
+    expect(actual[0]).toBeCloseTo(expected[0], 9)
+    expect(actual[1]).toBeCloseTo(expected[1], 9)
+  }
+
+  it('shows the two handles of each smooth point, joined to it by lines', () => {
+    s().replaceAll([lineDrawing({ id: 'l', points, curves: [curve, null] })])
+    s().select('l')
+    const { container } = render(<DrawingHandles />)
+    const out = screen.getByLabelText('Handle out 1')
+    expect(parseFloat(out.style.left)).toBeCloseTo(10, 6)
+    expect(screen.getByLabelText('Handle in 1')).toBeTruthy()
+    expect(screen.queryByLabelText('Handle in 2')).toBeNull()
+    expect(container.querySelectorAll('line')).toHaveLength(2)
+  })
+
+  it('dragging a handle mirrors the other one, as one undo step', () => {
+    s().replaceAll([lineDrawing({ id: 'l', points, curves: [curve, null] })])
+    s().select('l')
+    const past = s().past.length
+    render(<DrawingHandles />)
+    drag(screen.getByLabelText('Handle out 1'), { x: 20, y: 10 })
+    const [moved] = curvesOf()
+    expectNear(moved!.out, [31.002, 29.999])
+    expectNear(moved!.in, mirrorHandle([31, 30], moved!.out))
+    expect(s().past).toHaveLength(past + 1)
+    s().undo()
+    expect(curvesOf()).toEqual([curve, null])
+  })
+
+  it('Alt-dragging a handle moves only that handle', () => {
+    s().replaceAll([lineDrawing({ id: 'l', points, curves: [curve, null] })])
+    s().select('l')
+    render(<DrawingHandles />)
+    drag(screen.getByLabelText('Handle out 1'), { x: 20, y: 10 }, { altKey: true })
+    const [moved] = curvesOf()
+    expectNear(moved!.out, [31.002, 29.999])
+    expect(moved!.in).toEqual(curve.in)
+    expect(s().drawings[0]).toMatchObject({ points })
+  })
+
+  it('double-clicking a point toggles it between corner and smooth, one undo step each', () => {
+    s().replaceAll([lineDrawing({ id: 'l', points })])
+    s().select('l')
+    const past = s().past.length
+    render(<DrawingHandles />)
+    fireEvent.doubleClick(screen.getByLabelText('Point 2'))
+    expect(curvesOf()).toEqual([null, smoothCurves(points, false)[1]])
+    expect(s().past).toHaveLength(past + 1)
+    fireEvent.doubleClick(screen.getByLabelText('Point 2'))
+    expect(curvesOf()).toEqual([null, null])
+    expect(s().past).toHaveLength(past + 2)
+    s().undo()
+    expect(curvesOf()).toEqual([null, smoothCurves(points, false)[1]])
+  })
+
+  it('double-clicking a curved text point does not start editing its text', () => {
+    const onDoubleClick = vi.fn()
+    document.addEventListener('dblclick', onDoubleClick)
+    s().replaceAll([curvedTextDrawing({ id: 'c', points })])
+    s().select('c')
+    render(<><DrawingHandles /><DrawingInteraction /></>)
+    fireEvent.doubleClick(screen.getByLabelText('Point 1'))
+    expect(curvesOf()[0]).not.toBeNull()
+    expect(s().editingTextId).toBeNull()
+    expect(onDoubleClick).not.toHaveBeenCalled()
+    document.removeEventListener('dblclick', onDoubleClick)
+  })
+
+  it('the add-point handle keeps the curve shape, then drags the new point', () => {
+    const curves = [{ in: [30.998, 30], out: [31.002, 30.004] }, { in: [31.008, 30.004], out: [31.012, 30] }] as CurveHandles[]
+    s().replaceAll([lineDrawing({ id: 'l', points, curves })])
+    s().select('l')
+    const past = s().past.length
+    render(<DrawingHandles />)
+    const add = screen.getByLabelText('Add point after 1')
+    expect(parseFloat(add.style.left)).toBeCloseTo(50, 3)
+    expect(parseFloat(add.style.top)).toBeLessThan(-1)
+    drag(add, { x: 50, y: -40 })
+    const line = s().drawings[0] as { points: LngLat[]; curves: (CurveHandles | null)[] }
+    expect(line.points).toHaveLength(3)
+    expectNear(line.points[1], [31.005, 30.004])
+    expect(line.curves[1]).not.toBeNull()
+    expect(line.curves[0]!.out).not.toEqual(curves[0].out)
+    expect(s().past).toHaveLength(past + 1)
+  })
+
+  it('clicking a point selects it, and Delete removes only that point, as one undo step', async () => {
+    const user = userEvent.setup()
+    s().replaceAll([lineDrawing({ id: 'l', points: [[31, 30], [31.01, 30], [31.02, 30]], curves: [null, curve, null] })])
+    s().select('l')
+    const past = s().past.length
+    render(<DrawingHandles />)
+    expect(screen.getByLabelText('Point 2').getAttribute('aria-pressed')).toBe('false')
+    fireEvent.pointerDown(screen.getByLabelText('Point 2'), { button: 0, pointerId: 1 })
+    fireEvent.pointerUp(screen.getByLabelText('Point 2'), { pointerId: 1 })
+    expect(screen.getByLabelText('Point 2').getAttribute('aria-pressed')).toBe('true')
+    await user.keyboard('{Delete}')
+    expect(s().drawings).toHaveLength(1)
+    expect(s().drawings[0]).toMatchObject({ points: [[31, 30], [31.02, 30]], curves: [null, null] })
+    expect(s().past).toHaveLength(past + 1)
+    expect(screen.queryByLabelText('Point 3')).toBeNull()
+    expect(screen.getByLabelText('Point 2').getAttribute('aria-pressed')).toBe('false')
+    // With no point selected, Delete removes the drawing again.
+    await user.keyboard('{Delete}')
+    expect(s().drawings).toHaveLength(0)
+  })
+
+  it('Backspace removes the selected point too, but not while typing', async () => {
+    const user = userEvent.setup()
+    s().replaceAll([polygonDrawing({ id: 'a', points: [[31, 30], [31.01, 30], [31.01, 29.99], [31, 29.99]] })])
+    s().select('a')
+    render(<><input aria-label="Search" /><DrawingHandles /></>)
+    fireEvent.pointerDown(screen.getByLabelText('Point 1'), { button: 0, pointerId: 1 })
+    await user.click(screen.getByLabelText('Search'))
+    await user.keyboard('{Backspace}')
+    expect((s().drawings[0] as { points: unknown[] }).points).toHaveLength(4)
+    await user.click(document.body)
+    await user.keyboard('{Backspace}')
+    expect(s().drawings).toHaveLength(1)
+    expect((s().drawings[0] as { points: unknown[] }).points).toEqual([[31.01, 30], [31.01, 29.99], [31, 29.99]])
+  })
+
+  it('pressing the map clears the selected point', async () => {
+    const user = userEvent.setup()
+    s().replaceAll([lineDrawing({ id: 'l', points: [[31, 30], [31.01, 30], [31.02, 30]] })])
+    s().select('l')
+    render(<DrawingHandles />)
+    fireEvent.pointerDown(screen.getByLabelText('Point 2'), { button: 0, pointerId: 1 })
+    hitDrawing('l')
+    act(() => { map.fire('mousedown', 10, 0); map.fire('mouseup', 10, 0) })
+    expect(screen.getByLabelText('Point 2').getAttribute('aria-pressed')).toBe('false')
+    await user.keyboard('{Delete}')
+    expect(s().drawings).toHaveLength(0)
+  })
+
+  it('routes keep their plain stop handles', async () => {
+    const user = userEvent.setup()
+    s().replaceAll([routeDrawing({ id: 'r', stops: [[31, 30], [31.01, 30], [31.02, 30]] })])
+    s().select('r')
+    render(<DrawingHandles />)
+    fireEvent.pointerDown(screen.getByLabelText('Point 2'), { button: 0, pointerId: 1 })
+    fireEvent.doubleClick(screen.getByLabelText('Point 2'))
+    expect(s().drawings[0]).not.toHaveProperty('curves')
+    expect(screen.getByLabelText('Point 2').getAttribute('aria-pressed')).toBeNull()
+    await user.keyboard('{Delete}')
+    expect(s().drawings).toHaveLength(0)
   })
 })
 
