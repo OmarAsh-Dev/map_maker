@@ -55,6 +55,15 @@ export interface PinStyle {
   label: TextStyle
 }
 
+/** Bezier handles of one point, as absolute positions. */
+export interface CurveHandles {
+  in: LngLat
+  out: LngLat
+}
+
+/** Parallel to a path's points; null means a corner (no handles). */
+export type PointCurves = (CurveHandles | null)[]
+
 export interface RouteLeg {
   routed: boolean
 }
@@ -69,12 +78,12 @@ interface DrawingBase {
 
 export type Drawing = DrawingBase & (
   | { kind: 'text'; at: LngLat; text: string; style: TextStyle }
-  | { kind: 'curvedText'; points: LngLat[]; text: string; style: TextStyle }
+  | { kind: 'curvedText'; points: LngLat[]; curves?: PointCurves; text: string; style: TextStyle }
   | { kind: 'pin'; at: LngLat; label: string; style: PinStyle }
-  | { kind: 'line'; points: LngLat[]; style: StrokeStyle }
-  | { kind: 'polygon'; points: LngLat[]; style: AreaStyle }
-  | { kind: 'rectangle'; corners: [LngLat, LngLat]; style: AreaStyle }
-  | { kind: 'circle'; center: LngLat; radiiM: [number, number]; style: AreaStyle }
+  | { kind: 'line'; points: LngLat[]; curves?: PointCurves; style: StrokeStyle }
+  | { kind: 'polygon'; points: LngLat[]; curves?: PointCurves; style: AreaStyle }
+  | { kind: 'rectangle'; corners: [LngLat, LngLat]; /** Degrees clockwise; missing means 0. */ rotation?: number; style: AreaStyle }
+  | { kind: 'circle'; center: LngLat; radiiM: [number, number]; /** Degrees clockwise; missing means 0. */ rotation?: number; style: AreaStyle }
   | { kind: 'route'; stops: LngLat[]; path: LngLat[]; legs: RouteLeg[]; style: StrokeStyle }
 )
 
@@ -179,6 +188,23 @@ function checkPoints(value: unknown, min: number): void {
   value.forEach(checkLngLat)
 }
 
+/** Curves are optional; when present there is one entry per point, each null or a pair of handles. */
+function checkCurves(value: unknown, pointCount: number): void {
+  if (value === undefined) return
+  if (!Array.isArray(value) || value.length !== pointCount) fail()
+  for (let i = 0; i < value.length; i++) {
+    const entry: unknown = value[i]
+    if (entry === null) continue
+    if (!isRecord(entry)) fail()
+    checkLngLat(entry.in)
+    checkLngLat(entry.out)
+  }
+}
+
+function checkRotation(value: unknown): void {
+  if (!optional(value, isNum)) fail()
+}
+
 const DASHES: readonly unknown[] = ['none', 'dashed', 'dotted']
 const FONTS: readonly unknown[] = ['regular', 'bold', 'italic']
 const SHAPES: readonly unknown[] = ['pin', 'dot', 'ring', 'square', 'star']
@@ -223,6 +249,7 @@ function checkDrawing(value: unknown): void {
       return
     case 'curvedText':
       checkPoints(value.points, 2)
+      checkCurves(value.curves, (value.points as unknown[]).length)
       if (typeof value.text !== 'string') fail()
       checkText(value.style)
       return
@@ -237,21 +264,25 @@ function checkDrawing(value: unknown): void {
     }
     case 'line':
       checkPoints(value.points, 2)
+      checkCurves(value.curves, (value.points as unknown[]).length)
       checkStroke(value.style)
       return
     case 'polygon':
       checkPoints(value.points, 3)
+      checkCurves(value.curves, (value.points as unknown[]).length)
       checkArea(value.style)
       return
     case 'rectangle':
       checkPoints(value.corners, 2)
       if ((value.corners as unknown[]).length !== 2) fail()
+      checkRotation(value.rotation)
       checkArea(value.style)
       return
     case 'circle': {
       checkLngLat(value.center)
       const radii = value.radiiM
       if (!Array.isArray(radii) || radii.length !== 2 || !radii.every((r) => isNum(r) && r > 0)) fail()
+      checkRotation(value.rotation)
       checkArea(value.style)
       return
     }

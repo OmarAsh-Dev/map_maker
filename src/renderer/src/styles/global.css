@@ -85,35 +85,6 @@ body {
   outline-offset: 2px;
 }
 
-.theme-toggle-track {
-  display: block;
-  width: 30px;
-  height: 16px;
-  border: 1px solid #899aaf;
-  border-radius: 999px;
-  background: #ccd8e5;
-}
-
-.theme-toggle-track::before {
-  display: block;
-  width: 10px;
-  height: 10px;
-  margin: 2px;
-  border-radius: 50%;
-  background: #ffffff;
-  content: '';
-  transition: transform 150ms ease;
-}
-
-[aria-checked='true'] .theme-toggle-track {
-  border-color: #60b4df;
-  background: #12719f;
-}
-
-[aria-checked='true'] .theme-toggle-track::before {
-  transform: translateX(14px);
-}
-
 .sidebar-viewport {
   scrollbar-width: none;
 }
@@ -179,9 +150,17 @@ body {
   filter: invert(1);
 }
 
+/* Drawing tools get a crosshair; Select gets the default arrow (a hovered drawing shows move). */
+.map-maker [data-tool]:not([data-tool='select']) .maplibregl-canvas-container.maplibregl-interactive {
+  cursor: crosshair;
+}
+
+.map-maker [data-tool='select'] .maplibregl-canvas-container.maplibregl-interactive {
+  cursor: default;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .sidebar-scrollbar,
-  .theme-toggle-track::before {
+  .sidebar-scrollbar {
     transition: none;
   }
 }

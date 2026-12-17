@@ -12,7 +12,7 @@ import type { Drawing } from '../renderer/src/lib/drawings/model'
 
 export interface MapArea {
   kind: 'map-maker-area'
-  version: 1
+  version: 1 | 2
   bounds: CropBounds
   style: StyleSpecification
   basemapUrl: string
@@ -42,7 +42,7 @@ function validateMapArea(value: unknown): asserts value is MapArea {
     }
     throw new Error('Choose a Map Maker area file.')
   }
-  if (value.version !== 1) throw new Error('This map area file version is unsupported.')
+  if (value.version !== 1 && value.version !== 2) throw new Error('This map area file version is unsupported.')
   const { bounds, basemapUrl, detailLevel, referenceZoom, aspectRatio, longEdgePx, style } = value
   if (!isRecord(bounds) || !isFiniteNumber(bounds.west) || !isFiniteNumber(bounds.east) ||
       !isFiniteNumber(bounds.south) || !isFiniteNumber(bounds.north) ||
@@ -84,9 +84,10 @@ export function parseMapArea(json: string): MapArea {
   return area
 }
 
+/** Any area (version 1 or 2) is written as version 2. */
 export function serializeMapArea(area: unknown): string {
   validateMapArea(area)
-  const json = `${JSON.stringify(area)}\n`
+  const json = `${JSON.stringify({ ...area, version: 2 })}\n`
   if (Buffer.byteLength(json, 'utf8') > MAX_AREA_BYTES) throw new Error(AREA_SIZE_ERROR)
   return json
 }

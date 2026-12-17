@@ -8,6 +8,7 @@ import CropOverlay from './components/CropOverlay'
 import DrawingLayers from './components/drawing/DrawingLayers'
 import DrawingInteraction from './components/drawing/DrawingInteraction'
 import DrawingHandles from './components/drawing/DrawingHandles'
+import StyleBar from './components/drawing/StyleBar'
 import DrawingToolbar from './components/drawing/DrawingToolbar'
 import DrawingsPanel from './components/drawing/DrawingsPanel'
 import ControlsGuide from './components/drawing/ControlsGuide'
@@ -58,6 +59,7 @@ function App() {
   const presetActive = useMapStore((state) => state.presetActive)
   const cropMode = useExportStore((state) => state.cropMode)
   const sidebarTab = useDrawingStore((state) => state.sidebarTab)
+  const tool = useDrawingStore((state) => state.tool)
   const cropBounds = useExportStore((state) => state.cropBounds)
   const mapInstance = useExportStore((state) => state.mapInstance)
   const sidebarAction = sidebarCollapsed ? 'Expand map controls' : 'Collapse map controls'
@@ -146,7 +148,7 @@ function App() {
           sidebarCollapsed ? 'flex-col py-2.5' : 'h-12 px-3'
         }`}>
           <AppLogo className="h-6 w-6 shrink-0" />
-          <h1 className={sidebarCollapsed ? 'sr-only' : 'text-sm font-semibold tracking-tight'}>Map Maker</h1>
+          <h1 className={sidebarCollapsed ? 'sr-only' : 'whitespace-nowrap text-sm font-semibold tracking-tight'}>Map Maker</h1>
           <button
             type="button"
             aria-controls={MAP_SETTINGS_ID}
@@ -154,7 +156,9 @@ function App() {
             aria-label={sidebarAction}
             title={sidebarAction}
             onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
-            className="grid size-8 shrink-0 place-items-center rounded-md text-ui-ink hover:bg-ui-hover"
+            className={`grid size-8 shrink-0 place-items-center rounded-md text-ui-ink hover:bg-ui-hover ${
+              sidebarCollapsed ? '' : 'order-last'
+            }`}
           >
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.7"
               strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -168,25 +172,23 @@ function App() {
             role="switch"
             aria-label="Dark mode"
             aria-checked={theme === 'dark'}
-            title={sidebarCollapsed ? 'Dark mode' : undefined}
+            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
             onClick={toggleTheme}
-            className={`flex items-center rounded-md text-ui-ink hover:bg-ui-hover ${
-              sidebarCollapsed
-                ? 'size-8 justify-center aria-checked:bg-sky-500/20 aria-checked:text-sky-200'
-                : 'ml-auto gap-2 px-2 py-1.5 text-xs font-medium'
+            className={`grid size-8 shrink-0 place-items-center rounded-md text-ui-ink hover:bg-ui-hover ${
+              sidebarCollapsed ? 'aria-checked:bg-sky-500/20 aria-checked:text-sky-200' : 'ml-auto'
             }`}
           >
-            {sidebarCollapsed ? (
-              <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"
-                strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {theme === 'dark' ? (
+                <>
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />
+                </>
+              ) : (
                 <path d="M20.5 14a8.5 8.5 0 0 1-10.5-10.5A8.5 8.5 0 1 0 20.5 14Z" />
-              </svg>
-            ) : (
-              <>
-                Dark mode
-                <span className="theme-toggle-track" aria-hidden="true" />
-              </>
-            )}
+              )}
+            </svg>
           </button>
           <UpdateControl sidebarCollapsed={sidebarCollapsed} />
         </div>
@@ -251,7 +253,7 @@ function App() {
           <ControlsGuide />
         </SidebarScrollArea>
       </aside>
-      <div className="relative row-start-2 min-w-0">
+      <div className="relative row-start-2 min-w-0" data-tool={tool}>
         <MapCanvas
           key={mapAreaRevision}
           styleUrl={basemapUrl}
@@ -295,6 +297,7 @@ function App() {
         </div>
         <DrawingInteraction detailScale={2 ** previewDetailLevel} />
         <DrawingHandles detailScale={2 ** previewDetailLevel} />
+        <StyleBar detailScale={2 ** previewDetailLevel} />
         <DrawingToolbar />
         <CropOverlay detailScale={2 ** previewDetailLevel} />
         <ExportDialog exportZoomOffset={exportZoomOffset} previewDetailLevel={previewDetailLevel} />

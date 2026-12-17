@@ -7,7 +7,7 @@ import { pinDrawing, textDrawing } from '../renderer/src/lib/drawings/testFactor
 
 const AREA = {
   kind: 'map-maker-area',
-  version: 1,
+  version: 2,
   basemapUrl: 'https://tiles.openfreemap.org/styles/liberty',
   detailLevel: 2,
   bounds: { west: 31.20123456789, south: 30.011, east: 31.278, north: 30.05 },
@@ -33,6 +33,13 @@ describe('Map Maker area files', () => {
     expect(parseMapArea(serializeMapArea(area)).drawings).toEqual(area.drawings)
   })
 
+  it('writes version 2 and opens versions 1 and 2', () => {
+    expect(JSON.parse(serializeMapArea(AREA)).version).toBe(2)
+    expect(JSON.parse(serializeMapArea({ ...AREA, version: 1 })).version).toBe(2)
+    expect(parseMapArea(JSON.stringify({ ...AREA, version: 1 })).bounds).toEqual(AREA.bounds)
+    expect(() => parseMapArea(JSON.stringify({ ...AREA, version: 3 }))).toThrow('This map area file version is unsupported.')
+  })
+
   it('rejects a malformed drawing', () => {
     expect(() => parseMapArea(JSON.stringify({ ...AREA, drawings: [{ kind: 'pin' }] }))).toThrow('Invalid drawing data.')
   })
@@ -56,7 +63,7 @@ describe('Map Maker area files', () => {
   })
 
   it.each([
-    [{ version: 2 }, /version/],
+    [{ version: 3 }, /version/],
     [{ bounds: { ...AREA.bounds, east: AREA.bounds.west } }, /bounds/],
     [{ basemapUrl: 'https://example.com' }, /basemap/],
     [{ detailLevel: 5 }, /detail/],

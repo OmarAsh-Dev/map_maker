@@ -1,6 +1,6 @@
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl'
 import type { Feature, FeatureCollection, Geometry } from 'geojson'
-import { areaRing } from './geometry'
+import { areaRing, drawnPoints } from './geometry'
 import type { Dash, Drawing, FontWeight, LngLat, TextStyle } from './model'
 import { placeLetters } from './curvedText'
 import type { MeasureChar } from './curvedText'
@@ -8,6 +8,20 @@ import { ARROW_IMAGE_ID, BACKGROUND_IMAGE_IDS, PIN_IMAGE_IDS } from './images'
 
 export const DRAWING_META = 'map-maker:drawing'
 export const DRAWING_PREFIX = 'map-maker-drawing:'
+export const DRAFT_PREFIX = 'map-maker-draft:'
+
+export function draftSourceId(drawing: Drawing): string {
+  return DRAFT_PREFIX + drawing.id
+}
+
+export function draftLayers(drawing: Drawing, sizeScale: number): LayerSpecification[] {
+  // Hit tests use drawing metadata independently of the layer prefix.
+  return drawingLayers(drawing, sizeScale).map(({ metadata, ...layer }) => ({
+    ...layer,
+    id: layer.id.replace(DRAWING_PREFIX, DRAFT_PREFIX),
+    source: draftSourceId(drawing),
+  }))
+}
 
 export function drawingSourceId(id: string): string {
   return DRAWING_PREFIX + id
@@ -89,8 +103,8 @@ export function drawingSourceData(drawing: Drawing, layout?: LetterLayout): Feat
       features.push(feature({ type: 'Point', coordinates: drawing.at }, { role: 'main', label: drawing.label }))
       break
     case 'line':
-      features.push(feature({ type: 'LineString', coordinates: drawing.points }, { role: 'main' }))
-      if (drawing.style.arrow) features.push(arrowFeature(drawing.points))
+      features.push(feature({ type: 'LineString', coordinates: drawnPoints(drawing) }, { role: 'main' }))
+      if (drawing.style.arrow) features.push(arrowFeature(drawnPoints(drawing)))
       break
     case 'route':
       features.push(...routeFeatures(drawing))
@@ -98,7 +112,7 @@ export function drawingSourceData(drawing: Drawing, layout?: LetterLayout): Feat
       break
     case 'curvedText':
       if (!layout) break
-      for (const { char, at, rotate } of placeLetters(drawing.points, drawing.text, drawing.style, layout.zoom, layout.scale, layout.measure)) {
+      for (const { char, at, rotate } of placeLetters(drawnPoints(drawing), drawing.text, drawing.style, layout.zoom, layout.scale, layout.measure)) {
         features.push(feature({ type: 'Point', coordinates: at }, { role: 'letter', char, rotate }))
       }
       break
@@ -129,10 +143,10 @@ function textLayout(style: TextStyle, field: string, scale: number, { rotatable 
     'text-allow-overlap': true,
     'text-ignore-placement': true,
   }
-  if (rotatable && style.rotation !== 0) {
-    layout['text-rotate'] = style.rotation
-    layout['text-rotation-alignment'] = 'map'
-  }
+  // Rotatable text always lies on the map, so upright text turns with a rotated view the way rotated
+  // text does (no jump when the rotation crosses 0). Exports render at bearing 0, where both look the same.
+  if (rotatable) layout['text-rotation-alignment'] = 'map'
+  if (rotatable && style.rotation !== 0) layout['text-rotate'] = style.rotation
   if (rotatable && style.background !== 'none') {
     const v = 0.3 * style.size * scale
     const h = 0.6 * style.size * scale
@@ -326,7 +340,10 @@ export function drawingsNeedText(drawings: Drawing[]): boolean {
  */
 export function withDrawings(style: StyleSpecification, drawings: Drawing[], sizeScale: number, layoutZoom: number): StyleSpecification {
   const sources = { ...style.sources }
-  const layers = [...style.layers]
+  for (const id of Object.keys(sources)) {
+    if (id.startsWith(DRAFT_PREFIX)) delete sources[id]
+  }
+  const layers = style.layers.filter((layer) => !layer.id.startsWith(DRAFT_PREFIX))
   const withText = true
   for (let index = drawings.length - 1; index >= 0; index--) {
     const drawing = drawings[index]

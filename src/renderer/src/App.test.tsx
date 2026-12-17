@@ -7,6 +7,7 @@ import type { MapArea } from '../../main/mapArea'
 import App from './App'
 import { useMapStore } from './stores/mapStore'
 import { useExportStore } from './stores/exportStore'
+import { useDrawingStore } from './stores/drawingStore'
 
 const { mapInstances, FakeMap } = vi.hoisted(() => {
   class FakeMap {
@@ -48,7 +49,13 @@ const { mapInstances, FakeMap } = vi.hoisted(() => {
     removeLayer = vi.fn()
     removeSource = vi.fn()
     moveLayer = vi.fn()
+    dragPan = { enable: vi.fn(), disable: vi.fn(), isEnabled: vi.fn(() => true) }
+    boxZoom = { enable: vi.fn(), disable: vi.fn(), isEnabled: vi.fn(() => true) }
+    panBy = vi.fn()
     getContainer() {
+      return this.container
+    }
+    getCanvas() {
       return this.container
     }
     project([x, y]: [number, number]) {
@@ -149,7 +156,7 @@ describe('map area files', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Map Area' }))
     await screen.findByText('Map area saved.')
     expect(saveMapArea).toHaveBeenCalledWith({
-      kind: 'map-maker-area', version: 1, bounds, style: STYLE_A, basemapUrl: 'esri-satellite-labels',
+      kind: 'map-maker-area', version: 2, bounds, style: STYLE_A, basemapUrl: 'esri-satellite-labels',
       detailLevel: 2, aspectRatio: '16:9', longEdgePx: 3840, referenceZoom: 14, drawings: [],
     })
 
@@ -233,6 +240,18 @@ it('starts in dark mode and remembers the theme selected from the sidebar', () =
   expect(savedToggle).not.toBeChecked()
   fireEvent.click(savedToggle)
   expect(screen.getByRole('main')).toHaveAttribute('data-theme', 'dark')
+})
+
+it('keeps the app name on one line and the theme switch as an icon button', () => {
+  window.localStorage.setItem('map-maker-theme', 'light')
+  render(<App />)
+  expect(screen.getByRole('heading', { name: 'Map Maker' })).toHaveClass('whitespace-nowrap')
+  const toggle = screen.getByRole('switch', { name: 'Dark mode' })
+  expect(toggle).not.toHaveTextContent('Dark mode')
+  expect(toggle).toHaveAttribute('title', 'Dark mode')
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(toggle).toHaveAttribute('title', 'Light mode')
 })
 
 it('keeps map settings keyboard focusable when using a custom scrollbar', () => {
@@ -322,6 +341,17 @@ describe('crop mode toggle', () => {
     expect(screen.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Select area' })).toBeVisible()
     expect(screen.queryByText('Drag on the map to select the export area')).not.toBeInTheDocument()
+  })
+
+  it('pans with a left-drag only in crop mode', () => {
+    useMapStore.getState().styleLoaded(STYLE_A, {})
+    render(<App />)
+    act(() => mapInstances[0].load())
+    const { dragPan } = mapInstances[0]
+    expect(dragPan.disable).toHaveBeenCalled()
+    expect(dragPan.enable).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Select area' }))
+    expect(dragPan.enable).toHaveBeenCalledTimes(1)
   })
 
   it('toggles crop mode off via the Done selecting button', () => {
@@ -541,7 +571,7 @@ it('shows the controls guide in a sidebar tab with the side panel scrollbar', ()
   const panel = document.getElementById('controls-panel')!
   expect(panel).toBeVisible()
   expect(panel.closest('.sidebar-scroll-area')).not.toBeNull()
-  expect(within(panel).getByRole('heading', { name: 'Line (L)' })).toBeTruthy()
+  expect(within(panel).getByRole('heading', { name: 'Pen (line) (L)' })).toBeTruthy()
   expect(document.getElementById('map-settings')).not.toBeVisible()
 })
 
@@ -552,4 +582,15 @@ it('opens the sidebar when ? asks for the controls while it is collapsed', () =>
   fireEvent.click(sidebar.getByRole('button', { name: 'Collapse map controls' }))
   fireEvent.keyDown(window, { key: '?' })
   expect(document.getElementById('controls-panel')).toBeVisible()
+})
+
+describe('tool cursor hook', () => {
+  it('exposes the active tool on the map wrapper', () => {
+    const { container } = render(<App />)
+    const wrapper = () => container.querySelector('[data-tool]')
+    expect(wrapper()).toHaveAttribute('data-tool', 'select')
+    act(() => useDrawingStore.getState().setTool('line'))
+    expect(wrapper()).toHaveAttribute('data-tool', 'line')
+    act(() => useDrawingStore.getState().setTool('select'))
+  })
 })

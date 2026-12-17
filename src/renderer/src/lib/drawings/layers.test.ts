@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import { DEFAULT_AREA_STYLE, DEFAULT_PIN_STYLE, DEFAULT_STROKE_STYLE, DEFAULT_TEXT_STYLE } from './model'
-import type { TextStyle } from './model'
-import { DRAWING_GLYPHS, drawingIdOf, drawingLayers, drawingSourceData, isDrawingLayer, withDrawings } from './layers'
+import type { PointCurves, TextStyle } from './model'
+import { DRAWING_GLYPHS, draftLayers, draftSourceId, drawingIdOf, drawingLayers, drawingSourceData, isDrawingLayer, withDrawings } from './layers'
 import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, routeDrawing, textDrawing } from './testFactories'
 
 const baseStyle = {
@@ -14,6 +14,24 @@ const baseStyle = {
     { id: 'water', type: 'fill', source: 'x', paint: {} },
   ],
 } as unknown as StyleSpecification
+
+it('keeps scaled draft layers out of drawing hit tests and exports', () => {
+  const drawing = lineDrawing({ id: 'draft', style: { ...DEFAULT_STROKE_STYLE, arrow: true } })
+  const layers = draftLayers(drawing, 2)
+  const source = draftSourceId(drawing)
+  expect(source).toBe('map-maker-draft:draft')
+  expect(layers).toMatchObject([
+    { id: source + ':line', source, paint: { 'line-width': 6 } },
+    { id: source + ':arrow', source, type: 'symbol' },
+  ])
+  expect(layers.some(isDrawingLayer)).toBe(false)
+  const live: StyleSpecification = {
+    ...baseStyle,
+    sources: { [source]: { type: 'geojson', data: drawingSourceData(drawing) } },
+    layers: [...baseStyle.layers, ...layers],
+  }
+  expect(withDrawings(live, [], 1, 10)).toEqual(baseStyle)
+})
 
 describe('drawingLayers', () => {
   it('builds fill and stroke layers for an area scaled by sizeScale', () => {
@@ -66,6 +84,11 @@ describe('label styles', () => {
     expect(layer.layout).toMatchObject({
       'text-transform': 'uppercase', 'text-letter-spacing': 0.3, 'text-rotate': -3, 'text-rotation-alignment': 'map',
     })
+  })
+
+  it('lays upright text on the map too, so it turns with a rotated view as rotated text does', () => {
+    expect(textWith({})[0].layout['text-rotation-alignment']).toBe('map')
+    expect(textWith({ rotation: 20 })[0].layout['text-rotation-alignment']).toBe('map')
   })
 
   it('never wraps labels', () => {
@@ -190,5 +213,15 @@ describe('withDrawings', () => {
 
   it('keeps the style\'s own fonts', () => {
     expect(withDrawings(baseStyle, [textDrawing({ id: 't' })], 1, 10).glyphs).toBe(baseStyle.glyphs)
+  })
+})
+
+describe('curved lines', () => {
+  it('draws a curved line through its flattened points and points its arrow along the curve end', () => {
+    const line = { ...lineDrawing({ points: [[0, 0], [1, 0]], style: { ...DEFAULT_STROKE_STYLE, arrow: true } }),
+      curves: [{ in: [0, 0], out: [0, 1] }, null] as PointCurves }
+    const [main, arrow] = drawingSourceData(line).features
+    expect((main.geometry as { coordinates: unknown[] }).coordinates.length).toBe(25)
+    expect(arrow.properties!.bearing).not.toBe(drawingSourceData({ ...line, curves: undefined }).features[1].properties!.bearing)
   })
 })

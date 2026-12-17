@@ -28,6 +28,20 @@ describe('DrawingStylePanel', () => {
     expect(container.textContent).toBe('')
   })
 
+  it('points to the style bar when several drawings are selected', () => {
+    s().replaceAll([lineDrawing({ id: 'a' }), pinDrawing({ id: 'b' })])
+    s().selectMany(['a', 'b'])
+    const { container } = render(<DrawingStylePanel />)
+    expect(container.querySelector('#drawing-style')?.textContent).toBe('2 drawings selected — use the style bar for shared settings')
+    expect(screen.queryByLabelText('Color')).toBeNull()
+  })
+
+  it('wraps a drawing\'s style in the drawing-style section', () => {
+    addAndSelect(lineDrawing({ id: 'l' }))
+    const { container } = render(<DrawingStylePanel />)
+    expect(container.querySelector('#drawing-style')).toBeTruthy()
+  })
+
   it('restyles a line and records one undo step per slider drag', () => {
     addAndSelect(lineDrawing({ id: 'l' }))
     render(<DrawingStylePanel />)

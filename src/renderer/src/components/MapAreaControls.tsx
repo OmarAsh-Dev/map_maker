@@ -42,7 +42,7 @@ export default function MapAreaControls({ detailLevel, exportZoomOffset, onOpen 
     if (!style || !state.cropBounds) return
     const area: MapArea = {
       kind: 'map-maker-area',
-      version: 1,
+      version: 2,
       bounds: state.cropBounds,
       style,
       basemapUrl,
