@@ -262,6 +262,16 @@ describe('panning', () => {
     fireEvent.keyUp(window, { key: ' ', code: 'Space' })
   })
 
+  it('holding Space to pan does not press the focused button', async () => {
+    const user = userEvent.setup()
+    const onClick = vi.fn()
+    render(<><button type="button" onClick={onClick}>Duplicate</button><DrawingHandles /></>)
+    screen.getByRole('button', { name: 'Duplicate' }).focus()
+    await user.keyboard(' ')
+    expect(map.dragPan.enable).toHaveBeenCalledTimes(1)
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
   it('turns off Shift-drag box zoom in every tool while crop mode is off', () => {
     act(() => s().setTool('rectangle'))
     render(<DrawingHandles />)

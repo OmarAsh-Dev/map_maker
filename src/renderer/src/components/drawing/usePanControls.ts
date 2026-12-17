@@ -49,13 +49,19 @@ export function usePanControls(map: MaplibreMap | null, active: boolean, detailS
       spaceHeld = false
       map!.dragPan.disable()
     }
+    // Space belongs to the pan: preventing its default keeps a focused button from being pressed
+    // (browsers press it when Space is released) and a focused checkbox from toggling.
     function onKeyDown(event: KeyboardEvent) {
-      if (!isSpace(event) || spaceHeld || isTypingTarget(event.target)) return
+      if (!isSpace(event) || isTypingTarget(event.target)) return
+      event.preventDefault()
+      if (spaceHeld) return
       spaceHeld = true
       map!.dragPan.enable()
     }
     function onKeyUp(event: KeyboardEvent) {
-      if (isSpace(event)) releaseSpace()
+      if (!isSpace(event)) return
+      if (spaceHeld && !isTypingTarget(event.target)) event.preventDefault()
+      releaseSpace()
     }
     // Space released while the window is in the background never reports a keyup.
     function onBlur() {

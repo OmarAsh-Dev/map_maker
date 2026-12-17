@@ -11,6 +11,19 @@ export function fakeInteractionMap() {
   const canvas = document.createElement('div')
   container.appendChild(canvas)
   document.body.appendChild(container)
+  // Like MapLibre's KeyboardHandler: a keydown listener on the canvas container (bubble phase) that
+  // pans on arrows (Shift+arrow rotates) and never checks defaultPrevented.
+  const keyboard = {
+    enabled: true,
+    enable: vi.fn(() => { keyboard.enabled = true }),
+    disable: vi.fn(() => { keyboard.enabled = false }),
+    isEnabled: () => keyboard.enabled,
+  }
+  canvas.addEventListener('keydown', (event) => {
+    if (!keyboard.enabled || !event.key.startsWith('Arrow')) return
+    if (event.shiftKey) map.rotateTo(15)
+    else map.panBy([100, 0])
+  })
   const unproject = ([x, y]: [number, number]) => ({ lng: 31 + x * 0.0001, lat: 30 - y * 0.0001 })
   const project = ([lng, lat]: [number, number]) => ({ x: (lng - 31) / 0.0001, y: (30 - lat) / 0.0001 })
   const map = {
@@ -24,6 +37,8 @@ export function fakeInteractionMap() {
     getZoom: () => 0,
     getBearing: () => 0,
     panBy: vi.fn(),
+    rotateTo: vi.fn(),
+    keyboard,
     getContainer: () => container,
     getCanvasContainer: () => canvas,
     getCanvas: () => canvas,

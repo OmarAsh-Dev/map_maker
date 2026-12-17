@@ -160,7 +160,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
   const selectedId = selected?.id ?? null
 
   usePanControls(map, !cropMode, detailScale)
-  useEditKeys(map)
+  useEditKeys(map, detailScale)
 
   useEffect(() => { setSelectedPoint(null) }, [selectedId])
 

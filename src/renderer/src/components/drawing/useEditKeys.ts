@@ -6,7 +6,7 @@ import { boxUnion, drawingBox, toMapPx, translateByPx } from '../../lib/drawings
 import type { Drawing } from '../../lib/drawings/model'
 import { useDrawingStore } from '../../stores/drawingStore'
 
-/** Duplicate and paste offset, in map pixels. */
+/** Duplicate and paste offset, in screen pixels (times detailScale for map pixels). */
 export const COPY_OFFSET_PX = 16
 const NUDGE_PX = 1
 const NUDGE_SHIFT_PX = 10
@@ -15,13 +15,27 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 }
 
-/** Delete, undo/redo, nudge, duplicate, copy and paste for the selected drawings. */
-export function useEditKeys(map: MaplibreMap | null): void {
+/**
+ * Delete, undo/redo, nudge, duplicate, copy and paste for the selected drawings. Offsets are screen px:
+ * detailScale (2 ** preview detail level) turns them into map px, whatever the view's bearing.
+ */
+export function useEditKeys(map: MaplibreMap | null, detailScale = 1): void {
+  const hasSelection = useDrawingStore((state) => state.selectedIds.length > 0)
+
+  // While drawings are selected the arrows nudge them: MapLibre's keyboard handler (on the focused
+  // canvas, which ignores defaultPrevented) would also pan the map, and Shift+arrow rotate it.
+  useEffect(() => {
+    const keyboard = map?.keyboard
+    if (!keyboard || !hasSelection || !keyboard.isEnabled()) return
+    keyboard.disable()
+    return () => keyboard.enable()
+  }, [map, hasSelection])
+
   useEffect(() => {
     // The last map mousemove point (map pixels), or null once the mouse has left the map.
     let mouse: { x: number; y: number } | null = null
-    // The last nudge, so repeats of the same key merge into one undo step.
-    let lastNudge: { key: string; revision: number } | null = null
+    // The last nudge, so repeats of the same key on the same selection merge into one undo step.
+    let lastNudge: { key: string; revision: number; selection: string } | null = null
 
     function onMouseMove(event: { point: { x: number; y: number } }) {
       mouse = { x: event.point.x, y: event.point.y }
@@ -38,17 +52,19 @@ export function useEditKeys(map: MaplibreMap | null): void {
       const selected = selectedDrawings()
       if (!map || !selected.length) return
       const zoom = map.getZoom()
-      if (!(lastNudge && lastNudge.key === key && lastNudge.revision === store.revision)) store.checkpoint()
-      store.updateMany(selected.map((d) => translateByPx(d, dx, dy, zoom)), { transient: true })
-      lastNudge = { key, revision: useDrawingStore.getState().revision }
+      const selection = store.selectedIds.join()
+      const repeat = lastNudge && lastNudge.key === key && lastNudge.revision === store.revision && lastNudge.selection === selection
+      if (!repeat) store.checkpoint()
+      store.updateMany(selected.map((d) => translateByPx(d, dx * detailScale, dy * detailScale, zoom)), { transient: true })
+      lastNudge = { key, revision: useDrawingStore.getState().revision, selection }
     }
 
     function paste() {
       const store = useDrawingStore.getState()
       if (!map || !store.clipboard.length) return
       const zoom = map.getZoom()
-      let dx = COPY_OFFSET_PX
-      let dy = COPY_OFFSET_PX
+      let dx = COPY_OFFSET_PX * detailScale
+      let dy = COPY_OFFSET_PX * detailScale
       if (mouse) {
         const box = boxUnion(store.clipboard.map((d) => drawingBox(d, zoom)))
         const lngLat = map.unproject([mouse.x, mouse.y])
@@ -74,7 +90,8 @@ export function useEditKeys(map: MaplibreMap | null): void {
           event.preventDefault()
           const selected = selectedDrawings()
           const zoom = map.getZoom()
-          store.addMany(cloneDrawings(selected, store.drawings, (d) => translateByPx(d, COPY_OFFSET_PX, COPY_OFFSET_PX, zoom)))
+          const offset = COPY_OFFSET_PX * detailScale
+          store.addMany(cloneDrawings(selected, store.drawings, (d) => translateByPx(d, offset, offset, zoom)))
         } else if (key === 'c') {
           if (store.selectedIds.length) {
             event.preventDefault()
@@ -114,5 +131,5 @@ export function useEditKeys(map: MaplibreMap | null): void {
       container?.removeEventListener('mouseout', onContainerOut)
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [map])
+  }, [map, detailScale])
 }

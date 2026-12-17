@@ -12,8 +12,8 @@ import { useDrawingStore } from '../../stores/drawingStore'
 const s = () => useDrawingStore.getState()
 let map: FakeInteractionMap
 
-function Harness() {
-  useEditKeys(map as never)
+function Harness({ detailScale }: { detailScale?: number }) {
+  useEditKeys(map as never, detailScale)
   return <input aria-label="field" />
 }
 
@@ -64,14 +64,15 @@ describe('edit keys', () => {
     expect(s().drawings).toHaveLength(3)
   })
 
-  it('Ctrl+D duplicates the selection as Line 2, offset, selected, one undo step', async () => {
+  it('Ctrl+D duplicates the selection as Pin 2, offset, selected, one undo step', async () => {
     const user = userEvent.setup()
-    act(() => { s().replaceAll([pinDrawing({ id: 'a', at: [31, 30], name: 'Line 1' })]); s().select('a') })
+    act(() => { s().replaceAll([pinDrawing({ id: 'a', at: [31, 30] })]); s().select('a') })
     render(<Harness />)
     await user.keyboard('{Control>}d{/Control}')
     expect(s().drawings).toHaveLength(2)
     const copy = s().drawings[0]
     expect(copy.id).not.toBe('a')
+    expect(copy.name).toBe('Pin 2')
     expect(s().selectedIds).toEqual([copy.id])
     expect(px(at()).x - px([31, 30]).x).toBeCloseTo(16, 5)
     expect(px(at()).y - px([31, 30]).y).toBeCloseTo(16, 5)
@@ -101,6 +102,51 @@ describe('edit keys', () => {
     await user.keyboard('{Control>}v{/Control}')
     expect(px(at()).x - px([31, 30]).x).toBeCloseTo(16, 5)
     expect(px(at()).y - px([31, 30]).y).toBeCloseTo(16, 5)
+  })
+
+  it('a nudge after the selection changed is a new undo step', async () => {
+    const user = userEvent.setup()
+    act(() => { s().replaceAll([pinDrawing({ id: 'a', at: [31, 30] }), pinDrawing({ id: 'b', at: [31.01, 30] })]); s().select('a') })
+    render(<Harness />)
+    await user.keyboard('{ArrowRight}')
+    act(() => s().select('b'))
+    await user.keyboard('{ArrowRight}')
+    s().undo()
+    expect(px(at(0)).x - px([31, 30]).x).toBeCloseTo(1, 5)
+    expect(at(1)).toEqual([31.01, 30])
+  })
+
+  it('nudges, duplicates and pastes in screen px at a higher detail level', async () => {
+    const user = userEvent.setup()
+    act(() => { s().replaceAll([pinDrawing({ id: 'a', at: [31, 30] })]); s().select('a') })
+    render(<Harness detailScale={4} />)
+    await user.keyboard('{ArrowRight}{Shift>}{ArrowDown}{/Shift}')
+    expect(px(at()).x - px([31, 30]).x).toBeCloseTo(4, 5)
+    expect(px(at()).y - px([31, 30]).y).toBeCloseTo(40, 5)
+    const moved = at()
+    await user.keyboard('{Control>}d{/Control}')
+    expect(px(at()).x - px(moved).x).toBeCloseTo(64, 5)
+    expect(px(at()).y - px(moved).y).toBeCloseTo(64, 5)
+    await user.keyboard('{Control>}c{/Control}')
+    const copied = at()
+    await user.keyboard('{Control>}v{/Control}')
+    expect(px(at()).x - px(copied).x).toBeCloseTo(64, 5)
+    expect(px(at()).y - px(copied).y).toBeCloseTo(64, 5)
+  })
+
+  it('arrow keys on the focused map nudge the selection without panning or rotating the map', () => {
+    act(() => { s().replaceAll([pinDrawing({ id: 'a', at: [31, 30] })]); s().select('a') })
+    render(<Harness />)
+    const arrow = (shiftKey: boolean) => map.getCanvas().dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey, bubbles: true, cancelable: true }))
+    act(() => { arrow(false); arrow(true) })
+    expect(px(at()).x - px([31, 30]).x).toBeCloseTo(11, 5)
+    expect(map.panBy).not.toHaveBeenCalled()
+    expect(map.rotateTo).not.toHaveBeenCalled()
+    // With nothing selected the arrows are the map's again.
+    act(() => s().select(null))
+    act(() => { arrow(false) })
+    expect(map.panBy).toHaveBeenCalledTimes(1)
   })
 
   it('keys typed in an input do nothing', async () => {
