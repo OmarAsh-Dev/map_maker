@@ -1,6 +1,6 @@
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl'
 import type { Feature, FeatureCollection, Geometry } from 'geojson'
-import { areaRing } from './geometry'
+import { areaRing, drawnPoints } from './geometry'
 import type { Dash, Drawing, FontWeight, LngLat, TextStyle } from './model'
 import { placeLetters } from './curvedText'
 import type { MeasureChar } from './curvedText'
@@ -89,8 +89,8 @@ export function drawingSourceData(drawing: Drawing, layout?: LetterLayout): Feat
       features.push(feature({ type: 'Point', coordinates: drawing.at }, { role: 'main', label: drawing.label }))
       break
     case 'line':
-      features.push(feature({ type: 'LineString', coordinates: drawing.points }, { role: 'main' }))
-      if (drawing.style.arrow) features.push(arrowFeature(drawing.points))
+      features.push(feature({ type: 'LineString', coordinates: drawnPoints(drawing) }, { role: 'main' }))
+      if (drawing.style.arrow) features.push(arrowFeature(drawnPoints(drawing)))
       break
     case 'route':
       features.push(...routeFeatures(drawing))
@@ -98,7 +98,7 @@ export function drawingSourceData(drawing: Drawing, layout?: LetterLayout): Feat
       break
     case 'curvedText':
       if (!layout) break
-      for (const { char, at, rotate } of placeLetters(drawing.points, drawing.text, drawing.style, layout.zoom, layout.scale, layout.measure)) {
+      for (const { char, at, rotate } of placeLetters(drawnPoints(drawing), drawing.text, drawing.style, layout.zoom, layout.scale, layout.measure)) {
         features.push(feature({ type: 'Point', coordinates: at }, { role: 'letter', char, rotate }))
       }
       break

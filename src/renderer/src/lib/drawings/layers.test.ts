@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import { DEFAULT_AREA_STYLE, DEFAULT_PIN_STYLE, DEFAULT_STROKE_STYLE, DEFAULT_TEXT_STYLE } from './model'
-import type { TextStyle } from './model'
+import type { PointCurves, TextStyle } from './model'
 import { DRAWING_GLYPHS, drawingIdOf, drawingLayers, drawingSourceData, isDrawingLayer, withDrawings } from './layers'
 import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, routeDrawing, textDrawing } from './testFactories'
 
@@ -190,5 +190,15 @@ describe('withDrawings', () => {
 
   it('keeps the style\'s own fonts', () => {
     expect(withDrawings(baseStyle, [textDrawing({ id: 't' })], 1, 10).glyphs).toBe(baseStyle.glyphs)
+  })
+})
+
+describe('curved lines', () => {
+  it('draws a curved line through its flattened points and points its arrow along the curve end', () => {
+    const line = { ...lineDrawing({ points: [[0, 0], [1, 0]], style: { ...DEFAULT_STROKE_STYLE, arrow: true } }),
+      curves: [{ in: [0, 0], out: [0, 1] }, null] as PointCurves }
+    const [main, arrow] = drawingSourceData(line).features
+    expect((main.geometry as { coordinates: unknown[] }).coordinates.length).toBe(25)
+    expect(arrow.properties!.bearing).not.toBe(drawingSourceData({ ...line, curves: undefined }).features[1].properties!.bearing)
   })
 })

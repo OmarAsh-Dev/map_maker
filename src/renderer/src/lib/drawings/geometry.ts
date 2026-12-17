@@ -1,3 +1,5 @@
+import { lngLatToWorldPx, worldPxToLngLat } from '../chunkPlan'
+import { flattenPath } from './curves'
 import type { Drawing, LngLat } from './model'
 
 const EARTH_RADIUS_M = 6_371_008.8
@@ -40,14 +42,46 @@ export function rectangleRing(corners: [LngLat, LngLat]): LngLat[] {
   return [[west, north], [east, north], [east, south], [west, south], [west, north]]
 }
 
+/** Rotate a ring around a center in zoom-0 world pixels; positive degrees turn clockwise on a north-up map. */
+export function rotateRing(ring: LngLat[], center: LngLat, degrees: number): LngLat[] {
+  if (!degrees) return ring
+  const c = lngLatToWorldPx(center[0], center[1], 0)
+  const cos = Math.cos(degrees * DEG)
+  const sin = Math.sin(degrees * DEG)
+  return ring.map(([lng, lat]) => {
+    const p = lngLatToWorldPx(lng, lat, 0)
+    const dx = p.x - c.x
+    const dy = p.y - c.y
+    const out = worldPxToLngLat(c.x + dx * cos - dy * sin, c.y + dx * sin + dy * cos, 0)
+    return [out.lng, out.lat]
+  })
+}
+
 export function areaRing(drawing: Drawing): LngLat[] {
   switch (drawing.kind) {
     case 'polygon':
-      return [...drawing.points, drawing.points[0]]
-    case 'rectangle':
-      return rectangleRing(drawing.corners)
+      return drawnPoints(drawing)
+    case 'rectangle': {
+      const [a, b] = drawing.corners
+      return rotateRing(rectangleRing(drawing.corners), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], drawing.rotation ?? 0)
+    }
     case 'circle':
-      return circleRing(drawing.center, drawing.radiiM)
+      return rotateRing(circleRing(drawing.center, drawing.radiiM), drawing.center, drawing.rotation ?? 0)
+    default:
+      return []
+  }
+}
+
+/** The polyline a line, curved text or polygon is drawn along (a polygon ends on its first point again). */
+export function drawnPoints(drawing: Drawing): LngLat[] {
+  switch (drawing.kind) {
+    case 'line':
+    case 'curvedText':
+      return flattenPath(drawing.points, drawing.curves, false)
+    case 'polygon':
+      return flattenPath(drawing.points, drawing.curves, true)
+    case 'route':
+      return drawing.path
     default:
       return []
   }
@@ -60,7 +94,7 @@ function drawingPoints(drawing: Drawing): LngLat[] {
       return [drawing.at]
     case 'line':
     case 'curvedText':
-      return drawing.points
+      return drawnPoints(drawing)
     case 'route':
       return [...drawing.path, ...drawing.stops]
     default:
