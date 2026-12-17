@@ -27,13 +27,19 @@ const KEYS: Record<Family, Partial<Record<SharedField, string[]>>> = {
   stroke: { color: ['color'], opacity: ['opacity'], width: ['width'] },
   text: { color: ['color'], opacity: ['opacity'], size: ['size'] },
   pin: { color: ['color'], size: ['size'] },
-  area: { color: ['fillColor', 'strokeColor'], opacity: ['fillOpacity'], width: ['strokeWidth'] },
+  // Color is the fill only, so a shared color change keeps contrasting outlines.
+  area: { color: ['fillColor'], opacity: ['fillOpacity'], width: ['strokeWidth'] },
 }
 
-/** The fields every one of the drawings has, in a fixed order. */
+/** What a family's size means: text px or a marker multiplier. One number is never written to both. */
+const SIZE_UNIT: Partial<Record<Family, string>> = { text: 'px', pin: 'multiplier' }
+
+/** The fields every one of the drawings has, in a fixed order; size only when they all measure it the same way. */
 export function sharedFields(drawings: Drawing[]): SharedField[] {
   if (!drawings.length) return []
-  return FIELDS.filter((field) => drawings.every((drawing) => KEYS[family(drawing)][field]))
+  const sizeUnits = new Set(drawings.map((drawing) => SIZE_UNIT[family(drawing)]))
+  return FIELDS.filter((field) => drawings.every((drawing) => KEYS[family(drawing)][field]) &&
+    (field !== 'size' || sizeUnits.size === 1))
 }
 
 /** A field's value on a drawing that has it (see sharedFields). */

@@ -8,6 +8,7 @@ import { fakeInteractionMap } from './testMap'
 import type { FakeInteractionMap } from './testMap'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
+import { toMapPx } from '../../lib/drawings/mapSpace'
 import type { Drawing } from '../../lib/drawings/model'
 import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, routeDrawing, textDrawing } from '../../lib/drawings/testFactories'
 
@@ -137,6 +138,27 @@ describe('StyleBar', () => {
     await user.click(screen.getByRole('button', { name: 'Duplicate' }))
     expect(s().drawings).toHaveLength(4)
     expect(s().selectedIds).toHaveLength(2)
+  })
+
+  it('offers one Size only when every selected drawing measures size the same way', () => {
+    load([textDrawing({ id: 't', at: at(10, 100) }), pinDrawing({ id: 'p', at: at(80, 120) })])
+    const { unmount } = render(<StyleBar />)
+    expect(screen.queryByLabelText('Size')).toBeNull()
+    unmount()
+    load([pinDrawing({ id: 'a', at: at(10, 100) }), pinDrawing({ id: 'b', at: at(80, 120) })])
+    render(<StyleBar />)
+    expect(screen.getByLabelText('Size').getAttribute('max')).toBe('4')
+  })
+
+  it('duplicates 16 screen px away at a higher detail level', async () => {
+    const user = userEvent.setup()
+    load([pinDrawing({ id: 'a', at: at(100, 100) }), pinDrawing({ id: 'b', at: at(200, 150) })])
+    render(<StyleBar detailScale={2} />)
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }))
+    const copy = toMapPx((s().drawings[0] as Extract<Drawing, { kind: 'pin' }>).at, map.getZoom())
+    const original = toMapPx(at(100, 100), map.getZoom())
+    expect(copy.x - original.x).toBeCloseTo(32, 6)
+    expect(copy.y - original.y).toBeCloseTo(32, 6)
   })
 
   it('typing a width does not nudge or delete the drawing', async () => {

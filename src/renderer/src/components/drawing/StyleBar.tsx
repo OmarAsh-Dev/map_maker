@@ -24,7 +24,6 @@ const STROKE_WIDTH: Range = { min: 0, max: 40, step: 0.5 }
 const PERCENT: Range = { min: 0, max: 100, step: 1 }
 const TEXT_SIZE: Range = { min: 8, max: 200, step: 1 }
 const PIN_SIZE: Range = { min: 0.5, max: 4, step: 0.1 }
-const MIXED_SIZE: Range = { min: 0.5, max: 200, step: 0.5 }
 const HALO: Range = { min: 0, max: 10, step: 0.5 }
 
 type Edit<T> = (drawing: Drawing, value: T) => Drawing
@@ -119,9 +118,9 @@ function canSmooth(drawing: Drawing): boolean {
   return (drawing.kind === 'line' || drawing.kind === 'polygon' || drawing.kind === 'curvedText') && drawing.points.length >= 3
 }
 
+/** Shared size is offered only when all are pins or all are text (see sharedFields). */
 function sizeRange(drawings: Drawing[]): Range {
-  if (drawings.every((d) => d.kind === 'pin')) return PIN_SIZE
-  return drawings.some((d) => d.kind === 'pin') ? MIXED_SIZE : TEXT_SIZE
+  return drawings[0].kind === 'pin' ? PIN_SIZE : TEXT_SIZE
 }
 
 /** The controls for one drawing. */
@@ -187,8 +186,8 @@ function SingleControls({ drawing }: { drawing: Drawing }) {
   }
 }
 
-/** The controls for several drawings: align, distribute, the fields they all have and Duplicate. */
-function SeveralControls({ drawings, zoom }: { drawings: Drawing[]; zoom: number }) {
+/** The controls for several drawings: align, distribute, the fields they all have and Duplicate (16 screen px away). */
+function SeveralControls({ drawings, zoom, detailScale }: { drawings: Drawing[]; zoom: number; detailScale: number }) {
   const fields = sharedFields(drawings)
   const [first] = drawings
   const move = (offsets: { x: number; y: number }[]) =>
@@ -196,7 +195,8 @@ function SeveralControls({ drawings, zoom }: { drawings: Drawing[]; zoom: number
   const boxes = () => drawings.map((d) => drawingBox(d, zoom))
   const duplicate = () => {
     const store = useDrawingStore.getState()
-    store.addMany(cloneDrawings(drawings, store.drawings, (d) => translateByPx(d, COPY_OFFSET_PX, COPY_OFFSET_PX, zoom)))
+    const offset = COPY_OFFSET_PX * detailScale
+    store.addMany(cloneDrawings(drawings, store.drawings, (d) => translateByPx(d, offset, offset, zoom)))
   }
   return (
     <>
@@ -295,7 +295,7 @@ export default function StyleBar({ detailScale = 1 }: { detailScale?: number }) 
         className="pointer-events-auto absolute flex items-center gap-1 whitespace-nowrap rounded-md border border-ui-edge bg-ui-surface px-1.5 py-1 text-ui-ink shadow">
         {selected.length === 1
           ? <SingleControls drawing={selected[0]} />
-          : <SeveralControls drawings={selected} zoom={map.getZoom()} />}
+          : <SeveralControls drawings={selected} zoom={map.getZoom()} detailScale={detailScale} />}
         {smoothable.length > 0 && (
           <BarButton label="Smooth" onClick={() => useDrawingStore.getState().updateMany(smoothable.map(smoothDrawing))}>
             <span className="px-0.5">Smooth</span>

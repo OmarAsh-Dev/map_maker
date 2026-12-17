@@ -10,8 +10,10 @@ describe('sharedFields', () => {
     expect(sharedFields([lineDrawing(), pinDrawing()])).toEqual(['color'])
   })
 
-  it('lists size for text and pins, and nothing for no drawings', () => {
-    expect(sharedFields([textDrawing(), pinDrawing()])).toEqual(['color', 'size'])
+  it('lists size only when every drawing measures it the same way, and nothing for no drawings', () => {
+    // Text size is px, a pin's is a multiplier: one number can't mean both.
+    expect(sharedFields([textDrawing(), pinDrawing()])).toEqual(['color'])
+    expect(sharedFields([pinDrawing(), pinDrawing()])).toEqual(['color', 'size'])
     expect(sharedFields([textDrawing(), curvedTextDrawing()])).toEqual(['color', 'opacity', 'size'])
     expect(sharedFields([routeDrawing(), circleDrawing()])).toEqual(['color', 'opacity', 'width'])
     expect(sharedFields([])).toEqual([])
@@ -19,9 +21,11 @@ describe('sharedFields', () => {
 })
 
 describe('readShared and applyShared', () => {
-  it('maps color to fill and stroke on areas', () => {
-    const area = applyShared(polygonDrawing(), 'color', '#00ff00')
-    expect(area.style).toMatchObject({ fillColor: '#00ff00', strokeColor: '#00ff00' })
+  it('maps color to the fill on areas, keeping their outline', () => {
+    const polygon = polygonDrawing()
+    const area = applyShared(polygon, 'color', '#00ff00')
+    expect(area.style).toMatchObject({ fillColor: '#00ff00', strokeColor: polygon.style.strokeColor })
+    expect(polygon.style.strokeColor).not.toBe('#00ff00')
     expect(readShared(area, 'color')).toBe('#00ff00')
   })
 
