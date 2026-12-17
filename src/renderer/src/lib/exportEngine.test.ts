@@ -709,4 +709,33 @@ describe('drawings in exports', () => {
       clearMarkerImageCache()
     }
   })
+
+  it('passes overscanCssPx from max drawing reach (capped at 512) and omits it when no visible drawings exist', async () => {
+    const { renderer } = createFakeRenderer()
+    createChunkRenderer.mockReturnValue(renderer)
+
+    // No drawings -> no overscanCssPx (unchanged from non-drawing exports)
+    await runExport(baseOpts({ drawings: [] }))
+    expect(createChunkRenderer.mock.calls.at(-1)![0]).not.toHaveProperty('overscanCssPx')
+
+    // Visible callout marker -> overscanCssPx = ceil(max(w, h) * sizeScale)
+    const callout = pinDrawing({
+      id: 'c1',
+      label: 'Station',
+      style: { ...DEFAULT_PIN_STYLE, size: 1, marker: MARKER_DEFAULTS.pulseCallout },
+    })
+    const layout = markerLayout(callout, 1)
+    const expectedM = Math.min(512, Math.ceil(Math.max(layout.width, layout.height) * 2))
+    await runExport(baseOpts({ drawings: [callout], sizeScale: 2 }))
+    expect(createChunkRenderer.mock.calls.at(-1)![0]).toMatchObject({ overscanCssPx: expectedM })
+
+    // Huge drawing -> capped at 512
+    const giant = pinDrawing({
+      id: 'c2',
+      label: 'A'.repeat(100),
+      style: { ...DEFAULT_PIN_STYLE, size: 4, marker: MARKER_DEFAULTS.pulseCallout },
+    })
+    await runExport(baseOpts({ drawings: [giant], sizeScale: 2 }))
+    expect(createChunkRenderer.mock.calls.at(-1)![0]).toMatchObject({ overscanCssPx: 512 })
+  })
 })

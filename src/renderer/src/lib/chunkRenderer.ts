@@ -23,6 +23,7 @@ export interface ChunkImage {
 export interface ChunkRendererOptions {
   chunkPx: number
   pixelRatio?: number
+  overscanCssPx?: number
   mapWaitTimeoutMs?: number
 }
 
@@ -71,6 +72,7 @@ function cloneStyle(style: StyleSpecification): StyleSpecification {
 export class ChunkRenderer {
   private readonly chunkPx: number
   private readonly pixelRatio: number
+  private readonly overscanCssPx: number
   private readonly cssPx: number
   private readonly mapWaitTimeoutMs: number
   private container: HTMLDivElement | null = null
@@ -81,10 +83,11 @@ export class ChunkRenderer {
   constructor(opts: ChunkRendererOptions) {
     this.chunkPx = Math.max(1, Math.round(opts.chunkPx))
     this.pixelRatio = opts.pixelRatio ?? 1
+    this.overscanCssPx = Math.max(0, Math.ceil(opts.overscanCssPx ?? 0))
     this.mapWaitTimeoutMs = opts.mapWaitTimeoutMs ?? LOAD_TIMEOUT_MS
     // MapLibre rounds container dimensions to whole CSS pixels. Render enough
-    // pixels to cover a chunk, then trim the excess without resampling.
-    this.cssPx = Math.ceil(this.chunkPx / this.pixelRatio)
+    // pixels to cover a chunk plus any overscan border, then crop without resampling.
+    this.cssPx = Math.ceil(this.chunkPx / this.pixelRatio) + 2 * this.overscanCssPx
   }
 
   async ensureStyle(style: StyleSpecification, signal?: AbortSignal): Promise<void> {
@@ -202,8 +205,9 @@ export class ChunkRenderer {
     // extra resolution; scaling widths as well would thicken roads twice.
     const zoom = plan.zoom - Math.log2(this.pixelRatio)
     const centerPx = lngLatToWorldPx(chunk.lng, chunk.lat, plan.zoom)
+    const cropPx = Math.round(this.overscanCssPx * this.pixelRatio)
     const excess = this.cssPx * this.pixelRatio - this.chunkPx
-    const center = worldPxToLngLat(centerPx.x + excess / 2, centerPx.y + excess / 2, plan.zoom)
+    const center = worldPxToLngLat(centerPx.x + excess / 2 - cropPx, centerPx.y + excess / 2 - cropPx, plan.zoom)
     map.jumpTo({ center: [center.lng, center.lat], zoom, bearing: 0, pitch: 0 })
     const idle = waitForMapEvent(map, 'idle', signal, this.mapWaitTimeoutMs)
     map.triggerRepaint()
@@ -219,7 +223,7 @@ export class ChunkRenderer {
     canvas.height = this.chunkPx
     const context = canvas.getContext('2d')
     if (!context) throw new Error('ChunkRenderer: 2D canvas unavailable')
-    context.drawImage(source, 0, 0, this.chunkPx, this.chunkPx, 0, 0, this.chunkPx, this.chunkPx)
+    context.drawImage(source, cropPx, cropPx, this.chunkPx, this.chunkPx, 0, 0, this.chunkPx, this.chunkPx)
     const png = dataUrlToArrayBuffer(canvas.toDataURL('image/png'))
     return { col: chunk.col, row: chunk.row, png }
   }

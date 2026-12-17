@@ -16,6 +16,7 @@ import { evictMarkerImages, markerLayout, prepareMarkerImages } from './markers/
 const FLAT_GROUP = 'Flat'
 const LARGE_EXPORT_EDGE_PX = 8192
 const LARGE_EXPORT_MAP_WAIT_MS = 5 * 60_000
+const MAX_OVERSCAN_CSS_PX = 512
 
 export const ATTRIBUTION_TEXT = OSM_ATTRIBUTION
 
@@ -242,9 +243,18 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
     if (!renderer) {
       const { ChunkRenderer } = await import('./chunkRenderer')
       const longEdge = Math.max(plan.actualWidth, plan.actualHeight)
+      const visibleDrawings = opts.drawings.filter((d) => !d.hidden)
+      const maxReachOutPx = visibleDrawings.reduce(
+        (max, d) => Math.max(max, drawingReachPx(d) * drawingScale * factor),
+        0,
+      )
+      const overscanCssPx = visibleDrawings.length > 0
+        ? Math.min(MAX_OVERSCAN_CSS_PX, Math.ceil(maxReachOutPx / factor))
+        : 0
       renderer = new ChunkRenderer({
         chunkPx: plan.chunkPx,
         pixelRatio: factor,
+        ...(overscanCssPx > 0 && { overscanCssPx }),
         mapWaitTimeoutMs: longEdge >= LARGE_EXPORT_EDGE_PX ? LARGE_EXPORT_MAP_WAIT_MS : undefined,
       })
     }
