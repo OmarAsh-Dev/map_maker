@@ -20,8 +20,8 @@ export interface MarkerPhoto { src: string; zoom: number; x: number; y: number }
 export interface Shadow { on: boolean; color: string; blur: number; offsetY: number }
 export type CardSide = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw'
 
-const DEFAULT_CARD_OFFSET_X = 76
-const DEFAULT_CARD_OFFSET_Y = 54
+const DEFAULT_CARD_OFFSET_X = 44
+const DEFAULT_CARD_OFFSET_Y = 36
 const CARD_SIDE_SIGNS: Record<CardSide, readonly [number, number]> = {
   n: [0, -1],
   ne: [1, -1],

@@ -3,7 +3,7 @@ import { DEFAULT_PIN_STYLE } from '../drawings/model'
 import { drawingLayers } from '../drawings/layers'
 import { pinDrawing } from '../drawings/testFactories'
 import { ICONS } from './icons'
-import { MARKER_DEFAULTS, MARKER_DESIGNS, defaultCardOffset, type MarkerSettings } from './model'
+import { MARKER_DEFAULTS, MARKER_DESIGNS, defaultCardOffset, type CardSide, type MarkerSettings } from './model'
 import {
   MAX_TEXT_PX,
   cssFont,
@@ -213,6 +213,71 @@ describe('marker renderer', () => {
     expect(straightStrokeIdx).toBeGreaterThan(-1)
     const straightLines = straightCtx.calls.slice(0, straightStrokeIdx).filter((c) => c.name === 'lineTo')
     expect(straightLines).toHaveLength(1)
+  })
+
+  it('keeps the pulseCallout card clear of the dot ring and inside the picture extent for every cardSide with a 30-char label', () => {
+    const sides: CardSide[] = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']
+    const longLabel = 'Grand Museum of Ancient History' // 31 chars
+    const cardColor = '#1e293b'
+    const ringRadius = 16
+
+    for (const cardSide of sides) {
+      const ctx = recordingContext()
+      const offset = defaultCardOffset(cardSide)
+      const settings = { ...MARKER_DEFAULTS.pulseCallout, cardSide, cardOffset: offset }
+      const input = { settings, color: cardColor, label: longLabel, size: 1, opacity: 1 }
+      const layout = measureMarker(ctx, input)
+      drawMarker(ctx, input, layout, testOpts())
+
+      // Find the card body fill call (fillStyle === cardColor) and extract its path bounds
+      const cardFillIdx = ctx.calls.findIndex((c) => c.name === 'fill' && c.state.fillStyle === cardColor)
+      expect(cardFillIdx, `${cardSide} card fill`).toBeGreaterThan(-1)
+      let beginIdx = cardFillIdx - 1
+      while (beginIdx >= 0 && ctx.calls[beginIdx].name !== 'beginPath') beginIdx--
+      const pathCalls = ctx.calls.slice(beginIdx + 1, cardFillIdx)
+      const xs: number[] = []
+      const ys: number[] = []
+      for (const c of pathCalls) {
+        if (c.name === 'moveTo' || c.name === 'lineTo') {
+          xs.push(c.args[0] as number)
+          ys.push(c.args[1] as number)
+        } else if (c.name === 'arcTo') {
+          xs.push(c.args[0] as number, c.args[2] as number)
+          ys.push(c.args[1] as number, c.args[3] as number)
+        }
+      }
+      const left = Math.min(...xs)
+      const right = Math.max(...xs)
+      const top = Math.min(...ys)
+      const bottom = Math.max(...ys)
+
+      // Closest point on card rectangle to the dot anchor must be strictly outside the ring circle
+      const ax = layout.anchorX
+      const ay = layout.anchorY
+      const nearX = Math.max(left, Math.min(ax, right))
+      const nearY = Math.max(top, Math.min(ay, bottom))
+      const dist = Math.hypot(nearX - ax, nearY - ay)
+      expect(dist, `${cardSide} gap between dot and card`).toBeGreaterThan(ringRadius)
+
+      // Near attach point equals anchor + offset
+      if (offset.x > 0) expect(left, `${cardSide} left`).toBeCloseTo(ax + offset.x, 5)
+      else if (offset.x < 0) expect(right, `${cardSide} right`).toBeCloseTo(ax + offset.x, 5)
+      else expect((left + right) / 2, `${cardSide} centerX`).toBeCloseTo(ax, 5)
+
+      if (offset.y > 0) expect(top, `${cardSide} top`).toBeCloseTo(ay + offset.y, 5)
+      else if (offset.y < 0) expect(bottom, `${cardSide} bottom`).toBeCloseTo(ay + offset.y, 5)
+      else expect((top + bottom) / 2, `${cardSide} centerY`).toBeCloseTo(ay, 5)
+
+      // Picture extent contains both the ring circle and the card rectangle
+      expect(ax - ringRadius, `${cardSide} dot left in extent`).toBeGreaterThanOrEqual(0)
+      expect(ax + ringRadius, `${cardSide} dot right in extent`).toBeLessThanOrEqual(layout.width)
+      expect(ay - ringRadius, `${cardSide} dot top in extent`).toBeGreaterThanOrEqual(0)
+      expect(ay + ringRadius, `${cardSide} dot bottom in extent`).toBeLessThanOrEqual(layout.height)
+      expect(left, `${cardSide} card left in extent`).toBeGreaterThanOrEqual(0)
+      expect(right, `${cardSide} card right in extent`).toBeLessThanOrEqual(layout.width)
+      expect(top, `${cardSide} card top in extent`).toBeGreaterThanOrEqual(0)
+      expect(bottom, `${cardSide} card bottom in extent`).toBeLessThanOrEqual(layout.height)
+    }
   })
 })
 

@@ -217,8 +217,8 @@ function calloutGeometry(ctx: MarkerContext, input: MarkerInput, s: CalloutSetti
   const cardH = Math.max(34, Math.max(s.text.size * 1.25, s.arrow ? CALLOUT_ARROW_SIZE : 0) + CALLOUT_PAD_Y * 2)
 
   const offset = s.cardOffset ?? defaultCardOffset(s.cardSide)
-  const cardX = offset.x - cardW / 2
-  const cardY = offset.y - cardH / 2
+  const cardX = offset.x > 0 ? offset.x : offset.x < 0 ? offset.x - cardW : -cardW / 2
+  const cardY = offset.y > 0 ? offset.y : offset.y < 0 ? offset.y - cardH : -cardH / 2
 
   const dotExtent = CALLOUT_OUTER_RING + (s.glow ? 6 : 2)
   const halo = s.glow ? CALLOUT_HALO_PAD : 0
