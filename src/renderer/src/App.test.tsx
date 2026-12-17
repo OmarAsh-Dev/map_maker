@@ -149,7 +149,7 @@ describe('map area files', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Map Area' }))
     await screen.findByText('Map area saved.')
     expect(saveMapArea).toHaveBeenCalledWith({
-      kind: 'map-maker-area', version: 1, bounds, style: STYLE_A, basemapUrl: 'esri-satellite-labels',
+      kind: 'map-maker-area', version: 2, bounds, style: STYLE_A, basemapUrl: 'esri-satellite-labels',
       detailLevel: 2, aspectRatio: '16:9', longEdgePx: 3840, referenceZoom: 14, drawings: [],
     })
 

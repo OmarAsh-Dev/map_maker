@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { displayName, nextDrawingName, normalizeDrawings } from './model'
-import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, routeDrawing, textDrawing } from './testFactories'
+import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, textDrawing } from './testFactories'
 
 describe('nextDrawingName', () => {
   it('numbers names per kind from the highest existing', () => {
@@ -72,5 +72,22 @@ describe('labels in saved files', () => {
       { ...pin, style: { ...pin.style, labelPosition: 'below' } },
       curvedTextDrawing({ id: 'c', points: [[0, 0]] }),
     ]) expect(() => normalizeDrawings([bad])).toThrow('Invalid drawing data.')
+  })
+})
+
+describe('curves and rotation', () => {
+  it('accepts curves and rotation, and keeps old drawings unchanged', () => {
+    const line = lineDrawing({ points: [[0, 0], [1, 1]] })
+    expect(normalizeDrawings([line])[0]).toEqual(line)
+    const curved = { ...line, curves: [{ in: [0, 0], out: [0.5, 0] }, null] }
+    expect(normalizeDrawings([curved])[0]).toEqual(curved)
+    expect(normalizeDrawings([{ ...rectangleDrawing(), rotation: 30 }])[0]).toMatchObject({ rotation: 30 })
+  })
+
+  it('rejects curves that do not match the points', () => {
+    expect(() => normalizeDrawings([{ ...lineDrawing(), curves: [null] }])).toThrow('Invalid drawing data.')
+    expect(() => normalizeDrawings([{ ...lineDrawing(), curves: [null, undefined] }])).toThrow('Invalid drawing data.')
+    expect(() => normalizeDrawings([{ ...lineDrawing(), curves: [null, { in: [0, 0] }] }])).toThrow('Invalid drawing data.')
+    expect(() => normalizeDrawings([{ ...rectangleDrawing(), rotation: 'x' }])).toThrow('Invalid drawing data.')
   })
 })

@@ -1,6 +1,11 @@
-import type { Drawing, LngLat } from './model'
+import { splitSegment } from './curves'
+import type { CurveHandles, Drawing, LngLat, PointCurves } from './model'
 
 const shift = ([lng, lat]: LngLat, dLng: number, dLat: number): LngLat => [lng + dLng, lat + dLat]
+
+function shiftCurve(curve: CurveHandles | null, dLng: number, dLat: number): CurveHandles | null {
+  return curve && { in: shift(curve.in, dLng, dLat), out: shift(curve.out, dLng, dLat) }
+}
 
 /** Moves a whole drawing; routes keep their path and legs (no re-routing). */
 export function translateDrawing(drawing: Drawing, dLng: number, dLat: number): Drawing {
@@ -12,7 +17,11 @@ export function translateDrawing(drawing: Drawing, dLng: number, dLat: number): 
     case 'line':
     case 'polygon':
     case 'curvedText':
-      return { ...drawing, points: drawing.points.map(move) }
+      return {
+        ...drawing,
+        points: drawing.points.map(move),
+        ...(drawing.curves && { curves: drawing.curves.map((c) => shiftCurve(c, dLng, dLat)) }),
+      }
     case 'rectangle':
       return { ...drawing, corners: [move(drawing.corners[0]), move(drawing.corners[1])] }
     case 'circle':
@@ -29,22 +38,47 @@ export function vertexList(drawing: Drawing): LngLat[] {
   return []
 }
 
-function withVertices(drawing: Drawing, vertices: LngLat[]): Drawing {
-  if (drawing.kind === 'line' || drawing.kind === 'polygon' || drawing.kind === 'curvedText') return { ...drawing, points: vertices }
+function withVertices(drawing: Drawing, vertices: LngLat[], curves?: PointCurves): Drawing {
+  if (drawing.kind === 'line' || drawing.kind === 'polygon' || drawing.kind === 'curvedText') {
+    return { ...drawing, points: vertices, ...(curves && { curves }) }
+  }
   if (drawing.kind === 'route') return { ...drawing, stops: vertices }
   return drawing
 }
 
+function curvesOf(drawing: Drawing): PointCurves | undefined {
+  return drawing.kind === 'line' || drawing.kind === 'polygon' || drawing.kind === 'curvedText' ? drawing.curves : undefined
+}
+
 export function moveVertex(drawing: Drawing, index: number, point: LngLat): Drawing {
   const vertices = [...vertexList(drawing)]
+  const old = vertices[index]
   vertices[index] = point
-  return withVertices(drawing, vertices)
+  const curves = curvesOf(drawing)?.map((c, i) => (i === index ? shiftCurve(c, point[0] - old[0], point[1] - old[1]) : c))
+  return withVertices(drawing, vertices, curves)
 }
 
 export function insertVertex(drawing: Drawing, afterIndex: number, point: LngLat): Drawing {
   const vertices = [...vertexList(drawing)]
   vertices.splice(afterIndex + 1, 0, point)
-  return withVertices(drawing, vertices)
+  const curves = curvesOf(drawing) && [...curvesOf(drawing)!]
+  curves?.splice(afterIndex + 1, 0, null)
+  return withVertices(drawing, vertices, curves)
+}
+
+/** Adds a point on the segment after `afterIndex`, keeping the curve's shape. Only for lines, areas and curved text. */
+export function insertOnSegment(drawing: Drawing, afterIndex: number): Drawing {
+  if (drawing.kind !== 'line' && drawing.kind !== 'polygon' && drawing.kind !== 'curvedText') return drawing
+  const { points, curves } = splitSegment(drawing.points, drawing.curves, drawing.kind === 'polygon', afterIndex)
+  return { ...drawing, points, curves }
+}
+
+/** Sets (or clears, with null) the handles of one point. Only for lines, areas and curved text. */
+export function setPointCurve(drawing: Drawing, index: number, curve: CurveHandles | null): Drawing {
+  if (drawing.kind !== 'line' && drawing.kind !== 'polygon' && drawing.kind !== 'curvedText') return drawing
+  const curves: PointCurves = drawing.points.map((_, i) => drawing.curves?.[i] ?? null)
+  curves[index] = curve
+  return { ...drawing, curves }
 }
 
 /** Null when removing would leave too few points (2 for lines and routes, 3 for polygons). */
@@ -52,5 +86,5 @@ export function removeVertex(drawing: Drawing, index: number): Drawing | null {
   const vertices = vertexList(drawing)
   const minimum = drawing.kind === 'polygon' ? 3 : 2
   if (vertices.length <= minimum) return null
-  return withVertices(drawing, vertices.filter((_, i) => i !== index))
+  return withVertices(drawing, vertices.filter((_, i) => i !== index), curvesOf(drawing)?.filter((_, i) => i !== index))
 }
