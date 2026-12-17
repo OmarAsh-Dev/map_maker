@@ -1,9 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import * as geometry from '../drawings/geometry'
 import { drawingBounds, haversineM } from '../drawings/geometry'
 import { DEFAULT_PIN_STYLE } from '../drawings/model'
 import { pinDrawing } from '../drawings/testFactories'
 import { MARKER_DEFAULTS } from './model'
 import { spotlightDim, spotlightRing } from './spotlight'
+
+vi.mock('../drawings/geometry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../drawings/geometry')>()
+  return { ...actual, circleRing: vi.fn(actual.circleRing) }
+})
 
 describe('spotlight geometry', () => {
   it('builds a closed 129-point ring at the requested radius in metres', () => {
@@ -16,6 +22,7 @@ describe('spotlight geometry', () => {
     for (const point of ring) {
       expect(Math.abs(haversineM(center, point) - 1000)).toBeLessThanOrEqual(1)
     }
+    expect(geometry.circleRing).toHaveBeenCalledWith(center, [1000, 1000], 128)
   })
 
   it('builds a world dim polygon whose hole equals spotlightRing', () => {

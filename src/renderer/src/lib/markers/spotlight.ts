@@ -1,5 +1,5 @@
 import type { Polygon } from 'geojson'
-import { metresPerDegree } from '../drawings/geometry'
+import { circleRing } from '../drawings/geometry'
 import type { LngLat } from '../drawings/model'
 
 const SPOTLIGHT_SEGMENTS = 128
@@ -14,17 +14,7 @@ const WORLD_RING: LngLat[] = [
 
 /** Closed 128-segment ring (129 points, first repeated last; index 0 is due east). */
 export function spotlightRing(center: LngLat, radiusM: number): LngLat[] {
-  const [mx, my] = metresPerDegree(center[1])
-  const ring: LngLat[] = []
-  for (let i = 0; i < SPOTLIGHT_SEGMENTS; i++) {
-    const angle = (i / SPOTLIGHT_SEGMENTS) * 2 * Math.PI
-    ring.push([
-      center[0] + (radiusM * Math.cos(angle)) / mx,
-      center[1] + (radiusM * Math.sin(angle)) / my,
-    ])
-  }
-  ring.push(ring[0])
-  return ring
+  return circleRing(center, [radiusM, radiusM], SPOTLIGHT_SEGMENTS)
 }
 
 /** World polygon with a circular hole at the spotlight ring. */
