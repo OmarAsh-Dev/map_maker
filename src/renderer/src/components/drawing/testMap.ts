@@ -38,6 +38,7 @@ export function fakeInteractionMap() {
     addLayer: vi.fn((layer: { id: string }) => { layers.push(layer) }),
     removeLayer: vi.fn((id: string) => { layers.splice(layers.findIndex((layer) => layer.id === id), 1) }),
     moveLayer: vi.fn(),
+    setGlyphs: vi.fn(),
     removeSource: vi.fn((id: string) => { sources.delete(id) }),
     querySourceFeatures: vi.fn(() => []),
     queryRenderedFeatures: vi.fn(() => [] as unknown[]),

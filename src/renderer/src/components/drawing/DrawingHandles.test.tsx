@@ -3,11 +3,12 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import DrawingHandles from './DrawingHandles'
+import DrawingInteraction from './DrawingInteraction'
 import { fakeInteractionMap } from './testMap'
 import type { FakeInteractionMap } from './testMap'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
-import { lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, curvedTextDrawing } from '../../lib/drawings/testFactories'
+import { lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, curvedTextDrawing, textDrawing } from '../../lib/drawings/testFactories'
 
 const s = () => useDrawingStore.getState()
 let map: FakeInteractionMap
@@ -186,5 +187,33 @@ describe('keys', () => {
     await user.keyboard('{Control>}z{/Control}')
     await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}')
     expect(s().drawings).toHaveLength(1)
+  })
+})
+
+describe('editing text', () => {
+  it('double-clicking a text drawing edits it in place, and Esc restores it', async () => {
+    const user = userEvent.setup()
+    s().replaceAll([lineDrawing({ id: 'l' }), textDrawing({ id: 't', text: 'Nile' })])
+    s().remove('l')
+    const past = s().past.length
+    render(<><DrawingHandles /><DrawingInteraction /></>)
+    map.queryRenderedFeatures.mockReturnValue([{ layer: { id: 'map-maker-drawing:t:text' } }])
+    act(() => { map.fire('click', 10, 10); map.fire('click', 10, 10); map.fire('dblclick', 10, 10) })
+    expect(s().editingTextId).toBe('t')
+    await user.keyboard('{Backspace}{Backspace}Cairo')
+    expect(s().drawings[0]).toMatchObject({ text: 'NiCairo' })
+    await user.keyboard('{Escape}')
+    expect(s().drawings).toHaveLength(1)
+    expect(s().drawings[0]).toMatchObject({ text: 'Nile' })
+    expect(s().past).toHaveLength(past)
+    expect(screen.queryByLabelText('Edit text')).toBeNull()
+  })
+
+  it('does not edit other drawings on double-click', () => {
+    s().replaceAll([lineDrawing({ id: 'l' })])
+    render(<><DrawingHandles /><DrawingInteraction /></>)
+    hitDrawing('l')
+    act(() => map.fire('dblclick', 10, 10))
+    expect(s().editingTextId).toBeNull()
   })
 })

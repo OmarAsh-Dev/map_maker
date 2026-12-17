@@ -108,6 +108,15 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
       if (useExportStore.getState().cropMode) return
       useDrawingStore.getState().select(drawingAt(map!, event.point))
     }
+    // Double-clicking text types into it on the map, instead of zooming in.
+    function onDoubleClick(event: MapPointerEvent & { preventDefault(): void }) {
+      if (useExportStore.getState().cropMode) return
+      const id = drawingAt(map!, event.point)
+      const drawing = useDrawingStore.getState().drawings.find((d) => d.id === id)
+      if (drawing?.kind !== 'text' && drawing?.kind !== 'curvedText') return
+      event.preventDefault()
+      useDrawingStore.getState().editText(drawing.id)
+    }
     function onMouseDown(event: MapPointerEvent) {
       if ((event.originalEvent.button ?? 0) !== 0 || useExportStore.getState().cropMode) return
       const { selectedId, drawings } = useDrawingStore.getState()
@@ -132,7 +141,9 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
       move = null
       map!.dragPan.enable()
     }
-    const handlers = [['click', onClick], ['mousedown', onMouseDown], ['mousemove', onMouseMove], ['mouseup', onMouseUp]] as const
+    const handlers = [
+      ['click', onClick], ['dblclick', onDoubleClick], ['mousedown', onMouseDown], ['mousemove', onMouseMove], ['mouseup', onMouseUp],
+    ] as const
     for (const [type, fn] of handlers) map.on(type, fn as never)
     // A release off the map (over the sidebar or toolbar) must end the move too.
     window.addEventListener('mouseup', onMouseUp)

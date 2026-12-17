@@ -13,12 +13,15 @@ import { lockAngle, snapCandidates, snapToPoints } from '../../lib/drawings/snap
 import { vertexList } from '../../lib/drawings/edit'
 import { areaRing } from '../../lib/drawings/geometry'
 import { addDrawingImages, ARROW_IMAGE_ID } from '../../lib/drawings/images'
-import { DRAFT_PREFIX, draftLayers, draftSourceId, drawingSourceData } from '../../lib/drawings/layers'
+import {
+  DRAFT_PREFIX, DRAWING_GLYPHS, draftLayers, draftSourceId, drawingSourceData, drawingsNeedText,
+} from '../../lib/drawings/layers'
+import type { LetterLayout } from '../../lib/drawings/layers'
 import { isTypingTarget } from '../../lib/drawings/keys'
 import {
   DEFAULT_AREA_STYLE, DEFAULT_PIN_STYLE, DEFAULT_STROKE_STYLE, DEFAULT_TEXT_STYLE, nextDrawingName,
 } from '../../lib/drawings/model'
-import type { Drawing, DrawingKind, LngLat, PointCurves } from '../../lib/drawings/model'
+import type { Drawing, DrawingKind, LngLat, PointCurves, TextStyle } from '../../lib/drawings/model'
 import { collectRoadLines, routeStops } from '../../lib/drawings/routing'
 import { useDrawingStore } from '../../stores/drawingStore'
 import type { Tool } from '../../stores/drawingStore'
@@ -84,7 +87,7 @@ function needsGuide(drawing: Drawing): boolean {
   return 'width' in drawing.style && (drawing.style.width === 0 || drawing.style.opacity === 0)
 }
 
-function draftFeatures(drawing: Drawing, guide: boolean): FeatureCollection {
+function draftFeatures(drawing: Drawing, guide: boolean, layout: LetterLayout): FeatureCollection {
   const points = vertexList(drawing)
   const features: Feature[] = []
   // A polygon's first segment is a line until it has three vertices.
@@ -93,7 +96,9 @@ function draftFeatures(drawing: Drawing, guide: boolean): FeatureCollection {
       const coordinates = flattenPath(points, drawing.curves, false)
       features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: {} })
     }
-  } else if (points.length >= 2 || drawing.kind === 'rectangle' || drawing.kind === 'circle') {
+    // The words typed so far, letter by letter along the curve.
+    if (drawing.kind === 'curvedText') features.push(...drawingSourceData(drawing, layout).features)
+  } else if (points.length >= 2 || drawing.kind === 'text' || drawing.kind === 'rectangle' || drawing.kind === 'circle') {
     features.push(...drawingSourceData(drawing).features)
   }
   if (guide) {
@@ -127,7 +132,7 @@ function showDraft(map: MaplibreMap, drawing: Drawing | null, scale: number, pre
   if (drawing && previousStyle === drawing.style) {
     const source = map.getSource(draftSourceId(drawing)) as GeoJSONSource | undefined
     if (source) {
-      source.setData(draftFeatures(drawing, needsGuide(drawing)))
+      source.setData(draftFeatures(drawing, needsGuide(drawing), { zoom: map.getZoom(), scale }))
       return
     }
   }
@@ -146,17 +151,19 @@ function showDraft(map: MaplibreMap, drawing: Drawing | null, scale: number, pre
 
   const id = draftSourceId(drawing)
   const guide = needsGuide(drawing)
-  const data = draftFeatures(drawing, guide)
+  const data = draftFeatures(drawing, guide, { zoom: map.getZoom(), scale })
   const source = map.getSource(id) as GeoJSONSource | undefined
   if (source) source.setData(data)
   else map.addSource(id, { type: 'geojson', data })
 
-  // Curved text has no letters until the words box opens.
-  const layers = drawing.kind === 'curvedText' ? [] : draftLayers(drawing, scale)
+  // Curved text has no letters until words are typed.
+  const layers = drawing.kind === 'curvedText' && !drawing.text ? [] : draftLayers(drawing, scale)
   if (guide) layers.push(...guideLayers(id, scale))
   if ((drawing.kind === 'line' || drawing.kind === 'route') && drawing.style.arrow) {
     addDrawingImages(map, [ARROW_IMAGE_ID])
   }
+  // Satellite-only basemaps have no fonts until a drawing needs them.
+  if (!style.glyphs && drawingsNeedText([drawing])) map.setGlyphs(DRAWING_GLYPHS)
   for (const layer of layers) map.addLayer(layer)
 }
 
@@ -189,6 +196,21 @@ export const FINISH_HINT = 'Double-click or click the last point to finish · En
 /** Where the words box opens: a point on screen, and the text or curved text it will make. */
 type TextTarget = { point: Point; lngLat: LngLat; curve?: LngLat[]; curves?: PointCurves }
 
+/** An existing text or curved text being typed into, and its words before the edit. */
+type TextEditing = { id: string; original: string }
+
+/** Where a curve's words box opens: the middle of its middle segment. */
+function curveMiddle(points: LngLat[]): LngLat {
+  const middle = points[Math.floor((points.length - 1) / 2)]
+  const next = points[Math.floor((points.length - 1) / 2) + 1]
+  return [(middle[0] + next[0]) / 2, (middle[1] + next[1]) / 2]
+}
+
+function textTarget(map: MaplibreMap, lngLat: LngLat, curve?: Pick<TextTarget, 'curve' | 'curves'>): TextTarget {
+  const point = map.project(lngLat)
+  return { point: { x: point.x, y: point.y }, lngLat, ...curve }
+}
+
 /** detailScale: how much the map container is enlarged for the preview detail level (2 ** level). */
 export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: number }) {
   const map = useExportStore((state) => state.mapInstance) as MaplibreMap | null
@@ -197,7 +219,8 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
   const draftRef = useRef<Draft | null>(null)
   const dragStartRef = useRef<Point | null>(null)
   const hoverRef = useRef<LngLat | null>(null)
-  const [textAt, setTextAt] = useState<TextTarget | null>(null)
+  const [textAt, setTextAt] = useState<{ at: TextTarget; editing?: TextEditing } | null>(null)
+  const editingTextId = useDrawingStore((state) => state.editingTextId)
   const [drawingPoints, setDrawingPoints] = useState(false)
 
   // Drawing and area selection never run together.
@@ -282,11 +305,7 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
         addDrawing({ kind: 'route', ...routeStops(collectRoadLines(map!), draft.points) })
       } else if (draft.kind === 'curvedText') {
         // The words come next, in a box at the middle of the curve.
-        const middle = draft.points[Math.floor((draft.points.length - 1) / 2)]
-        const next = draft.points[Math.floor((draft.points.length - 1) / 2) + 1]
-        const at: LngLat = [(middle[0] + next[0]) / 2, (middle[1] + next[1]) / 2]
-        const point = map!.project(at)
-        setTextAt({ point: { x: point.x, y: point.y }, lngLat: at, curve: draft.points, ...handles })
+        setTextAt({ at: textTarget(map!, curveMiddle(draft.points), { curve: draft.points, ...handles }) })
       } else {
         addDrawing({ kind: draft.kind, points: draft.points, ...handles })
       }
@@ -299,7 +318,7 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
         return
       }
       if (tool === 'text') {
-        setTextAt({ point: event.point, lngLat: toLngLat(event) })
+        setTextAt({ at: { point: event.point, lngLat: toLngLat(event) } })
         return
       }
       if (tool === 'route') placePoint(event, tool)
@@ -434,6 +453,7 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
       hoverRef.current = null
       setDraft(null)
       setTextAt(null)
+      if (useDrawingStore.getState().editingTextId) useDrawingStore.getState().editText(null)
       setDrawingPoints(false)
       if (tool !== 'select') {
         map.doubleClickZoom.enable()
@@ -442,6 +462,23 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
     }
   }, [map, tool, detailScale])
 
+  // Opens the words box on an existing text or curved text.
+  useEffect(() => {
+    if (!map || !editingTextId) return
+    const drawing = useDrawingStore.getState().drawings.find((d) => d.id === editingTextId)
+    if (drawing?.kind !== 'text' && drawing?.kind !== 'curvedText') {
+      useDrawingStore.getState().editText(null)
+      return
+    }
+    const at = textTarget(map, drawing.kind === 'text' ? drawing.at : curveMiddle(drawing.points))
+    setTextAt({ at, editing: { id: drawing.id, original: drawing.text } })
+  }, [map, editingTextId])
+
+  function closeText(): void {
+    setTextAt(null)
+    if (useDrawingStore.getState().editingTextId) useDrawingStore.getState().editText(null)
+  }
+
   return (
     <>
       {drawingPoints && (
@@ -449,34 +486,98 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
           {FINISH_HINT}
         </p>
       )}
-      {textAt && <TextEntry key={`${textAt.point.x},${textAt.point.y}`} at={textAt} scale={detailScale} onDone={() => setTextAt(null)} />}
+      {textAt && (
+        <TextEntry key={textAt.editing?.id ?? `${textAt.at.point.x},${textAt.at.point.y}`}
+          at={textAt.at} editing={textAt.editing} scale={detailScale} onDone={closeText} />
+      )}
     </>
   )
 }
 
-function TextEntry({ at, scale, onDone }: { at: TextTarget; scale: number; onDone: () => void }) {
-  const [value, setValue] = useState('')
+const TEXT_FONT = "'Noto Sans', 'Segoe UI', sans-serif"
+
+/** Removes one draft's layers and source, leaving any other draft on the map. */
+function hideDraft(map: MaplibreMap, source: string): void {
+  const style = map.getStyle()
+  if (!style) return
+  for (const layer of style.layers) {
+    if ('source' in layer && layer.source === source) map.removeLayer(layer.id)
+  }
+  if (map.getSource(source)) map.removeSource(source)
+}
+
+/**
+ * Typing on the map: the words show in their real style (new text as a draft, an edited
+ * drawing live), while a see-through box over them keeps the caret and the input.
+ */
+function TextEntry({ at, scale, editing, onDone }: {
+  at: TextTarget; scale: number; editing?: TextEditing; onDone: () => void
+}) {
+  const map = useExportStore((state) => state.mapInstance) as MaplibreMap | null
+  const [value, setValue] = useState(editing?.original ?? '')
+  const style = useDrawingStore((state) => (editing
+    ? state.drawings.find((d) => d.id === editing.id)?.style
+    : state.lastStyles[at.curve ? 'curvedText' : 'text']) ?? DEFAULT_TEXT_STYLE) as TextStyle
   const doneRef = useRef(false)
+  const changedRef = useRef(false)
+
+  const fields = (text: string): NewDrawing => (at.curve
+    ? { kind: 'curvedText', points: at.curve, text, ...(at.curves && { curves: at.curves }) }
+    : { kind: 'text', at: at.lngLat, text })
+
+  // New words show as a draft in their real style. `fields` only reads `at`, which never changes for one box.
+  useEffect(() => {
+    if (!map || editing) return
+    const draft = makeDrawing(fields(value), 'text', '')
+    showDraft(map, draft, scale)
+    return () => hideDraft(map, draftSourceId(draft))
+  }, [map, editing, value, scale])
+
+  function change(next: string): void {
+    setValue(next)
+    if (!editing) return
+    const store = useDrawingStore.getState()
+    if (!changedRef.current) {
+      store.checkpoint()
+      changedRef.current = true
+    }
+    store.update(editing.id, { text: next }, { transient: true })
+  }
+
   function finish(commit: boolean): void {
     if (doneRef.current) return
     doneRef.current = true
+    const store = useDrawingStore.getState()
     const text = value.trim()
-    if (commit && text) {
-      addDrawing(at.curve
-        ? { kind: 'curvedText', points: at.curve, text, ...(at.curves && { curves: at.curves }) }
-        : { kind: 'text', at: at.lngLat, text })
+    if (!editing) {
+      if (commit && text) addDrawing(fields(text))
+    } else if (!commit || !changedRef.current || text === editing.original) {
+      if (changedRef.current) store.undo()
+    } else if (!text) {
+      // Back to before the edit, then remove: one undo step brings the words back.
+      store.undo()
+      store.remove(editing.id)
+    } else if (text !== value) {
+      store.update(editing.id, { text }, { transient: true })
     }
     onDone()
   }
+
+  const lines = value.split('\n')
   return (
     <textarea
       autoFocus
-      aria-label="New text"
-      rows={1}
+      // Typing carries on after the words already there.
+      onFocus={(event) => event.target.setSelectionRange(value.length, value.length)}
+      aria-label={editing ? 'Edit text' : 'New text'}
+      dir="auto"
+      spellCheck={false}
+      rows={lines.length}
       value={value}
-      onChange={(event) => setValue(event.target.value)}
+      onChange={(event) => change(event.target.value)}
       onBlur={() => finish(true)}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return
         if (event.key === 'Enter' && !event.shiftKey) {
           event.preventDefault()
           finish(true)
@@ -485,8 +586,19 @@ function TextEntry({ at, scale, onDone }: { at: TextTarget; scale: number; onDon
           finish(false)
         }
       }}
-      style={{ left: at.point.x / scale, top: at.point.y / scale }}
-      className="absolute z-30 min-w-24 -translate-y-1/2 resize-none rounded border border-ui-primary bg-ui-surface px-1 text-sm text-ui-ink shadow"
+      style={{
+        left: at.point.x / scale,
+        top: at.point.y / scale,
+        width: `${Math.max(1, ...lines.map((line) => line.length)) + 1}ch`,
+        color: 'transparent',
+        background: 'transparent',
+        border: 'none',
+        caretColor: style.color,
+        fontSize: `${style.size}px`,
+        fontFamily: TEXT_FONT,
+        lineHeight: 1.2,
+      }}
+      className="absolute z-30 -translate-x-1/2 -translate-y-1/2 resize-none overflow-hidden p-0 text-center outline-none"
     />
   )
 }

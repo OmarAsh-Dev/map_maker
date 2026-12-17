@@ -2,8 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_AREA_STYLE, DEFAULT_STROKE_STYLE } from '../../lib/drawings/model'
-import { pinDrawing } from '../../lib/drawings/testFactories'
+import { DEFAULT_AREA_STYLE, DEFAULT_STROKE_STYLE, DEFAULT_TEXT_STYLE } from '../../lib/drawings/model'
+import { curvedTextDrawing, pinDrawing, textDrawing } from '../../lib/drawings/testFactories'
 import DrawingInteraction from './DrawingInteraction'
 import { fakeInteractionMap } from './testMap'
 import type { FakeInteractionMap } from './testMap'
@@ -435,5 +435,86 @@ describe('DrawingInteraction', () => {
     act(() => map.fire('click', 10, 0))
     expect(s().drawings[0]).toMatchObject({ name: 'Pin 2', style: { color: '#00ff00' } })
     fireEvent.keyDown(window, { key: 'Escape' })
+  })
+})
+
+describe('typing text on the map', () => {
+  it('shows new text on the map in its style while typing', async () => {
+    useDrawingStore.setState({ lastStyles: { text: { ...DEFAULT_TEXT_STYLE, color: '#00ff00', size: 24 } } })
+    const user = userEvent.setup(); setup('text')
+    act(() => map.fire('click', 10, 10))
+    await user.keyboard('Cairo')
+    const src = [...map.getStyle().layers].find((l: any) => l.id.startsWith('map-maker-draft:') && l.type === 'symbol')
+    expect(src).toBeTruthy(); expect(s().drawings).toHaveLength(0)
+    expect(src).toMatchObject({ layout: { 'text-size': 24 }, paint: { 'text-color': '#00ff00' } })
+    expect(map.getSource('map-maker-draft:text')?.data.features[0]).toMatchObject({ properties: { text: 'Cairo' } })
+    const box = screen.getByLabelText('New text') as HTMLTextAreaElement
+    expect([box.style.color, box.style.background, box.style.caretColor, box.style.fontSize])
+      .toEqual(['transparent', 'transparent', 'rgb(0, 255, 0)', '24px'])
+    expect(box.style.fontFamily).toContain('Noto Sans')
+    await user.keyboard('{Enter}'); expect(s().drawings[0]).toMatchObject({ kind: 'text', text: 'Cairo' })
+    expect(map.getStyle().layers).toEqual([])
+  })
+
+  it('adds a line with Shift+Enter and keeps right-to-left text as typed', async () => {
+    const user = userEvent.setup(); setup('text')
+    act(() => map.fire('click', 10, 10))
+    await user.keyboard('القاهرة{Shift>}{Enter}{/Shift}مصر{Enter}')
+    expect(s().drawings[0]).toMatchObject({ kind: 'text', text: 'القاهرة\nمصر' })
+  })
+
+  it('places the letters of new curved text along the curve while typing', async () => {
+    const user = userEvent.setup()
+    setup('curvedText')
+    act(() => { click(0, 0); click(100, 0); click(100, 0) })
+    await user.keyboard('Nile')
+    const features = map.getSource('map-maker-draft:text')?.data.features as { properties: { char?: string } }[]
+    expect(features.map((f) => f.properties.char).filter(Boolean)).toEqual(['N', 'i', 'l', 'e'])
+    expect(s().drawings).toHaveLength(0)
+  })
+
+  it('edits an existing text live, as one undo step', async () => {
+    const user = userEvent.setup()
+    s().replaceAll([textDrawing({ id: 't', text: 'Nile', at: [31.001, 29.999] })])
+    render(<DrawingInteraction />)
+    act(() => s().editText('t'))
+    const box = screen.getByLabelText('Edit text') as HTMLTextAreaElement
+    expect(box.value).toBe('Nile')
+    expect(parseFloat(box.style.left)).toBeCloseTo(10, 6)
+    await user.keyboard('{Backspace}{Backspace}{Backspace}{Backspace}Cai')
+    expect(s().drawings[0]).toMatchObject({ text: 'Cai' })
+    expect(s().past).toHaveLength(1)
+    await user.keyboard('ro{Enter}')
+    expect(s().drawings[0]).toMatchObject({ text: 'Cairo' })
+    expect(s().past).toHaveLength(1)
+    expect(s().editingTextId).toBeNull()
+    expect(screen.queryByLabelText('Edit text')).toBeNull()
+    s().undo()
+    expect(s().drawings[0]).toMatchObject({ text: 'Nile' })
+  })
+
+  it('removes an emptied text on commit, in the same undo step as the edit', async () => {
+    const user = userEvent.setup()
+    s().replaceAll([curvedTextDrawing({ id: 'c', text: 'Nile', points: [[31, 30], [31.01, 30]] })])
+    render(<DrawingInteraction />)
+    act(() => s().editText('c'))
+    await user.clear(screen.getByLabelText('Edit text'))
+    await user.keyboard('{Enter}')
+    expect(s().drawings).toHaveLength(0)
+    expect(s().past).toHaveLength(1)
+    s().undo()
+    expect(s().drawings[0]).toMatchObject({ text: 'Nile' })
+  })
+
+  it('closes the editor with Esc without an undo when nothing changed', async () => {
+    const user = userEvent.setup()
+    s().replaceAll([textDrawing({ id: 't', text: 'Nile' })])
+    s().add(pinDrawing({ id: 'p' }))
+    render(<DrawingInteraction />)
+    act(() => s().editText('t'))
+    await user.keyboard('{Escape}')
+    expect(s().drawings.map((d) => d.id)).toEqual(['p', 't'])
+    expect(s().editingTextId).toBeNull()
+    expect(screen.queryByLabelText('Edit text')).toBeNull()
   })
 })
