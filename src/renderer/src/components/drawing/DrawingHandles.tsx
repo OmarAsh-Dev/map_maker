@@ -19,6 +19,9 @@ import { isSpacePanning, usePanControls } from './usePanControls'
 
 const HIT_PADDING_PX = 6
 const HANDLE_DIRS: HandleDir[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+/** The rotate handle sits this many screen px above the frame's top center (text: above its anchor). */
+const ROTATE_HANDLE_PX = 24
+const ROTATE_SNAP_DEG = 15
 
 interface MapPointerEvent {
   point: Point
@@ -68,27 +71,57 @@ function unionScreenRect(map: MaplibreMap, drawings: Drawing[]): ScreenRect {
   return { x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top }
 }
 
-function shapeScreenRect(map: MaplibreMap, drawing: Drawing): ScreenRect | null {
-  let a: Point
-  let b: Point
-  if (drawing.kind === 'rectangle') {
-    a = map.project(drawing.corners[0])
-    b = map.project(drawing.corners[1])
-  } else if (drawing.kind === 'circle') {
-    const [mx, my] = metresPerDegree(drawing.center[1])
-    const [lng, lat] = drawing.center
-    a = map.project([lng - drawing.radiiM[0] / mx, lat + drawing.radiiM[1] / my])
-    b = map.project([lng + drawing.radiiM[0] / mx, lat - drawing.radiiM[1] / my])
-  } else {
-    return null
-  }
-  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) }
+/** Rotate a point around a center; positive degrees turn clockwise on a north-up map (as rotateRing). */
+function rotatePoint(p: Point, center: Point, degrees: number): Point {
+  if (!degrees) return p
+  const rad = (degrees * Math.PI) / 180
+  const dx = p.x - center.x
+  const dy = p.y - center.y
+  return { x: center.x + dx * Math.cos(rad) - dy * Math.sin(rad), y: center.y + dx * Math.sin(rad) + dy * Math.cos(rad) }
 }
 
-function handlePoint(rect: ScreenRect, dir: HandleDir): Point {
-  const x = dir.includes('w') ? rect.x : dir.includes('e') ? rect.x + rect.width : rect.x + rect.width / 2
-  const y = dir.includes('n') ? rect.y : dir.includes('s') ? rect.y + rect.height : rect.y + rect.height / 2
-  return { x, y }
+/** Degrees in -180..180. */
+function normalizeDegrees(degrees: number): number {
+  return ((degrees % 360) + 540) % 360 - 180
+}
+
+/**
+ * A rotatable drawing in north-up map px at a zoom: the unrotated box (empty for text), the center it
+ * turns around (the one areaRing uses) and its rotation. Null for drawings that don't rotate.
+ */
+interface ShapeFrame { box: ScreenRect; center: Point; rotation: number }
+
+function shapeFrame(drawing: Drawing, zoom: number): ShapeFrame | null {
+  const boxOf = (a: Point, b: Point): ScreenRect =>
+    ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) })
+  if (drawing.kind === 'rectangle') {
+    const [a, b] = drawing.corners
+    const center = toMapPx([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], zoom)
+    return { box: boxOf(toMapPx(a, zoom), toMapPx(b, zoom)), center, rotation: drawing.rotation ?? 0 }
+  }
+  if (drawing.kind === 'circle') {
+    const [mx, my] = metresPerDegree(drawing.center[1])
+    const [lng, lat] = drawing.center
+    const a = toMapPx([lng - drawing.radiiM[0] / mx, lat + drawing.radiiM[1] / my], zoom)
+    const b = toMapPx([lng + drawing.radiiM[0] / mx, lat - drawing.radiiM[1] / my], zoom)
+    return { box: boxOf(a, b), center: toMapPx(drawing.center, zoom), rotation: drawing.rotation ?? 0 }
+  }
+  if (drawing.kind === 'text') {
+    const center = toMapPx(drawing.at, zoom)
+    return { box: { ...center, width: 0, height: 0 }, center, rotation: drawing.style.rotation }
+  }
+  return null
+}
+
+function withRotation(drawing: Drawing, rotation: number): Drawing {
+  if (drawing.kind === 'rectangle' || drawing.kind === 'circle') return { ...drawing, rotation }
+  if (drawing.kind === 'text') return { ...drawing, style: { ...drawing.style, rotation } }
+  return drawing
+}
+
+/** A handle's place on the frame, as fractions of its width and height. */
+function handleFraction(dir: HandleDir): Point {
+  return { x: dir.includes('w') ? 0 : dir.includes('e') ? 1 : 0.5, y: dir.includes('n') ? 0 : dir.includes('s') ? 1 : 0.5 }
 }
 
 /** Re-routes only the legs whose stops changed since `previous`; the rest keep their paths. */
@@ -116,7 +149,8 @@ type HandleDrag =
   | { kind: 'vertex'; index: number }
   | { kind: 'curve'; index: number; side: 'in' | 'out'; /** Alt: move this handle without mirroring the other. */ alone: boolean }
   | { kind: 'insert'; afterIndex: number; inserted: boolean }
-  | { kind: 'resize'; dir: HandleDir; initialRect: ScreenRect }
+  | { kind: 'resize'; dir: HandleDir }
+  | { kind: 'rotate' }
 
 type MapGesture =
   | { kind: 'move'; start: LngLat; originals: Drawing[]; started: boolean }
@@ -133,6 +167,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   const [selectionBox, setSelectionBox] = useState<MapBox | null>(null)
   const dragRef = useRef<{ drag: HandleDrag; original: Drawing; started: boolean } | null>(null)
+  const [rotating, setRotating] = useState(false)
   // The clicked point of the selected line, area or curved text: Delete removes it instead of the drawing.
   const [selectedPoint, setSelectedPoint] = useState<number | null>(null)
   const selectedId = selected?.id ?? null
@@ -329,16 +364,13 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     const lngLat = map.unproject([point.x, point.y])
     return [lngLat.lng, lngLat.lat]
   }
-  const unproject = (p: Point): LngLat => {
-    const lngLat = map.unproject([p.x, p.y])
-    return [lngLat.lng, lngLat.lat]
-  }
 
   function begin(event: ReactPointerEvent, drag: HandleDrag) {
     event.stopPropagation()
     event.preventDefault()
     ;(event.currentTarget as Element).setPointerCapture?.(event.pointerId)
     dragRef.current = { drag, original: selected!, started: false }
+    if (drag.kind === 'rotate') setRotating(true)
   }
 
   function onPointerMove(event: ReactPointerEvent) {
@@ -364,11 +396,27 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
       // Split the segment where its curve is (keeping the shape), then drag the new point.
       next = moveVertex(insertOnSegment(original, drag.afterIndex), drag.afterIndex + 1, lngLatOf(event))
     } else {
-      const rect = computeDragRect({ mode: 'resize', dir: drag.dir, initialRect: drag.initialRect }, mapPointOf(event), {
-        alt: event.altKey, shift: event.shiftKey, lockedRatio: null,
-      })
-      if (original.kind === 'rectangle') next = { ...original, corners: rectToCorners(rect, unproject) }
-      else if (original.kind === 'circle') next = { ...original, ...rectToCircle(rect, unproject) }
+      // Angles and sizes in north-up map px, so a rotated view doesn't skew them.
+      const zoom = map!.getZoom()
+      const frame = shapeFrame(original, zoom)
+      if (!frame) return
+      const pointer = toMapPx(lngLatOf(event), zoom)
+      if (drag.kind === 'rotate') {
+        let degrees = (Math.atan2(pointer.x - frame.center.x, -(pointer.y - frame.center.y)) * 180) / Math.PI
+        if (event.shiftKey) degrees = Math.round(degrees / ROTATE_SNAP_DEG) * ROTATE_SNAP_DEG
+        next = withRotation(original, normalizeDegrees(degrees))
+      } else {
+        // Resize in the shape's own (unrotated) frame, then turn the new center back so the opposite handle stays put.
+        const local = rotatePoint(pointer, frame.center, -frame.rotation)
+        const rect = computeDragRect({ mode: 'resize', dir: drag.dir, initialRect: frame.box }, local, {
+          alt: event.altKey, shift: event.shiftKey, lockedRatio: null,
+        })
+        const center = rotatePoint({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }, frame.center, frame.rotation)
+        const placed = { ...rect, x: center.x - rect.width / 2, y: center.y - rect.height / 2 }
+        const unproject = (p: Point) => fromMapPx(p, zoom)
+        if (original.kind === 'rectangle') next = { ...original, corners: rectToCorners(placed, unproject) }
+        else if (original.kind === 'circle') next = { ...original, ...rectToCircle(placed, unproject) }
+      }
     }
     store.update(original.id, straightRoute(original, next), { transient: true })
   }
@@ -376,6 +424,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
   function onPointerUp() {
     const state = dragRef.current
     dragRef.current = null
+    setRotating(false)
     if (!state?.started || state.original.kind !== 'route') return
     const current = useDrawingStore.getState().drawings.find((d) => d.id === state.original.id)
     if (current) useDrawingStore.getState().update(current.id, rerouted(map!, state.original, current), { transient: true })
@@ -415,8 +464,24 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     const curve = pointCurve(selected, index)
     return curve ? [{ index, point, in: toScreen(curve.in), out: toScreen(curve.out) }] : []
   })
-  const mapRect = shapeScreenRect(map, selected)
   const sides = ['in', 'out'] as const
+  // Rectangles, circles and text: a frame turned by the drawing's rotation, less the view's bearing.
+  const zoom = map.getZoom()
+  const frame = shapeFrame(selected, zoom)
+  const screenFrame = frame && (() => {
+    const at = (dx: number, dy: number) =>
+      toScreen(fromMapPx(rotatePoint({ x: frame.center.x + dx, y: frame.center.y + dy }, frame.center, frame.rotation), zoom))
+    const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y)
+    const { width, height } = frame.box
+    const center = at(0, 0)
+    return {
+      center,
+      width: distance(at(-width / 2, 0), at(width / 2, 0)),
+      height: distance(at(0, -height / 2), at(0, height / 2)),
+      degrees: frame.rotation - map.getBearing(),
+    }
+  })()
+  const resizable = selected.kind === 'rectangle' || selected.kind === 'circle'
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20">
@@ -449,14 +514,29 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
           onPointerDown={(event) => begin(event, { kind: 'insert', afterIndex, inserted: false })}
           style={{ left: x, top: y }} className={`${handleClass} cursor-copy rounded-full opacity-60`} />
       ))}
-      {mapRect && HANDLE_DIRS.map((dir) => {
-        const p = handlePoint(mapRect, dir)
-        return (
-          <div key={dir} role="button" aria-label={`Resize ${dir}`} {...handleProps}
-            onPointerDown={(event) => begin(event, { kind: 'resize', dir, initialRect: mapRect })}
-            style={{ left: p.x / detailScale, top: p.y / detailScale }} className={`${handleClass} cursor-${dir}-resize`} />
-        )
-      })}
+      {screenFrame && (
+        <div aria-label="Selection frame"
+          style={{
+            left: screenFrame.center.x - screenFrame.width / 2, top: screenFrame.center.y - screenFrame.height / 2,
+            width: screenFrame.width, height: screenFrame.height, transform: `rotate(${screenFrame.degrees}deg)`,
+          }}
+          className="absolute">
+          {resizable && <div className="absolute inset-0 border border-sky-600" />}
+          <div style={{ height: ROTATE_HANDLE_PX }} className="absolute bottom-full left-1/2 w-px bg-sky-600" />
+          <div role="button" aria-label="Rotate" {...handleProps}
+            onPointerDown={(event) => begin(event, { kind: 'rotate' })}
+            style={{ left: '50%', top: -ROTATE_HANDLE_PX }}
+            className={`${handleClass} rounded-full ${rotating ? 'cursor-grabbing' : 'cursor-grab'}`} />
+          {resizable && HANDLE_DIRS.map((dir) => {
+            const f = handleFraction(dir)
+            return (
+              <div key={dir} role="button" aria-label={`Resize ${dir}`} {...handleProps}
+                onPointerDown={(event) => begin(event, { kind: 'resize', dir })}
+                style={{ left: `${f.x * 100}%`, top: `${f.y * 100}%` }} className={`${handleClass} cursor-${dir}-resize`} />
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

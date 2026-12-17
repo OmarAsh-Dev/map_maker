@@ -9,8 +9,10 @@ import type { FakeInteractionMap } from './testMap'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
 import { mirrorHandle, smoothCurves } from '../../lib/drawings/curves'
+import { areaRing } from '../../lib/drawings/geometry'
+import { fromMapPx, toMapPx } from '../../lib/drawings/mapSpace'
 import type { CurveHandles, LngLat } from '../../lib/drawings/model'
-import { lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, curvedTextDrawing, textDrawing } from '../../lib/drawings/testFactories'
+import { circleDrawing, lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, curvedTextDrawing, textDrawing } from '../../lib/drawings/testFactories'
 
 const s = () => useDrawingStore.getState()
 let map: FakeInteractionMap
@@ -37,6 +39,11 @@ function hitInBoxOnly(ids: string[]) {
     const [[x0], [x1]] = box as [[number, number], [number, number]]
     return x1 - x0 > 12 ? ids.map((id) => ({ layer: { id: `map-maker-drawing:${id}:icon` } })) : []
   })
+}
+
+function expectNear(actual: LngLat, expected: LngLat, digits = 9) {
+  expect(actual[0]).toBeCloseTo(expected[0], digits)
+  expect(actual[1]).toBeCloseTo(expected[1], digits)
 }
 
 function drag(handle: Element, to: { x: number; y: number }, extra: Record<string, unknown> = {}) {
@@ -355,7 +362,9 @@ describe('moving and reshaping', () => {
     fireEvent.pointerDown(handle, { clientX: 100, clientY: 100, button: 0, pointerId: 1 })
     fireEvent.pointerMove(handle, { clientX: 200, clientY: 150, pointerId: 1 })
     fireEvent.pointerUp(handle, { clientX: 200, clientY: 150, pointerId: 1 })
-    expect(s().drawings[0]).toMatchObject({ corners: [[31, 30], [31.02, 29.985]] })
+    const [nw, se] = (s().drawings[0] as { corners: [LngLat, LngLat] }).corners
+    expectNear(nw, [31, 30])
+    expectNear(se, [31.02, 29.985])
   })
 
   it('re-routes when a route stop is released', () => {
@@ -381,6 +390,141 @@ describe('routes', () => {
     const route = s().drawings[0] as { path: [number, number][]; legs: { routed: boolean }[] }
     expect(route.legs).toEqual([{ routed: true }, { routed: false }])
     expect(route.path.slice(0, 3)).toEqual(path.slice(0, 3))
+  })
+})
+
+describe('rotating', () => {
+  // A 100 x 100 px rectangle with its center at screen (50, 50).
+  const corners: [LngLat, LngLat] = [[31, 30], [31.01, 29.99]]
+  const rotationOf = () => (s().drawings[0] as { rotation?: number }).rotation
+
+  /** The screen point at an angle (degrees clockwise from north, in map px) and distance from a center. */
+  function screenAt(center: LngLat, degrees: number, distancePx: number) {
+    const c = toMapPx(center, 0)
+    const rad = (degrees * Math.PI) / 180
+    return map.project(fromMapPx({ x: c.x + Math.sin(rad) * distancePx, y: c.y - Math.cos(rad) * distancePx }, 0))
+  }
+
+  it('dragging the rotate handle to the right of the center sets rotation 90, as one undo step', () => {
+    s().replaceAll([rectangleDrawing({ id: 'r', corners })])
+    s().select('r')
+    const past = s().past.length
+    render(<DrawingHandles />)
+    const handle = screen.getByLabelText('Rotate')
+    expect(handle.className).toContain('cursor-grab')
+    drag(handle, { x: 150, y: 50 })
+    expect(rotationOf()).toBeCloseTo(90, 6)
+    expect(s().drawings[0]).toMatchObject({ corners })
+    expect(s().past).toHaveLength(past + 1)
+    s().undo()
+    expect(rotationOf()).toBeUndefined()
+  })
+
+  it('shows the grabbing cursor while the rotate handle is dragged', () => {
+    s().replaceAll([rectangleDrawing({ id: 'r', corners })])
+    s().select('r')
+    render(<DrawingHandles />)
+    const handle = screen.getByLabelText('Rotate')
+    fireEvent.pointerDown(handle, { clientX: 50, clientY: -24, button: 0, pointerId: 1 })
+    expect(screen.getByLabelText('Rotate').className).toContain('cursor-grabbing')
+    fireEvent.pointerUp(handle, { pointerId: 1 })
+    expect(screen.getByLabelText('Rotate').className).not.toContain('cursor-grabbing')
+  })
+
+  it('Shift snaps the angle to 15 degrees', () => {
+    s().replaceAll([circleDrawing({ id: 'c', center: [31.005, 29.995], radiiM: [500, 300] })])
+    s().select('c')
+    render(<DrawingHandles />)
+    const handle = screen.getByLabelText('Rotate')
+    const to = screenAt([31.005, 29.995], 52, 0.01)
+    fireEvent.pointerDown(handle, { clientX: 50, clientY: 0, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: to.x, clientY: to.y, pointerId: 1 })
+    expect(rotationOf()).toBeCloseTo(52, 6)
+    fireEvent.pointerMove(handle, { clientX: to.x, clientY: to.y, shiftKey: true, pointerId: 1 })
+    expect(rotationOf()).toBe(45)
+    fireEvent.pointerUp(handle, { pointerId: 1 })
+  })
+
+  it('normalizes the angle to -180..180', () => {
+    s().replaceAll([rectangleDrawing({ id: 'r', corners })])
+    s().select('r')
+    render(<DrawingHandles />)
+    const to = screenAt([31.005, 29.995], -135, 0.01)
+    drag(screen.getByLabelText('Rotate'), to)
+    expect(rotationOf()).toBeCloseTo(-135, 6)
+  })
+
+  it('rotating text edits its style rotation', () => {
+    s().replaceAll([textDrawing({ id: 't', at: [31.005, 29.995] })])
+    s().select('t')
+    render(<DrawingHandles />)
+    drag(screen.getByLabelText('Rotate'), { x: 0, y: 50 })
+    const text = s().drawings[0] as { rotation?: number; style: { rotation: number } }
+    expect(text.style.rotation).toBeCloseTo(-90, 6)
+    expect(text.rotation).toBeUndefined()
+  })
+
+  it('measures the angle on the north-up map when the view has a bearing', () => {
+    // Bearing 90: east points up on screen.
+    const turn = (x: number, y: number, deg: number) => {
+      const rad = (deg * Math.PI) / 180
+      return { x: x * Math.cos(rad) - y * Math.sin(rad), y: x * Math.sin(rad) + y * Math.cos(rad) }
+    }
+    Object.assign(map, {
+      getBearing: () => 90,
+      project: ([lng, lat]: [number, number]) => turn((lng - 31) / 0.0001, (30 - lat) / 0.0001, -90),
+      unproject: ([x, y]: [number, number]) => {
+        const p = turn(x, y, 90)
+        return { lng: 31 + p.x * 0.0001, lat: 30 - p.y * 0.0001 }
+      },
+    })
+    s().replaceAll([rectangleDrawing({ id: 'r', corners })])
+    s().select('r')
+    render(<DrawingHandles />)
+    expect(screen.getByLabelText('Selection frame').style.transform).toBe('rotate(-90deg)')
+    // The center is at screen (50, -50); straight up from it on screen is east on the map.
+    drag(screen.getByLabelText('Rotate'), { x: 50, y: -150 })
+    expect(rotationOf()).toBeCloseTo(90, 6)
+    expect(parseFloat(screen.getByLabelText('Selection frame').style.transform.slice('rotate('.length))).toBeCloseTo(0, 6)
+  })
+
+  it('draws the frame of a rotated shape rotated', () => {
+    s().replaceAll([rectangleDrawing({ id: 'r', corners, rotation: 30 })])
+    s().select('r')
+    render(<DrawingHandles />)
+    expect(screen.getByLabelText('Selection frame').style.transform).toBe('rotate(30deg)')
+  })
+
+  it('resizing a 90-degree rotated rectangle keeps the opposite corner in place', () => {
+    const rect = rectangleDrawing({ id: 'r', corners, rotation: 90 })
+    s().replaceAll([rect])
+    s().select('r')
+    const past = s().past.length
+    render(<DrawingHandles />)
+    const before = areaRing(rect)
+    const from = map.project(before[2])
+    const to = { x: from.x - 30, y: from.y + 20 }
+    drag(screen.getByLabelText('Resize se'), to)
+    const after = areaRing(s().drawings[0])
+    // The dragged corner follows the pointer; the opposite (north-west) corner stays put.
+    const pointer = map.unproject([to.x, to.y])
+    expectNear(after[2], [pointer.lng, pointer.lat], 6)
+    expectNear(after[0], before[0], 6)
+    expect(rotationOf()).toBe(90)
+    expect(s().past).toHaveLength(past + 1)
+  })
+
+  it('shows no rotate handle for lines, pins or several drawings', () => {
+    s().replaceAll([lineDrawing({ id: 'l' }), pinDrawing({ id: 'p' }), rectangleDrawing({ id: 'r', corners })])
+    s().select('l')
+    render(<DrawingHandles />)
+    expect(screen.queryByLabelText('Rotate')).toBeNull()
+    act(() => s().select('p'))
+    expect(screen.queryByLabelText('Rotate')).toBeNull()
+    act(() => s().selectMany(['p', 'r']))
+    expect(screen.queryByLabelText('Rotate')).toBeNull()
+    act(() => s().select('r'))
+    expect(screen.getByLabelText('Rotate')).toBeTruthy()
   })
 })
 
@@ -444,10 +588,6 @@ describe('pen curves', () => {
   const points: LngLat[] = [[31, 30], [31.01, 30]]
   const curve: CurveHandles = { in: [30.999, 30], out: [31.001, 30] }
   const curvesOf = () => (s().drawings[0] as { curves: (CurveHandles | null)[] }).curves
-  const expectNear = (actual: LngLat, expected: LngLat) => {
-    expect(actual[0]).toBeCloseTo(expected[0], 9)
-    expect(actual[1]).toBeCloseTo(expected[1], 9)
-  }
 
   it('shows the two handles of each smooth point, joined to it by lines', () => {
     s().replaceAll([lineDrawing({ id: 'l', points, curves: [curve, null] })])
