@@ -7,7 +7,7 @@ import type { Drawing } from '../../lib/drawings/model'
 import { useDrawingStore } from '../../stores/drawingStore'
 
 /** Duplicate and paste offset, in map pixels. */
-const COPY_OFFSET_PX = 16
+export const COPY_OFFSET_PX = 16
 const NUDGE_PX = 1
 const NUDGE_SHIFT_PX = 10
 

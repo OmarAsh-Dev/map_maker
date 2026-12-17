@@ -1,5 +1,5 @@
 import { lngLatToWorldPx, worldPxToLngLat } from '../chunkPlan'
-import type { Point } from '../cropGeometry'
+import type { Point, ScreenRect } from '../cropGeometry'
 import { translateDrawing } from './edit'
 import { drawingBounds } from './geometry'
 import type { Drawing, LngLat } from './model'
@@ -43,4 +43,23 @@ export function boxUnion(boxes: Box[]): Box {
     bottom = Math.max(bottom, box.y + box.height)
   }
   return { x, y, width: right - x, height: bottom - y }
+}
+
+/** The map's projection, as the overlays use it: lng/lat to map points (before dividing by detailScale). */
+export interface Projector {
+  project(p: LngLat): Point
+  getZoom(): number
+}
+
+/** The screen rectangle around drawings, in map points: their union box in map pixels, projected. */
+export function unionScreenRect(map: Projector, drawings: Drawing[]): ScreenRect {
+  const zoom = map.getZoom()
+  const { x, y, width, height } = boxUnion(drawings.map((d) => drawingBox(d, zoom)))
+  const corners = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]]
+    .map(([cx, cy]) => map.project(fromMapPx({ x: cx, y: cy }, zoom)))
+  const xs = corners.map((p) => p.x)
+  const ys = corners.map((p) => p.y)
+  const left = Math.min(...xs)
+  const top = Math.min(...ys)
+  return { x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top }
 }

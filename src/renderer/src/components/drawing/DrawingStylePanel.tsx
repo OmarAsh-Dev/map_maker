@@ -8,18 +8,24 @@ import { CITY_PRESET, DEFAULT_SHADOW, TEXT_PRESETS } from '../../lib/drawings/pr
  * One undo step per gesture: the first change after focus or pointer-down
  * records a checkpoint, later changes in the same gesture are transient.
  */
-function useGesture() {
+export function useGesture() {
   const started = useRef(false)
   const end = () => { started.current = false }
-  const apply = (id: string, patch: Partial<Drawing>) => {
-    const store = useDrawingStore.getState()
-    if (!started.current) {
-      store.checkpoint()
-      started.current = true
-    }
-    store.update(id, patch, { transient: true })
+  const begin = () => {
+    if (started.current) return
+    useDrawingStore.getState().checkpoint()
+    started.current = true
   }
-  return { apply, gestureProps: { onPointerDown: end, onPointerUp: end, onFocus: end, onBlur: end } }
+  const apply = (id: string, patch: Partial<Drawing>) => {
+    begin()
+    useDrawingStore.getState().update(id, patch, { transient: true })
+  }
+  /** As apply, for several drawings at once. */
+  const applyMany = (next: Drawing[]) => {
+    begin()
+    useDrawingStore.getState().updateMany(next, { transient: true })
+  }
+  return { apply, applyMany, gestureProps: { onPointerDown: end, onPointerUp: end, onFocus: end, onBlur: end } }
 }
 
 function Row({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {
@@ -87,9 +93,9 @@ const px = (value: number) => `${value} px`
 const percent = (value: number) => `${Math.round(value * 100)}%`
 const times = (value: number) => `${value}×`
 
-const DASH_OPTIONS: [Dash, string][] = [['none', 'None'], ['dashed', 'Dashed'], ['dotted', 'Dotted']]
-const FONT_OPTIONS: [FontWeight, string][] = [['regular', 'Regular'], ['bold', 'Bold'], ['italic', 'Italic']]
-const SHAPE_OPTIONS: [PinShape, string][] = [['pin', 'Pin'], ['dot', 'Dot'], ['ring', 'Ring'], ['square', 'Square'], ['star', 'Star']]
+export const DASH_OPTIONS: [Dash, string][] = [['none', 'None'], ['dashed', 'Dashed'], ['dotted', 'Dotted']]
+export const FONT_OPTIONS: [FontWeight, string][] = [['regular', 'Regular'], ['bold', 'Bold'], ['italic', 'Italic']]
+export const SHAPE_OPTIONS: [PinShape, string][] = [['pin', 'Pin'], ['dot', 'Dot'], ['ring', 'Ring'], ['square', 'Square'], ['star', 'Star']]
 const BACKGROUND_OPTIONS: [TextBackground, string][] = [['none', 'None'], ['tape', 'Tape'], ['box', 'Box']]
 const POSITION_OPTIONS: [LabelPosition, string][] = [['right', 'Right'], ['above', 'Above']]
 const em = (value: number) => `${value} em`
@@ -247,11 +253,22 @@ function TextContent({ drawing, field, label }: { drawing: Drawing; field: 'text
   )
 }
 
+/** The style bar's "⋯" scrolls here. */
+export const DRAWING_STYLE_ID = 'drawing-style'
+
 export default function DrawingStylePanel() {
   const drawing = useDrawingStore((state) => state.drawings.find((d) => d.id === state.selectedId) ?? null)
+  const selectedCount = useDrawingStore((state) => state.selectedIds.length)
   const update = useDrawingStore((state) => state.update)
   const remove = useDrawingStore((state) => state.remove)
   const pinColor = useGesture()
+  if (selectedCount > 1) {
+    return (
+      <section id={DRAWING_STYLE_ID} aria-label="Drawing style" className="border-t border-ui-line p-3 text-sm text-ui-muted">
+        {selectedCount} drawings selected — use the style bar for shared settings
+      </section>
+    )
+  }
   if (!drawing) return null
 
   const setStyle = (style: Drawing['style'], apply?: (patch: Partial<Drawing>) => void) =>
@@ -302,7 +319,7 @@ export default function DrawingStylePanel() {
   }
 
   return (
-    <section aria-label="Drawing style" className="space-y-2 border-t border-ui-line p-3">
+    <section id={DRAWING_STYLE_ID} aria-label="Drawing style" className="space-y-2 border-t border-ui-line p-3">
       {fields}
       <button type="button" onClick={() => remove(drawing.id)}
         className="mt-2 w-full rounded border border-ui-edge px-2 py-1 text-sm text-ui-ink hover:bg-ui-hover">

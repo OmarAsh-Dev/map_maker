@@ -9,7 +9,7 @@ import { insertOnSegment, moveVertex, removeVertex, setPointCurve, toggleCorner,
 import { metresPerDegree } from '../../lib/drawings/geometry'
 import { isTypingTarget } from '../../lib/drawings/keys'
 import { DRAWING_PREFIX } from '../../lib/drawings/layers'
-import { boxUnion, drawingBox, fromMapPx, toMapPx, translateByPx } from '../../lib/drawings/mapSpace'
+import { fromMapPx, toMapPx, translateByPx, unionScreenRect } from '../../lib/drawings/mapSpace'
 import type { CurveHandles, Drawing, LngLat } from '../../lib/drawings/model'
 import { collectRoadLines, rerouteChanged } from '../../lib/drawings/routing'
 import { useDrawingStore } from '../../stores/drawingStore'
@@ -56,19 +56,6 @@ function drawingAt(map: MaplibreMap, point: Point): string | null {
 
 function cornerBox(a: Point, b: Point): MapBox {
   return [[Math.min(a.x, b.x), Math.min(a.y, b.y)], [Math.max(a.x, b.x), Math.max(a.y, b.y)]]
-}
-
-/** The screen rectangle around several drawings: their union box in map pixels, projected. */
-function unionScreenRect(map: MaplibreMap, drawings: Drawing[]): ScreenRect {
-  const zoom = map.getZoom()
-  const { x, y, width, height } = boxUnion(drawings.map((d) => drawingBox(d, zoom)))
-  const corners = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]]
-    .map(([cx, cy]) => map.project(fromMapPx({ x: cx, y: cy }, zoom)))
-  const xs = corners.map((p) => p.x)
-  const ys = corners.map((p) => p.y)
-  const left = Math.min(...xs)
-  const top = Math.min(...ys)
-  return { x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top }
 }
 
 /** Rotate a point around a center; positive degrees turn clockwise on a north-up map (as rotateRing). */
@@ -246,6 +233,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
       const { shiftKey, ctrlKey, metaKey } = event.originalEvent
       const additive = Boolean(shiftKey || ctrlKey || metaKey)
       addedByPress = null
+      store.setDragging(true)
       if (!id) {
         gesture = { kind: 'box', start: event.point, end: null, additive }
         return
@@ -281,6 +269,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     function onMouseUp() {
       const ended = gesture
       gesture = null
+      if (ended) useDrawingStore.getState().setDragging(false)
       if (ended?.kind !== 'box' || !ended.end) return
       setSelectionBox(null)
       const store = useDrawingStore.getState()
@@ -296,6 +285,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     return () => {
       for (const [type, fn] of handlers) map.off(type, fn as never)
       window.removeEventListener('mouseup', onMouseUp)
+      if (gesture) useDrawingStore.getState().setDragging(false)
       setSelectionBox(null)
     }
   }, [map, tool])
@@ -370,6 +360,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     event.preventDefault()
     ;(event.currentTarget as Element).setPointerCapture?.(event.pointerId)
     dragRef.current = { drag, original: selected!, started: false }
+    useDrawingStore.getState().setDragging(true)
     if (drag.kind === 'rotate') setRotating(true)
   }
 
@@ -425,6 +416,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     const state = dragRef.current
     dragRef.current = null
     setRotating(false)
+    useDrawingStore.getState().setDragging(false)
     if (!state?.started || state.original.kind !== 'route') return
     const current = useDrawingStore.getState().drawings.find((d) => d.id === state.original.id)
     if (current) useDrawingStore.getState().update(current.id, rerouted(map!, state.original, current), { transient: true })

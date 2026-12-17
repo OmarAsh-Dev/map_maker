@@ -1,0 +1,53 @@
+import type { Drawing } from './model'
+
+/** Style settings the style bar can change on several drawings of different kinds at once. */
+export type SharedField = 'color' | 'opacity' | 'width' | 'size'
+
+const FIELDS: SharedField[] = ['color', 'opacity', 'width', 'size']
+
+type Family = 'stroke' | 'text' | 'pin' | 'area'
+
+function family(drawing: Drawing): Family {
+  switch (drawing.kind) {
+    case 'line':
+    case 'route':
+      return 'stroke'
+    case 'text':
+    case 'curvedText':
+      return 'text'
+    case 'pin':
+      return 'pin'
+    default:
+      return 'area'
+  }
+}
+
+/** The style keys each field maps to, per family; the first key is the one read back. */
+const KEYS: Record<Family, Partial<Record<SharedField, string[]>>> = {
+  stroke: { color: ['color'], opacity: ['opacity'], width: ['width'] },
+  text: { color: ['color'], opacity: ['opacity'], size: ['size'] },
+  pin: { color: ['color'], size: ['size'] },
+  area: { color: ['fillColor', 'strokeColor'], opacity: ['fillOpacity'], width: ['strokeWidth'] },
+}
+
+/** The fields every one of the drawings has, in a fixed order. */
+export function sharedFields(drawings: Drawing[]): SharedField[] {
+  if (!drawings.length) return []
+  return FIELDS.filter((field) => drawings.every((drawing) => KEYS[family(drawing)][field]))
+}
+
+/** A field's value on a drawing that has it (see sharedFields). */
+export function readShared(drawing: Drawing, field: SharedField): number | string {
+  const keys = KEYS[family(drawing)][field]
+  if (!keys) throw new Error(`A ${drawing.kind} has no ${field}.`)
+  return (drawing.style as unknown as Record<string, number | string>)[keys[0]]
+}
+
+/** The drawing with a field set; drawings without the field are returned unchanged. */
+export function applyShared(drawing: Drawing, field: SharedField, value: number | string): Drawing {
+  const keys = KEYS[family(drawing)][field]
+  if (!keys) return drawing
+  const style = { ...drawing.style } as unknown as Record<string, number | string>
+  for (const key of keys) style[key] = value
+  return { ...drawing, style } as unknown as Drawing
+}

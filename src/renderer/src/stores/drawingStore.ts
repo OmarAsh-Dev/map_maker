@@ -15,6 +15,8 @@ export interface DrawingStore {
   clipboard: Drawing[]
   /** The text or curved text open in the on-map editor. */
   editingTextId: string | null
+  /** True while the pointer is down on a drawing, a handle or a selection box drag. */
+  dragging: boolean
   tool: Tool
   sidebarTab: SidebarTab
   /** Counts requests to show the controls guide, so a collapsed sidebar can open for each one. */
@@ -36,6 +38,7 @@ export interface DrawingStore {
   copy(): void
   /** Opens the on-map editor on a text or curved text drawing; null closes it. */
   editText(id: string | null): void
+  setDragging(on: boolean): void
   add(drawing: Drawing): void
   addMany(drawings: Drawing[]): void
   update(id: string, patch: Partial<Drawing>, opts?: { transient?: boolean }): void
@@ -88,6 +91,7 @@ export const useDrawingStore: UseBoundStore<StoreApi<DrawingStore>> = create<Dra
     ...selection([]),
     clipboard: [],
     editingTextId: null,
+    dragging: false,
     tool: 'select',
     sidebarTab: 'style',
     controlsRequests: 0,
@@ -119,6 +123,7 @@ export const useDrawingStore: UseBoundStore<StoreApi<DrawingStore>> = create<Dra
       set({ clipboard: structuredClone(get().drawings.filter((d) => selected.has(d.id))) })
     },
     editText: (id) => set({ editingTextId: id }),
+    setDragging: (on) => { if (get().dragging !== on) set({ dragging: on }) },
     add: (drawing) => get().addMany([drawing]),
     addMany: (drawings) => {
       if (!drawings.length) return

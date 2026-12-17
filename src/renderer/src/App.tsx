@@ -8,6 +8,7 @@ import CropOverlay from './components/CropOverlay'
 import DrawingLayers from './components/drawing/DrawingLayers'
 import DrawingInteraction from './components/drawing/DrawingInteraction'
 import DrawingHandles from './components/drawing/DrawingHandles'
+import StyleBar from './components/drawing/StyleBar'
 import DrawingToolbar from './components/drawing/DrawingToolbar'
 import DrawingsPanel from './components/drawing/DrawingsPanel'
 import ControlsGuide from './components/drawing/ControlsGuide'
@@ -296,6 +297,7 @@ function App() {
         </div>
         <DrawingInteraction detailScale={2 ** previewDetailLevel} />
         <DrawingHandles detailScale={2 ** previewDetailLevel} />
+        <StyleBar detailScale={2 ** previewDetailLevel} />
         <DrawingToolbar />
         <CropOverlay detailScale={2 ** previewDetailLevel} />
         <ExportDialog exportZoomOffset={exportZoomOffset} previewDetailLevel={previewDetailLevel} />
