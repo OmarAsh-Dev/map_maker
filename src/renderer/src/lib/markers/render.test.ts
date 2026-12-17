@@ -11,6 +11,7 @@ import {
   fallbackMeasureContext,
   fitText,
   measureMarker,
+  textDirection,
 } from './render'
 import { recordingContext, testOpts } from './testContext'
 
@@ -22,8 +23,58 @@ describe('marker renderer', () => {
     drawMarker(ctx, input, layout, testOpts())
     const fillTexts = ctx.calls.filter((c) => c.name === 'fillText')
     expect(fillTexts.map((c) => c.args[0])).toEqual(['فندق ضحى'])
-    expect(fillTexts[0].state.direction).toBe('inherit')
+    expect(fillTexts[0].state.direction).toBe('rtl')
     expect(layout.width).toBeGreaterThan(8 * MARKER_DEFAULTS.iconPill.text.size * 0.6)
+  })
+
+  it('sets ctx.direction from the first strong character for mixed RTL/LTR and cut Arabic labels', () => {
+    // Mixed Arabic-first label draws rtl
+    const rtlCtx = recordingContext()
+    const rtlInput = { settings: MARKER_DEFAULTS.pulseCallout, color: '#0f172a', label: 'مطعم KFC', size: 1, opacity: 1 }
+    const rtlLayout = measureMarker(rtlCtx, rtlInput)
+    drawMarker(rtlCtx, rtlInput, rtlLayout, testOpts())
+    const rtlCall = rtlCtx.calls.find((c) => c.name === 'fillText')
+    expect(rtlCall?.args[0]).toBe('مطعم KFC')
+    expect(rtlCall?.state.direction).toBe('rtl')
+
+    // Latin-first label with Arabic-Indic digits draws ltr
+    const ltrCtx = recordingContext()
+    const ltrInput = { settings: MARKER_DEFAULTS.iconPill, color: '#0f172a', label: 'Cafe ١٢', size: 1, opacity: 1 }
+    const ltrLayout = measureMarker(ltrCtx, ltrInput)
+    drawMarker(ltrCtx, ltrInput, ltrLayout, testOpts())
+    const ltrCall = ltrCtx.calls.find((c) => c.name === 'fillText')
+    expect(ltrCall?.args[0]).toBe('Cafe ١٢')
+    expect(ltrCall?.state.direction).toBe('ltr')
+
+    // Cut Arabic title still ends in '…' and draws rtl
+    const longArabic = 'مطعم الشرق الأوسط للمأكولات التقليدية والحلويات الفاخرة في وسط المدينة التاريخية الجميلة '.repeat(3)
+    const cutCtx = recordingContext()
+    const cutInput = { settings: MARKER_DEFAULTS.infoCard, color: '#0f172a', label: longArabic, size: 1, opacity: 1 }
+    const cutLayout = measureMarker(cutCtx, cutInput)
+    drawMarker(cutCtx, cutInput, cutLayout, testOpts())
+    const cutCall = cutCtx.calls.find((c) => c.name === 'fillText')
+    expect(String(cutCall?.args[0]).endsWith('…')).toBe(true)
+    expect(cutCall?.state.direction).toBe('rtl')
+
+    // Neutral-only / numeric strings default to ltr (e.g. numberedStop badgeText '3' and logoBadge emoji)
+    const stopCtx = recordingContext()
+    const stopInput = { settings: MARKER_DEFAULTS.numberedStop, color: '#f97316', label: '', size: 1, opacity: 1, stopText: '3' }
+    drawMarker(stopCtx, stopInput, measureMarker(stopCtx, stopInput), testOpts())
+    expect(stopCtx.calls.find((c) => c.name === 'fillText')?.state.direction).toBe('ltr')
+
+    const emojiCtx = recordingContext()
+    const emojiInput = { settings: MARKER_DEFAULTS.logoBadge, color: '#ffffff', label: '', size: 1, opacity: 1 }
+    drawMarker(emojiCtx, emojiInput, measureMarker(emojiCtx, emojiInput), testOpts())
+    expect(emojiCtx.calls.find((c) => c.name === 'fillText')?.state.direction).toBe('ltr')
+
+    // Hebrew, Syriac, Thaana, leading digits/punctuation, and no strong characters
+    expect(textDirection('שלום world')).toBe('rtl')
+    expect(textDirection('ܫܠܡܐ')).toBe('rtl')
+    expect(textDirection('ދިވެހި')).toBe('rtl')
+    expect(textDirection('123 - مطعم')).toBe('rtl')
+    expect(textDirection('١٢٣ Cafe')).toBe('ltr')
+    expect(textDirection('12345 !?')).toBe('ltr')
+    expect(textDirection('')).toBe('ltr')
   })
 
   it('cuts very long text at 480 px with an ellipsis', () => {

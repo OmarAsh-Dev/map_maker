@@ -10,6 +10,7 @@ import {
   roundedRectPath,
   scaleLayout,
   shadowPad,
+  textDirection,
   type DrawOptions,
   type MarkerContext,
   type MarkerInput,
@@ -91,9 +92,10 @@ function measureFittedLabel(
 ): { label: string; width: number; height: number } {
   const trimmed = raw.trim()
   if (!trimmed) return { label: '', width: 0, height: 0 }
+  const formatted = formatText(trimmed, text)
   ctx.save()
-  applyTextStyle(ctx, text)
-  const label = fitText(ctx, formatText(trimmed, text), MAX_TEXT_PX)
+  applyTextStyle(ctx, text, formatted)
+  const label = fitText(ctx, formatted, MAX_TEXT_PX)
   const width = label ? ctx.measureText(label).width : 0
   ctx.restore()
   return { label, width, height: label ? text.size * 1.25 : 0 }
@@ -200,7 +202,7 @@ export function drawPhotoCircle(
   // Optional label
   const lbl = measureFittedLabel(ctx, input.label, s.text)
   if (lbl.label) {
-    applyTextStyle(ctx, s.text)
+    applyTextStyle(ctx, s.text, lbl.label)
     ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
     ctx.shadowBlur = 4 * opts.scale
     ctx.shadowOffsetY = 1 * opts.scale
@@ -335,7 +337,7 @@ export function drawPhotoPin(
 
   const lbl = measureFittedLabel(ctx, input.label, s.text)
   if (lbl.label) {
-    applyTextStyle(ctx, s.text)
+    applyTextStyle(ctx, s.text, lbl.label)
     ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
     ctx.shadowBlur = 4 * opts.scale
     ctx.shadowOffsetY = 1 * opts.scale
@@ -540,22 +542,22 @@ export function drawInfoCard(
     const titleH = s.text.size * 1.25
     const detailH = s.subtext.size * 1.25
     const topY = cy + (m.cardH - (titleH + CARD_LINE_GAP + detailH)) / 2
-    applyTextStyle(ctx, s.text)
+    applyTextStyle(ctx, s.text, m.title)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(m.title, textX, topY + titleH / 2)
 
-    applyTextStyle(ctx, s.subtext)
+    applyTextStyle(ctx, s.subtext, m.detail)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(m.detail, textX, topY + titleH + CARD_LINE_GAP + detailH / 2)
   } else if (m.title) {
-    applyTextStyle(ctx, s.text)
+    applyTextStyle(ctx, s.text, m.title)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(m.title, textX, cy + m.cardH / 2)
   } else if (m.detail) {
-    applyTextStyle(ctx, s.subtext)
+    applyTextStyle(ctx, s.subtext, m.detail)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(m.detail, textX, cy + m.cardH / 2)
@@ -652,7 +654,7 @@ export function drawLogoBadge(
   } else if (s.emoji) {
     ctx.font = '24px "Segoe UI Emoji", "Segoe UI"'
     ctx.fillStyle = '#0f172a'
-    ctx.direction = 'inherit'
+    ctx.direction = textDirection(s.emoji)
     ctx.letterSpacing = '0px'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'

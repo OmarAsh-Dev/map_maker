@@ -112,7 +112,17 @@ function splitGraphemes(text: string): string[] {
   return Array.from(graphemeSegmenter.segment(text), (s) => s.segment)
 }
 
+const FIRST_LETTER = /\p{L}/u
+const RTL_LETTER = /^[\u0590-\u05FF\u0600-\u06FF\u0700-\u074F\u0750-\u077F\u0780-\u07BF\u0860-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]$/
+
+export function textDirection(text: string): 'rtl' | 'ltr' {
+  const match = FIRST_LETTER.exec(text)
+  if (!match) return 'ltr'
+  return RTL_LETTER.test(match[0]) ? 'rtl' : 'ltr'
+}
+
 export function fitText(ctx: MarkerContext, text: string, maxPx: number): string {
+  ctx.direction = textDirection(text)
   if (!text || ctx.measureText(text).width <= maxPx) return text
   const clusters = splitGraphemes(text)
   let lo = 0
@@ -126,10 +136,10 @@ export function fitText(ctx: MarkerContext, text: string, maxPx: number): string
   return ctx.measureText(cut).width <= maxPx ? cut : ''
 }
 
-export function applyTextStyle(ctx: MarkerContext, text: MarkerText, scale = 1): void {
+export function applyTextStyle(ctx: MarkerContext, text: MarkerText, content = '', scale = 1): void {
   ctx.font = cssFont(text, scale)
   ctx.fillStyle = text.color
-  ctx.direction = 'inherit'
+  ctx.direction = textDirection(content)
   ctx.letterSpacing = `${text.letterSpacing * scale}px`
 }
 

@@ -47,9 +47,10 @@ interface PillMetrics {
 }
 
 function pillMetrics(ctx: MarkerContext, input: MarkerInput, s: PillSettings): PillMetrics {
+  const raw = formatText(input.label, s.text)
   ctx.save()
-  applyTextStyle(ctx, s.text)
-  const label = fitText(ctx, formatText(input.label, s.text), MAX_TEXT_PX)
+  applyTextStyle(ctx, s.text, raw)
+  const label = fitText(ctx, raw, MAX_TEXT_PX)
   const textW = label ? ctx.measureText(label).width : 0
   ctx.restore()
 
@@ -172,7 +173,7 @@ export function drawIconPill(
   }
 
   if (m.label) {
-    applyTextStyle(ctx, s.text)
+    applyTextStyle(ctx, s.text, m.label)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(m.label, cursorX, midY)
@@ -206,9 +207,10 @@ interface CalloutGeometry {
 }
 
 function calloutGeometry(ctx: MarkerContext, input: MarkerInput, s: CalloutSettings): CalloutGeometry {
+  const raw = formatText(input.label, s.text)
   ctx.save()
-  applyTextStyle(ctx, s.text)
-  const label = fitText(ctx, formatText(input.label, s.text), MAX_TEXT_PX)
+  applyTextStyle(ctx, s.text, raw)
+  const label = fitText(ctx, raw, MAX_TEXT_PX)
   const textW = label ? ctx.measureText(label).width : 0
   ctx.restore()
 
@@ -341,7 +343,7 @@ export function drawPulseCallout(
   const midY = cy + g.cardH / 2
   let textX = cx + CALLOUT_PAD_X
   if (g.label) {
-    applyTextStyle(ctx, s.text)
+    applyTextStyle(ctx, s.text, g.label)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(g.label, textX, midY)
@@ -398,18 +400,20 @@ interface ChipMetrics {
 }
 
 function chipMetrics(ctx: MarkerContext, input: MarkerInput, s: ChipSettings): ChipMetrics {
+  const rawTitle = formatText(input.label, s.text)
   ctx.save()
-  applyTextStyle(ctx, s.text)
-  const title = fitText(ctx, formatText(input.label, s.text), MAX_TEXT_PX)
+  applyTextStyle(ctx, s.text, rawTitle)
+  const title = fitText(ctx, rawTitle, MAX_TEXT_PX)
   const titleW = title ? ctx.measureText(title).width : 0
   ctx.restore()
 
   let subtitle = ''
   let subW = 0
   if (s.subtitle.trim().length > 0) {
+    const rawSub = formatText(s.subtitle, s.subtext)
     ctx.save()
-    applyTextStyle(ctx, s.subtext)
-    subtitle = fitText(ctx, formatText(s.subtitle, s.subtext), MAX_TEXT_PX)
+    applyTextStyle(ctx, s.subtext, rawSub)
+    subtitle = fitText(ctx, rawSub, MAX_TEXT_PX)
     subW = subtitle ? ctx.measureText(subtitle).width : 0
     ctx.restore()
   }
@@ -491,22 +495,22 @@ export function drawGlassChip(
     const titleH = s.text.size * 1.25
     const subH = s.subtext.size * 1.25
     const topY = chipY + (m.chipH - (titleH + CHIP_LINE_GAP + subH)) / 2
-    applyTextStyle(ctx, s.text)
+    applyTextStyle(ctx, s.text, m.title)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(m.title, textX, topY + titleH / 2)
 
-    applyTextStyle(ctx, s.subtext)
+    applyTextStyle(ctx, s.subtext, m.subtitle)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(m.subtitle, textX, topY + titleH + CHIP_LINE_GAP + subH / 2)
   } else if (m.title) {
-    applyTextStyle(ctx, s.text)
+    applyTextStyle(ctx, s.text, m.title)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(m.title, textX, chipY + m.chipH / 2)
   } else if (m.subtitle) {
-    applyTextStyle(ctx, s.subtext)
+    applyTextStyle(ctx, s.subtext, m.subtitle)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(m.subtitle, textX, chipY + m.chipH / 2)
@@ -539,9 +543,10 @@ interface FlagMetrics {
 }
 
 function flagMetrics(ctx: MarkerContext, input: MarkerInput, s: FlagSettings): FlagMetrics {
+  const raw = formatText(input.label, s.text)
   ctx.save()
-  applyTextStyle(ctx, s.text)
-  const label = fitText(ctx, formatText(input.label, s.text), MAX_TEXT_PX)
+  applyTextStyle(ctx, s.text, raw)
+  const label = fitText(ctx, raw, MAX_TEXT_PX)
   const textW = label ? ctx.measureText(label).width : 0
   ctx.restore()
 
@@ -620,7 +625,7 @@ export function drawFlag(
 
   // Label inside banner
   if (m.label) {
-    applyTextStyle(ctx, s.text)
+    applyTextStyle(ctx, s.text, m.label)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(m.label, bx + FLAG_PAD_LEFT, by + m.bannerH / 2)
@@ -638,9 +643,10 @@ const SPOTLIGHT_SHADOW: Shadow = { on: true, color: '#000000cc', blur: 4, offset
 function spotlightLabel(ctx: MarkerContext, input: MarkerInput, s: SpotlightSettings): string {
   const trimmed = input.label.trim()
   if (!trimmed) return ''
+  const raw = formatText(trimmed, s.text)
   ctx.save()
-  applyTextStyle(ctx, s.text)
-  const fitted = fitText(ctx, formatText(trimmed, s.text), MAX_TEXT_PX)
+  applyTextStyle(ctx, s.text, raw)
+  const fitted = fitText(ctx, raw, MAX_TEXT_PX)
   ctx.restore()
   return fitted
 }
@@ -652,7 +658,7 @@ export function measureSpotlight(ctx: MarkerContext, input: MarkerInput): Marker
     return scaleLayout({ width: 2, height: 2, anchorX: 1, anchorY: 1 }, input.size)
   }
   ctx.save()
-  applyTextStyle(ctx, s.text)
+  applyTextStyle(ctx, s.text, label)
   const textW = ctx.measureText(label).width
   ctx.restore()
 
@@ -676,7 +682,7 @@ export function drawSpotlight(
 
   const textH = s.text.size * 1.25
   ctx.save()
-  applyTextStyle(ctx, s.text)
+  applyTextStyle(ctx, s.text, label)
   applyShadow(ctx, SPOTLIGHT_SHADOW, opts.scale)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'

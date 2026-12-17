@@ -11,6 +11,7 @@ import {
   formatText,
   scaleLayout,
   shadowPad,
+  textDirection,
   withAlpha,
   type DrawOptions,
   type MarkerContext,
@@ -87,9 +88,10 @@ export function drawIconBadge(
 function resolveStopLabel(ctx: MarkerContext, input: MarkerInput, s: StopSettings): string {
   const trimmed = input.label.trim()
   if (!trimmed) return ''
+  const raw = formatText(trimmed, s.text)
   ctx.save()
-  applyTextStyle(ctx, s.text)
-  const fitted = fitText(ctx, formatText(trimmed, s.text), MAX_TEXT_PX)
+  applyTextStyle(ctx, s.text, raw)
+  const fitted = fitText(ctx, raw, MAX_TEXT_PX)
   ctx.restore()
   return fitted
 }
@@ -104,7 +106,7 @@ export function measureNumberedStop(ctx: MarkerContext, input: MarkerInput): Mar
   let labelH = 0
   if (label) {
     ctx.save()
-    applyTextStyle(ctx, s.text)
+    applyTextStyle(ctx, s.text, label)
     labelW = ctx.measureText(label).width + 8
     labelH = STOP_LABEL_GAP + s.text.size * 1.25 + 4
     ctx.restore()
@@ -145,7 +147,7 @@ export function drawNumberedStop(
   const numFontSize = badgeText.length > 2 ? 10 : 13
   ctx.font = `bold ${numFontSize}px "${s.text.font}"`
   ctx.fillStyle = s.numberColor
-  ctx.direction = 'inherit'
+  ctx.direction = textDirection(badgeText)
   ctx.letterSpacing = '0px'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
@@ -153,7 +155,7 @@ export function drawNumberedStop(
 
   const label = resolveStopLabel(ctx, input, s)
   if (label) {
-    applyTextStyle(ctx, s.text)
+    applyTextStyle(ctx, s.text, label)
     ctx.textAlign = 'center'
     ctx.textBaseline = 'top'
     ctx.shadowColor = 'rgba(0, 0, 0, 0.8)'
