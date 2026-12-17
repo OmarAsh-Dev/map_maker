@@ -38,6 +38,9 @@ describe('Controls guide', () => {
     expect(within(section('Everywhere')).getByText('Ctrl+V')).toBeTruthy()
     expect(within(section('Select (V)')).getByText('Drag the rotate handle')).toBeTruthy()
     expect(within(section('Select (V)')).getByText('Double-click text')).toBeTruthy()
+    expect(within(section('Marker (P)')).getByText('Place a marker')).toBeTruthy()
+    expect(within(section('Marker (P)')).getByText("Change the marker's look")).toBeTruthy()
+    expect(within(section('Marker (P)')).getByText('Drag the round handle on the ring')).toBeTruthy()
   })
 
   it('the toolbar lists the same tools as the guide', () => {

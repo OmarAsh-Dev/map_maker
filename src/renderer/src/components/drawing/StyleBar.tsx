@@ -7,8 +7,9 @@ import type { AlignMode } from '../../lib/drawings/align'
 import { cloneDrawings } from '../../lib/drawings/duplicate'
 import { smoothDrawing } from '../../lib/drawings/edit'
 import { drawingBox, translateByPx, unionScreenRect } from '../../lib/drawings/mapSpace'
-import type { Drawing } from '../../lib/drawings/model'
+import type { Drawing, PinDrawing } from '../../lib/drawings/model'
 import { applyShared, readShared, sharedFields } from '../../lib/drawings/shared'
+import { MARKER_DESIGNS, switchDesign, type MarkerDesign } from '../../lib/markers/model'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
 import { DASH_OPTIONS, DRAWING_STYLE_ID, FONT_OPTIONS, SHAPE_OPTIONS, useGesture } from './DrawingStylePanel'
@@ -26,6 +27,7 @@ const PERCENT: Range = { min: 0, max: 100, step: 1 }
 const TEXT_SIZE: Range = { min: 8, max: 200, step: 1 }
 const PIN_SIZE: Range = { min: 0.5, max: 4, step: 0.1 }
 const HALO: Range = { min: 0, max: 10, step: 0.5 }
+const DESIGN_OPTIONS: [MarkerDesign, string][] = MARKER_DESIGNS.map((d) => [d.id, d.name])
 
 type Edit<T> = (drawing: Drawing, value: T) => Drawing
 
@@ -176,11 +178,20 @@ function SingleControls({ drawing }: { drawing: Drawing }) {
     }
     case 'pin': {
       const { style } = drawing
+      const design: MarkerDesign = style.marker?.design ?? 'classic'
       return (
         <>
-          <SelectField label="Shape" value={style.shape} options={SHAPE_OPTIONS} drawings={one} edit={(d, shape) => restyle(d, { shape })} />
+          <SelectField label="Design" value={design} options={DESIGN_OPTIONS} drawings={one}
+            edit={(d, next) => switchDesign(d as PinDrawing, next)} />
+          {style.marker === null && (
+            <SelectField label="Shape" value={style.shape} options={SHAPE_OPTIONS} drawings={one} edit={(d, shape) => restyle(d, { shape })} />
+          )}
           <ColorField label="Color" value={style.color} drawings={one} edit={(d, color) => restyle(d, { color })} />
           <NumberField label="Size" value={style.size} range={PIN_SIZE} drawings={one} edit={(d, size) => restyle(d, { size })} />
+          {style.marker !== null && (
+            <NumberField label="Opacity" value={style.opacity} range={PERCENT} percent drawings={one}
+              edit={(d, opacity) => restyle(d, { opacity })} />
+          )}
         </>
       )
     }

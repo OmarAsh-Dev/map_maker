@@ -11,8 +11,10 @@ import { useExportStore } from '../../stores/exportStore'
 import { mirrorHandle, smoothCurves } from '../../lib/drawings/curves'
 import { areaRing } from '../../lib/drawings/geometry'
 import { fromMapPx, toMapPx } from '../../lib/drawings/mapSpace'
-import type { CurveHandles, LngLat } from '../../lib/drawings/model'
+import type { CurveHandles, LngLat, PinDrawing } from '../../lib/drawings/model'
+import { DEFAULT_PIN_STYLE } from '../../lib/drawings/model'
 import { circleDrawing, lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, curvedTextDrawing, textDrawing } from '../../lib/drawings/testFactories'
+import { MARKER_DEFAULTS } from '../../lib/markers/model'
 
 const s = () => useDrawingStore.getState()
 let map: FakeInteractionMap
@@ -819,5 +821,92 @@ describe('hover cursor', () => {
     act(() => s().setTool('line'))
     expect(map.getCanvas().style.cursor).toBe('')
     vi.unstubAllGlobals()
+  })
+})
+
+describe('spotlight radius handle', () => {
+  it('drags the east radius handle to resize radiusM in one undo step, clamped to >= 10 m', () => {
+    const spot = pinDrawing({
+      id: 'sp',
+      at: [31, 30],
+      style: { ...DEFAULT_PIN_STYLE, marker: { ...MARKER_DEFAULTS.spotlight, radiusM: 500 } },
+    })
+    s().replaceAll([spot])
+    s().select('sp')
+    const past = s().past.length
+    render(<DrawingHandles />)
+
+    const handle = screen.getByRole('button', { name: 'Spotlight radius' })
+    const startX = parseFloat((handle as HTMLElement).style.left)
+    expect(startX).toBeGreaterThan(0)
+
+    // Drag 50 px east from the east ring point.
+    fireEvent.pointerDown(handle, { clientX: startX, clientY: 0, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: startX + 25, clientY: 0, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: startX + 50, clientY: 0, pointerId: 1 })
+    fireEvent.pointerUp(handle, { clientX: startX + 50, clientY: 0, pointerId: 1 })
+
+    const updated = (s().drawings[0] as PinDrawing).style.marker
+    expect(updated?.design).toBe('spotlight')
+    if (updated?.design === 'spotlight') {
+      expect(updated.radiusM).toBeGreaterThan(900)
+    }
+    expect(s().past).toHaveLength(past + 1)
+
+    // One undo restores the original 500 m radius.
+    act(() => s().undo())
+    const restored = (s().drawings[0] as PinDrawing).style.marker
+    expect(restored?.design === 'spotlight' && restored.radiusM).toBe(500)
+
+    // Dragging onto the center clamps to at least 10 m.
+    fireEvent.pointerDown(handle, { clientX: startX, clientY: 0, button: 0, pointerId: 2 })
+    fireEvent.pointerMove(handle, { clientX: 0, clientY: 0, pointerId: 2 })
+    fireEvent.pointerUp(handle, { clientX: 0, clientY: 0, pointerId: 2 })
+    const clamped = (s().drawings[0] as PinDrawing).style.marker
+    expect(clamped?.design === 'spotlight' && clamped.radiusM).toBe(10)
+
+    // M7: dragging past the Radius slider max (10,000 m) clamps to 10,000 m
+    const farEast = map.project([31.5, 30]) // ~48 km east
+    drag(screen.getByRole('button', { name: 'Spotlight radius' }), farEast)
+    const maxClamped = (s().drawings[0] as PinDrawing).style.marker
+    expect(maxClamped?.design === 'spotlight' && maxClamped.radiusM).toBe(10000)
+  })
+})
+
+describe('pulse callout card handle', () => {
+  it('drags the Callout card handle to update cardOffset in one undo step', () => {
+    const callout = pinDrawing({
+      id: 'pc',
+      at: [31, 30],
+      label: 'Hello',
+      style: { ...DEFAULT_PIN_STYLE, size: 2, marker: MARKER_DEFAULTS.pulseCallout },
+    })
+    s().replaceAll([callout])
+    s().select('pc')
+    const past = s().past.length
+    render(<DrawingHandles detailScale={2} />)
+
+    const handle = screen.getByRole('button', { name: 'Callout card' })
+    const startX = parseFloat((handle as HTMLElement).style.left)
+    const startY = parseFloat((handle as HTMLElement).style.top)
+    expect(startX).toBeGreaterThan(0)
+    expect(startY).toBeLessThan(0)
+
+    // Drag to (-100, -60) screen px from the dot at (0, 0); size = 2 => logical (-50, -30)
+    fireEvent.pointerDown(handle, { clientX: startX, clientY: startY, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: -50, clientY: -30, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: -100, clientY: -60, pointerId: 1 })
+    fireEvent.pointerUp(handle, { clientX: -100, clientY: -60, pointerId: 1 })
+
+    const updated = (s().drawings[0] as PinDrawing).style.marker
+    expect(updated?.design).toBe('pulseCallout')
+    if (updated?.design === 'pulseCallout') {
+      expect(updated.cardOffset).toEqual({ x: -50, y: -30 })
+    }
+    expect(s().past).toHaveLength(past + 1)
+
+    act(() => s().undo())
+    const restored = (s().drawings[0] as PinDrawing).style.marker
+    expect(restored?.design === 'pulseCallout' && restored.cardOffset).toEqual(MARKER_DEFAULTS.pulseCallout.cardOffset)
   })
 })

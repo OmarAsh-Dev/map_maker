@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import { replaceCurvedText, syncDrawings } from './syncDrawings'
 import { DRAWING_GLYPHS, isDrawingLayer, withDrawings } from './layers'
+import { DEFAULT_PIN_STYLE } from './model'
 import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, textDrawing } from './testFactories'
+import { MARKER_DEFAULTS } from '../markers/model'
+import { clearMarkerImageCache, markerImageId, prepareMarkerImages, setCanvasFactory } from '../markers/images'
+import { recordingContext } from '../markers/testContext'
 
 const baseStyle = {
   version: 8,
@@ -17,7 +21,7 @@ type Layer = { id: string; metadata?: unknown }
  * styleReady: whether the style document has loaded (MapLibre throws "Style is not done loading" otherwise).
  * tilesLoaded: isStyleLoaded(), which is also false while any source, even a drawing's GeoJSON, is loading.
  */
-function fakeMap(initialStyle: StyleSpecification, { styleReady = true, tilesLoaded = true } = {}) {
+function fakeMap(initialStyle: StyleSpecification, { styleReady = true, tilesLoaded = true, pixelRatio = 1 } = {}) {
   let style = initialStyle
   let zoom = 10
   let layers: Layer[] = style.layers.map((layer) => ({ ...layer }))
@@ -26,9 +30,12 @@ function fakeMap(initialStyle: StyleSpecification, { styleReady = true, tilesLoa
   return {
     isStyleLoaded: vi.fn(() => styleReady && tilesLoaded),
     getZoom: () => zoom,
+    getPixelRatio: () => pixelRatio,
     images: new Set<string>(),
     hasImage(id: string) { return this.images.has(id) },
-    addImage: vi.fn(function (this: { images: Set<string> }, id: string) { this.images.add(id) }),
+    listImages() { return [...this.images] },
+    addImage: vi.fn(function (this: { images: Set<string> }, id: string, _img?: unknown, _opts?: unknown) { this.images.add(id) }),
+    removeImage: vi.fn(function (this: { images: Set<string> }, id: string) { this.images.delete(id) }),
     setZoom: (next: number) => { zoom = next },
     getStyle: () => styleReady
       ? ({ ...style, layers, sources: Object.fromEntries([...sources.keys()].map((id) => [id, {}])) })
@@ -152,5 +159,95 @@ describe('syncDrawings', () => {
     // The next full sync sees the letters as already applied.
     syncDrawings(asMap(map), [route, curve], 1)
     expect(map.getSource('map-maker-drawing:c')!.setData).toHaveBeenCalledTimes(1)
+  })
+
+  it('adds a cached designed marker image with sdf: false before its layer, and omits uncached markers', async () => {
+    setCanvasFactory((w, h) => ({ width: w, height: h, getContext: () => recordingContext() }) as never)
+    try {
+      const pin = pinDrawing({
+        id: 'm1',
+        label: 'Point',
+        style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.pulseDot },
+      })
+      const map = fakeMap(baseStyle, { pixelRatio: 2 })
+      const order: string[] = []
+      const imageOpts: Record<string, unknown> = {}
+      map.addImage.mockImplementation(function (this: { images: Set<string> }, id: string, _img: unknown, opts: unknown) {
+        this.images.add(id)
+        imageOpts[id] = opts
+        order.push(`image ${id}`)
+      })
+      map.addLayer.mockImplementation((layer: { id: string }) => {
+        order.push(`layer ${layer.id}`)
+      })
+
+      // Before preparing, the uncached marker layer is omitted (Ruling R4).
+      syncDrawings(asMap(map), [pin], 1)
+      expect(map.layerIds()).not.toContain('map-maker-drawing:m1:marker')
+
+      // After preparing at the map's pixelRatio, the image is added with sdf: false before the layer.
+      await prepareMarkerImages([pin], 1, 2)
+      syncDrawings(asMap(map), [pin], 1)
+      const imgId = markerImageId(pin, 1)
+      expect(order.indexOf(`image ${imgId}`)).toBeGreaterThan(-1)
+      expect(order.indexOf(`image ${imgId}`)).toBeLessThan(order.indexOf('layer map-maker-drawing:m1:marker'))
+      expect(imageOpts[imgId]).toEqual({ sdf: false, pixelRatio: 2 })
+    } finally {
+      setCanvasFactory()
+      clearMarkerImageCache()
+    }
+  })
+
+  it('prunes stale map-maker-marker images after replacement layers are added and keeps live ones', async () => {
+    setCanvasFactory((w, h) => ({ width: w, height: h, getContext: () => recordingContext() }) as never)
+    try {
+      const map = fakeMap(baseStyle, { pixelRatio: 1 })
+      const events: string[] = []
+      const origAddLayer = map.addLayer.getMockImplementation()!
+      map.addImage.mockImplementation(function (this: { images: Set<string> }, id: string) {
+        this.images.add(id)
+        events.push(`addImage:${id}`)
+      })
+      map.addLayer.mockImplementation((layer: Layer) => {
+        origAddLayer(layer)
+        events.push(`addLayer:${layer.id}`)
+      })
+      map.removeImage.mockImplementation(function (this: { images: Set<string> }, id: string) {
+        this.images.delete(id)
+        events.push(`removeImage:${id}`)
+      })
+
+      const pinV1 = pinDrawing({ id: 'm1', label: 'First', style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.iconPill } })
+      const pinKeep = pinDrawing({ id: 'm2', label: 'Keep', style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.pulseDot } })
+      await prepareMarkerImages([pinV1, pinKeep], 1, 1)
+      syncDrawings(asMap(map), [pinV1, pinKeep], 1)
+
+      const idV1 = markerImageId(pinV1, 1)
+      const idKeep = markerImageId(pinKeep, 1)
+      expect(map.hasImage(idV1)).toBe(true)
+      expect(map.hasImage(idKeep)).toBe(true)
+
+      events.length = 0
+      map.removeImage.mockClear()
+
+      const pinV2 = pinDrawing({ id: 'm1', label: 'Second', style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.iconPill } })
+      await prepareMarkerImages([pinV2, pinKeep], 1, 1)
+      syncDrawings(asMap(map), [pinV2, pinKeep], 1)
+
+      const idV2 = markerImageId(pinV2, 1)
+      expect(idV2).not.toBe(idV1)
+      expect(map.removeImage).toHaveBeenCalledWith(idV1)
+      expect(map.removeImage).not.toHaveBeenCalledWith(idV2)
+      expect(map.removeImage).not.toHaveBeenCalledWith(idKeep)
+      expect(map.hasImage(idV1)).toBe(false)
+      expect(map.hasImage(idV2)).toBe(true)
+      expect(map.hasImage(idKeep)).toBe(true)
+      // Stale image is removed only after replacement image & layer are in place
+      expect(events.indexOf(`addLayer:map-maker-drawing:m1:marker`)).toBeGreaterThan(-1)
+      expect(events.indexOf(`addLayer:map-maker-drawing:m1:marker`)).toBeLessThan(events.indexOf(`removeImage:${idV1}`))
+    } finally {
+      setCanvasFactory()
+      clearMarkerImageCache()
+    }
   })
 })

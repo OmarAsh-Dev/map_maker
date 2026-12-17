@@ -12,9 +12,9 @@ it('clones with new ids and the next free names', () => {
 
 it('uses shifted geometry and counts earlier clones of the same kind', () => {
   const originals = [pinDrawing({ id: 'a' }), pinDrawing({ id: 'b' })]
-  const copies = cloneDrawings(originals, [pinDrawing({ name: 'Pin 5' })], (d) =>
+  const copies = cloneDrawings(originals, [pinDrawing({ name: 'Marker 5' })], (d) =>
     d.kind === 'pin' ? { ...d, at: [4, 2] } : d,
   )
-  expect(copies).toMatchObject([{ name: 'Pin 6', at: [4, 2] }, { name: 'Pin 7', at: [4, 2] }])
+  expect(copies).toMatchObject([{ name: 'Marker 6', at: [4, 2] }, { name: 'Marker 7', at: [4, 2] }])
   expect(copies[0].id).not.toBe(copies[1].id)
 })

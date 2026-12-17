@@ -85,4 +85,32 @@ describe('Map Maker area files', () => {
   it('distinguishes the existing style preset format from an area file', () => {
     expect(() => parseMapArea(JSON.stringify(AREA.style))).toThrow(/style preset/)
   })
+
+  it('allows a 40 MB area and refuses a 65 MB area with the 64 MB message', () => {
+    const bigPhoto = `data:image/png;base64,${'A'.repeat(40 * 1024 * 1024)}`
+    const area40 = {
+      ...AREA,
+      drawings: [
+        pinDrawing({
+          id: 'p40',
+          style: {
+            ...pinDrawing().style,
+            marker: {
+              design: 'photoCircle' as const,
+              photo: { src: bigPhoto, zoom: 1, x: 0, y: 0 },
+              ringWidth: 4,
+              shadow: { on: true, color: '#00000066', blur: 6, offsetY: 2 },
+              labelSide: 'below' as const,
+              text: { font: 'Segoe UI' as const, weight: 'bold' as const, size: 14, color: '#0f172a', uppercase: false, letterSpacing: 0 },
+            },
+          },
+        }),
+      ],
+    }
+    const serialized = serializeMapArea(area40)
+    expect(Buffer.byteLength(serialized, 'utf8')).toBeGreaterThan(40 * 1024 * 1024)
+
+    const tooBig = `{"kind":"map-maker-area","pad":"${'A'.repeat(65 * 1024 * 1024)}"}`
+    expect(() => parseMapArea(tooBig)).toThrow('Choose a map area file no larger than 64 MB.')
+  })
 })

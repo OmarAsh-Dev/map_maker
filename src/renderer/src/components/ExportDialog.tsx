@@ -87,6 +87,7 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
   const layerMap = useMapStore((state) => state.layerMap)
   const [warnAttribution, setWarnAttribution] = useState(false)
   const [satelliteOnly, setSatelliteOnly] = useState(false)
+  const [warnings, setWarnings] = useState<string[]>([])
 
   useEffect(() => {
     if (typeof window.api === 'undefined') return
@@ -136,6 +137,7 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
     const defaultName = state.mode === 'flat' ? 'map.png' : state.container === 'psd' ? 'map.psd' : 'map-layers'
     const outPath = await window.api.selectExportPath(defaultName, kind)
     if (!outPath) return
+    setWarnings([])
     const controller = state.beginExportState()
     try {
       await runExport({
@@ -152,6 +154,7 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
         drawingsAsFolder: state.drawingsAsFolder,
         sizeScale: 2 ** previewDetailLevel,
         onProgress: (done, total) => useExportStore.getState().setRenderProgress(done, total),
+        onWarning: (warning) => setWarnings((prev) => [...prev, warning]),
         signal: controller.signal,
       })
       const after = useExportStore.getState()
@@ -341,6 +344,15 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
               />
             </div>
             {line && <p className="mt-1 text-xs text-ui-muted">{line}</p>}
+            {warnings.length > 0 && (
+              <div className="mt-2 space-y-1">
+                {warnings.map((warning, index) => (
+                  <p key={index} className="text-xs text-ui-muted">
+                    {warning}
+                  </p>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

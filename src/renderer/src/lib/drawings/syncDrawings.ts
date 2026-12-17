@@ -2,10 +2,13 @@ import type { GeoJSONSource, LayerSpecification, Map as MaplibreMap } from 'mapl
 import { DRAWING_GLYPHS, DRAWING_PREFIX, drawingsNeedText, drawingLayers, drawingSourceData, drawingSourceId } from './layers'
 import type { Drawing } from './model'
 import { addDrawingImages } from './images'
+import { MARKER_IMAGE_PREFIX, cachedMarkerImage, pruneUnusedPhotos } from '../markers/images'
+import { stopTexts } from '../markers/numbering'
 
 type SyncMap = Pick<MaplibreMap,
   | 'getStyle' | 'getLayer' | 'addLayer' | 'removeLayer' | 'moveLayer'
-  | 'getSource' | 'addSource' | 'removeSource' | 'setGlyphs' | 'getZoom' | 'hasImage' | 'addImage'>
+  | 'getSource' | 'addSource' | 'removeSource' | 'setGlyphs' | 'getZoom' | 'getPixelRatio' | 'hasImage' | 'addImage'> &
+  Partial<Pick<MaplibreMap, 'listImages' | 'removeImage'>>
 
 interface Applied {
   layers: Map<string, string>
@@ -54,8 +57,19 @@ function applyDrawings(map: SyncMap, drawings: Drawing[], sizeScale: number): vo
   if (!map.getStyle()?.glyphs && drawingsNeedText(drawings)) map.setGlyphs(DRAWING_GLYPHS)
   const style = map.getStyle()
   const withText = true
+  const pixelRatio = map.getPixelRatio?.() ?? 1
+  const stops = stopTexts(drawings)
   const visible = drawings.filter((drawing) => !drawing.hidden).reverse()
-  const wanted: LayerSpecification[] = visible.flatMap((drawing) => drawingLayers(drawing, sizeScale, withText))
+  // Ruling R4: omit a designed marker's picture layer until that picture is cached at the map's pixel ratio.
+  const wanted: LayerSpecification[] = visible.flatMap((drawing) =>
+    drawingLayers(drawing, sizeScale, withText, stops.get(drawing.id)).filter((layer) => {
+      const image = (layer as { layout?: Record<string, unknown> }).layout?.['icon-image']
+      if (typeof image === 'string' && image.startsWith(MARKER_IMAGE_PREFIX)) {
+        return cachedMarkerImage(image, pixelRatio) !== null || map.hasImage(image)
+      }
+      return true
+    }),
+  )
   const wantedKeys = new Map(wanted.map((layer): [string, string] => [layer.id, JSON.stringify(layer)]))
   const state = applied.get(map) ?? { layers: new Map<string, string>(), data: new Map<string, string>() }
 
@@ -107,5 +121,14 @@ function applyDrawings(map: SyncMap, drawings: Drawing[], sizeScale: number): vo
   for (const id of [...state.data.keys()]) {
     if (!wantedSources.has(id)) state.data.delete(id)
   }
+  // Prune stale marker images only after replacement layers are in place, so nothing blinks.
+  if (typeof map.listImages === 'function' && typeof map.removeImage === 'function') {
+    for (const id of map.listImages()) {
+      if (id.startsWith(MARKER_IMAGE_PREFIX) && !images.has(id)) {
+        map.removeImage(id)
+      }
+    }
+  }
+  pruneUnusedPhotos(drawings)
   applied.set(map, state)
 }

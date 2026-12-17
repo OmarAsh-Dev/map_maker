@@ -90,7 +90,11 @@ export function drawnPoints(drawing: Drawing): LngLat[] {
 function drawingPoints(drawing: Drawing): LngLat[] {
   switch (drawing.kind) {
     case 'text':
+      return [drawing.at]
     case 'pin':
+      if (drawing.style.marker?.design === 'spotlight') {
+        return circleRing(drawing.at, [drawing.style.marker.radiusM, drawing.style.marker.radiusM], 128)
+      }
       return [drawing.at]
     case 'line':
     case 'curvedText':

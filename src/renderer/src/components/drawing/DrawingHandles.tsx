@@ -6,12 +6,13 @@ import type { HandleDir, Point, ScreenRect } from '../../lib/cropGeometry'
 import { rectToCircle, rectToCorners } from '../../lib/drawings/drafts'
 import { mirrorHandle } from '../../lib/drawings/curves'
 import { insertOnSegment, moveVertex, removeVertex, setPointCurve, toggleCorner, vertexList } from '../../lib/drawings/edit'
-import { metresPerDegree } from '../../lib/drawings/geometry'
+import { haversineM, metresPerDegree } from '../../lib/drawings/geometry'
 import { isTypingTarget } from '../../lib/drawings/keys'
 import { DRAWING_PREFIX } from '../../lib/drawings/layers'
 import { fromMapPx, toMapPx, translateByPx, unionScreenRect } from '../../lib/drawings/mapSpace'
 import type { CurveHandles, Drawing, LngLat } from '../../lib/drawings/model'
 import { collectRoadLines, rerouteChanged } from '../../lib/drawings/routing'
+import { defaultCardOffset } from '../../lib/markers/model'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
 import { useEditKeys } from './useEditKeys'
@@ -42,7 +43,9 @@ function drawingIdOfLayer(layerId: string): string | null {
 
 /** The drawings rendered inside a box of map points, topmost first. */
 function drawingsIn(map: MaplibreMap, box: MapBox): string[] {
-  const layers = (map.getStyle()?.layers ?? []).map((layer) => layer.id).filter((id) => id.startsWith(DRAWING_PREFIX))
+  const layers = (map.getStyle()?.layers ?? [])
+    .map((layer) => layer.id)
+    .filter((id) => id.startsWith(DRAWING_PREFIX) && !id.endsWith(':dim'))
   const hits = map.queryRenderedFeatures(box, layers.length > 0 ? { layers } : undefined)
   const ids = hits.map((hit) => drawingIdOfLayer(hit.layer?.id ?? '')).filter((id): id is string => id !== null)
   return [...new Set(ids)]
@@ -140,6 +143,8 @@ type HandleDrag =
   | { kind: 'insert'; afterIndex: number; inserted: boolean }
   | { kind: 'resize'; dir: HandleDir }
   | { kind: 'rotate' }
+  | { kind: 'radius' }
+  | { kind: 'callout' }
 
 /** press: where the press was (map points); nothing happens until the pointer is past the drag threshold. */
 type MapGesture =
@@ -400,6 +405,26 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     } else if (drag.kind === 'insert') {
       // Split the segment where its curve is (keeping the shape), then drag the new point.
       next = moveVertex(insertOnSegment(original, drag.afterIndex), drag.afterIndex + 1, lngLatOf(event))
+    } else if (drag.kind === 'radius') {
+      if (original.kind !== 'pin' || original.style.marker?.design !== 'spotlight') return
+      const radiusM = Math.min(10_000, Math.max(10, Math.round(haversineM(original.at, lngLatOf(event)))))
+      next = {
+        ...original,
+        style: { ...original.style, marker: { ...original.style.marker, radiusM } },
+      }
+    } else if (drag.kind === 'callout') {
+      if (original.kind !== 'pin' || original.style.marker?.design !== 'pulseCallout') return
+      const dot = map!.project(original.at)
+      const pt = mapPointOf(event)
+      const scale = Math.max(0.01, original.style.size * detailScale)
+      const cardOffset = {
+        x: Math.round((pt.x - dot.x) / scale),
+        y: Math.round((pt.y - dot.y) / scale),
+      }
+      next = {
+        ...original,
+        style: { ...original.style, marker: { ...original.style.marker, cardOffset } },
+      }
     } else {
       // Angles and sizes in north-up map px, so a rotated view doesn't skew them.
       const zoom = map!.getZoom()
@@ -488,6 +513,22 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     }
   })()
   const resizable = selected.kind === 'rectangle' || selected.kind === 'circle'
+  const spotlightHandle =
+    selectedIds.length === 1 && selected.kind === 'pin' && selected.style.marker?.design === 'spotlight'
+      ? (() => {
+          const [mx] = metresPerDegree(selected.at[1])
+          return toScreen([selected.at[0] + selected.style.marker.radiusM / mx, selected.at[1]])
+        })()
+      : null
+  const calloutHandle =
+    selectedIds.length === 1 && selected.kind === 'pin' && selected.style.marker?.design === 'pulseCallout'
+      ? (() => {
+          const dot = map.project(selected.at)
+          const off = selected.style.marker.cardOffset ?? defaultCardOffset(selected.style.marker.cardSide)
+          const scale = selected.style.size * detailScale
+          return { x: (dot.x + off.x * scale) / detailScale, y: (dot.y + off.y * scale) / detailScale }
+        })()
+      : null
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20">
@@ -520,6 +561,18 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
           onPointerDown={(event) => begin(event, { kind: 'insert', afterIndex, inserted: false })}
           style={{ left: x, top: y }} className={`${handleClass} cursor-copy rounded-full opacity-60`} />
       ))}
+      {spotlightHandle && (
+        <div role="button" aria-label="Spotlight radius" {...handleProps}
+          onPointerDown={(event) => begin(event, { kind: 'radius' })}
+          style={{ left: spotlightHandle.x, top: spotlightHandle.y }}
+          className={`${handleClass} cursor-ew-resize rounded-full`} />
+      )}
+      {calloutHandle && (
+        <div role="button" aria-label="Callout card" {...handleProps}
+          onPointerDown={(event) => begin(event, { kind: 'callout' })}
+          style={{ left: calloutHandle.x, top: calloutHandle.y }}
+          className={`${handleClass} cursor-move rounded-full`} />
+      )}
       {screenFrame && (
         <div aria-label="Selection frame"
           style={{

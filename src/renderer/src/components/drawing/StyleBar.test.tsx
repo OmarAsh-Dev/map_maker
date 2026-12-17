@@ -9,8 +9,10 @@ import type { FakeInteractionMap } from './testMap'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
 import { toMapPx } from '../../lib/drawings/mapSpace'
-import type { Drawing } from '../../lib/drawings/model'
+import type { Drawing, PinDrawing } from '../../lib/drawings/model'
+import { DEFAULT_PIN_STYLE } from '../../lib/drawings/model'
 import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, textDrawing } from '../../lib/drawings/testFactories'
+import { MARKER_DEFAULTS } from '../../lib/markers/model'
 
 const s = () => useDrawingStore.getState()
 let map: FakeInteractionMap
@@ -96,6 +98,35 @@ describe('StyleBar', () => {
     load([pinDrawing({ id: 'p', at: at(10, 100) })])
     render(<StyleBar />)
     for (const label of ['Shape', 'Color', 'Size']) expect(screen.getByLabelText(label)).toBeTruthy()
+  })
+
+  it('switches marker design from the StyleBar in one undo step and shows Opacity for designed markers', async () => {
+    const user = userEvent.setup()
+    load([pinDrawing({ id: 'p', at: at(10, 100), label: 'Spot', style: { ...DEFAULT_PIN_STYLE, color: '#123456' } })])
+    render(<StyleBar />)
+
+    const design = screen.getByLabelText('Design') as HTMLSelectElement
+    expect(design.value).toBe('classic')
+    expect(screen.queryByLabelText('Opacity')).toBeNull()
+
+    await user.selectOptions(design, 'Icon badge')
+    const updated = s().drawings[0] as PinDrawing
+    expect(updated.style.marker?.design).toBe('iconBadge')
+    expect(updated.style.color).toBe('#123456')
+    expect(screen.getByLabelText('Opacity')).toBeTruthy()
+    expect(screen.queryByLabelText('Shape')).toBeNull()
+
+    act(() => s().undo())
+    expect((s().drawings[0] as PinDrawing).style.marker).toBeNull()
+
+    // Several designed markers share Color, Opacity and Size.
+    load([
+      pinDrawing({ id: 'a', at: at(10, 100), style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.pulseDot } }),
+      pinDrawing({ id: 'b', at: at(80, 120), style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.iconBadge } }),
+    ])
+    expect(screen.getByLabelText('Color')).toBeTruthy()
+    expect(screen.getByLabelText('Opacity')).toBeTruthy()
+    expect(screen.getByLabelText('Size')).toBeTruthy()
   })
 
   it('offers Smooth for lines and curved text with 3+ points, never for routes', async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { displayName, nextDrawingName, normalizeDrawings } from './model'
+import { DEFAULT_PIN_STYLE, DEFAULT_TEXT_STYLE, displayName, nextDrawingName, normalizeDrawings } from './model'
+import { MARKER_DEFAULTS } from '../markers/model'
 import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, textDrawing } from './testFactories'
 
 describe('nextDrawingName', () => {
@@ -11,7 +12,7 @@ describe('nextDrawingName', () => {
   })
 
   it('ignores renamed drawings that do not follow the pattern', () => {
-    expect(nextDrawingName('pin', [pinDrawing({ name: 'Cairo Tower' })])).toBe('Pin 1')
+    expect(nextDrawingName('pin', [pinDrawing({ name: 'Cairo Tower' })])).toBe('Marker 1')
   })
 })
 
@@ -53,7 +54,7 @@ describe('labels in saved files', () => {
     const oldPin = { ...pinDrawing({ id: 'p' }), style: { shape: 'dot', color: '#ff0000', size: 1, label: OLD_TEXT } }
     const [text, pin] = normalizeDrawings([{ ...textDrawing({ id: 't' }), style: OLD_TEXT }, oldPin])
     expect(text.style).toEqual({ ...OLD_TEXT, ...FILLED })
-    expect(pin.style).toEqual({ shape: 'dot', color: '#ff0000', size: 1, labelPosition: 'right', label: { ...OLD_TEXT, ...FILLED } })
+    expect(pin.style).toEqual({ shape: 'dot', color: '#ff0000', size: 1, opacity: 1, marker: null, labelPosition: 'right', label: { ...OLD_TEXT, ...FILLED } })
   })
 
   it('accepts curved text and star pins', () => {
@@ -89,5 +90,33 @@ describe('curves and rotation', () => {
     expect(() => normalizeDrawings([{ ...lineDrawing(), curves: [null, undefined] }])).toThrow('Invalid drawing data.')
     expect(() => normalizeDrawings([{ ...lineDrawing(), curves: [null, { in: [0, 0] }] }])).toThrow('Invalid drawing data.')
     expect(() => normalizeDrawings([{ ...rectangleDrawing(), rotation: 'x' }])).toThrow('Invalid drawing data.')
+  })
+})
+
+describe('pins saved before markers', () => {
+  it('opens pins saved before markers existed as Classic with opacity 1', () => {
+    const [pin] = normalizeDrawings([{ id: 'p', name: 'Pin 1', named: false, hidden: false, kind: 'pin', at: [31, 30], label: '',
+      style: { shape: 'star', color: '#e11d48', size: 1, label: DEFAULT_TEXT_STYLE } }])
+    expect(pin).toMatchObject({ style: { shape: 'star', marker: null, opacity: 1 } })
+  })
+  it('rejects a pin with an invalid marker', () => {
+    const pin = pinDrawing({ id: 'p' })
+    expect(() => normalizeDrawings([{ ...pin, style: { ...pin.style, marker: { design: 'nope' } } }])).toThrow('Invalid drawing data.')
+  })
+  it('fills cardOffset from cardSide when opening an old pulse callout without cardOffset', () => {
+    const { cardOffset: _omitted, ...oldCallout } = MARKER_DEFAULTS.pulseCallout as Record<string, unknown>
+    const oldPin = { ...pinDrawing({ id: 'old-callout' }), style: { ...DEFAULT_PIN_STYLE, marker: { ...oldCallout, cardSide: 'sw' } } }
+    const [loaded] = normalizeDrawings([oldPin])
+    expect(loaded.kind === 'pin' && loaded.style.marker?.design === 'pulseCallout').toBe(true)
+    if (loaded.kind === 'pin' && loaded.style.marker?.design === 'pulseCallout') {
+      expect(loaded.style.marker.cardOffset.x).toBeLessThan(0)
+      expect(loaded.style.marker.cardOffset.y).toBeGreaterThan(0)
+    }
+  })
+  it('rejects a pin with out-of-range opacity or negative size', () => {
+    const pin = pinDrawing({ id: 'p' })
+    expect(() => normalizeDrawings([{ ...pin, style: { ...pin.style, opacity: -0.1 } }])).toThrow('Invalid drawing data.')
+    expect(() => normalizeDrawings([{ ...pin, style: { ...pin.style, opacity: 1.5 } }])).toThrow('Invalid drawing data.')
+    expect(() => normalizeDrawings([{ ...pin, style: { ...pin.style, size: -1 } }])).toThrow('Invalid drawing data.')
   })
 })

@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import { writeFile } from 'node:fs/promises'
-import { join } from 'path'
+import { readFile, stat, writeFile } from 'node:fs/promises'
+import { basename, extname, join } from 'path'
 import { registerExportIpc } from './ipc'
 import { readMapAreaFile, serializeMapArea, writeMapAreaFile } from './mapArea'
 import { PresetStore, validatePresetStyle } from './presets'
@@ -8,6 +8,15 @@ import { registerUpdateIpc } from './updates'
 
 const PRESET_FILTERS = [{ name: 'Style preset', extensions: ['json'] }]
 const MAP_AREA_FILTERS = [{ name: 'Map Maker area', extensions: ['json'] }]
+const MARKER_IMAGE_FILTERS = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'svg'] }]
+const MAX_MARKER_IMAGE_BYTES = 40 * 1024 * 1024
+const MARKER_IMAGE_MIMES = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+} as const
 const TITLE_BAR_OVERLAY = { height: 32, color: '#00000000', symbolColor: '#edf4fc' }
 
 app.setName('Map Maker')
@@ -80,6 +89,29 @@ function registerIpcHandlers(): void {
     })
     const filePath = result.filePaths[0]
     return result.canceled || !filePath ? null : readMapAreaFile(filePath)
+  })
+  ipcMain.handle('marker-image:choose', async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window) return null
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Choose marker image',
+      filters: MARKER_IMAGE_FILTERS,
+      properties: ['openFile'],
+    })
+    const filePath = result.filePaths[0]
+    if (result.canceled || !filePath) return null
+    const ext = extname(filePath).toLowerCase()
+    if (!Object.hasOwn(MARKER_IMAGE_MIMES, ext)) throw new Error('Unsupported image format.')
+    const mime = MARKER_IMAGE_MIMES[ext as keyof typeof MARKER_IMAGE_MIMES]
+    const info = await stat(filePath)
+    if (!info.isFile() || info.size > MAX_MARKER_IMAGE_BYTES) {
+      throw new Error('Choose an image no larger than 40 MB.')
+    }
+    const buf = await readFile(filePath)
+    if (buf.byteLength > MAX_MARKER_IMAGE_BYTES) {
+      throw new Error('Choose an image no larger than 40 MB.')
+    }
+    return { name: basename(filePath), mime, base64: buf.toString('base64') }
   })
   ipcMain.on('window:set-theme', (event, theme: unknown) => {
     if (process.platform !== 'win32' || (theme !== 'light' && theme !== 'dark')) return

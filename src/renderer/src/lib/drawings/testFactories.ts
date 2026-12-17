@@ -25,7 +25,7 @@ export function textDrawing(opts: Base & Partial<Pick<Of<'text'>, 'at' | 'text' 
 }
 
 export function pinDrawing(opts: Base & Partial<Pick<Of<'pin'>, 'at' | 'label' | 'style'>> = {}): Of<'pin'> {
-  return { ...base(opts, 'Pin 1'), kind: 'pin', at: opts.at ?? [0, 0], label: opts.label ?? '', style: opts.style ?? DEFAULT_PIN_STYLE }
+  return { ...base(opts, 'Marker 1'), kind: 'pin', at: opts.at ?? [0, 0], label: opts.label ?? '', style: opts.style ?? DEFAULT_PIN_STYLE }
 }
 
 export function lineDrawing(opts: Base & Partial<Pick<Of<'line'>, 'points' | 'curves' | 'style'>> = {}): Of<'line'> {

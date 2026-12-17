@@ -125,6 +125,85 @@ describe('preview zoom export rendering', () => {
     expect(maps[0].remove).toHaveBeenCalledOnce()
   })
 
+  it.each([0.5, 1, 2, 3.7])('grows the container by 2M CSS px and crops the centre chunk with identical world bounds (factor %s)', async (factor) => {
+    const plan = planChunks({ west: 0, east: 1, south: 0, north: 1 }, 4096)
+    const overscanCssPx = 120
+    const drawImage = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AQ==')
+
+    const plain = new ChunkRenderer({ chunkPx: plan.chunkPx, pixelRatio: factor })
+    const overscanned = new ChunkRenderer({ chunkPx: plan.chunkPx, pixelRatio: factor, overscanCssPx })
+    try {
+      const chunk = plan.chunks[0]
+      await plain.renderChunk(plan, chunk, { type: 'flat' }, {}, style)
+      const plainMap = maps[0]
+      const plainSize = parseFloat((plainMap.options.container as HTMLElement).style.width)
+      const plainCam = plainMap.jumpTo.mock.lastCall![0]
+      const plainCenter = lngLatToWorldPx(plainCam.center[0], plainCam.center[1], plan.zoom)
+      const plainLeftWorld = plainCenter.x - (plainSize * factor) / 2
+      const plainTopWorld = plainCenter.y - (plainSize * factor) / 2
+
+      drawImage.mockClear()
+      await overscanned.renderChunk(plan, chunk, { type: 'flat' }, {}, style)
+      const overMap = maps[1]
+      const overSize = parseFloat((overMap.options.container as HTMLElement).style.width)
+      expect(overSize).toBe(plainSize + 2 * overscanCssPx)
+      expect(parseFloat((overMap.options.container as HTMLElement).style.height)).toBe(overSize)
+
+      const cropPx = Math.round(overscanCssPx * factor)
+      expect(drawImage).toHaveBeenCalledWith(
+        expect.anything(),
+        cropPx,
+        cropPx,
+        plan.chunkPx,
+        plan.chunkPx,
+        0,
+        0,
+        plan.chunkPx,
+        plan.chunkPx,
+      )
+
+      const overCam = overMap.jumpTo.mock.lastCall![0]
+      expect(overCam.zoom).toBeCloseTo(plainCam.zoom, 12)
+      const overCenter = lngLatToWorldPx(overCam.center[0], overCam.center[1], plan.zoom)
+      const overLeftWorld = overCenter.x - (overSize * factor) / 2 + cropPx
+      const overTopWorld = overCenter.y - (overSize * factor) / 2 + cropPx
+      expect(overLeftWorld).toBeCloseTo(plainLeftWorld, 6)
+      expect(overTopWorld).toBeCloseTo(plainTopWorld, 6)
+    } finally {
+      plain.destroy()
+      overscanned.destroy()
+    }
+  })
+
+  it('raises MapLibre maxCanvasSize for overscanned chunks over 4096 px and caps total canvas at 8192 px', async () => {
+    const plan = planChunks({ west: 0, east: 1, south: 0, north: 1 }, 4096)
+    const drawImage = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AQ==')
+
+    // factor 5, overscan 512 -> cssPx = ceil(2048/5) + 1024 = 1434 -> 7170 px (> MapLibre's 4096 default)
+    const mid = new ChunkRenderer({ chunkPx: plan.chunkPx, pixelRatio: 5, overscanCssPx: 512 })
+    // factor 16, overscan 512 -> would be 18432 px without cap; must stay <= 8192 px
+    const huge = new ChunkRenderer({ chunkPx: plan.chunkPx, pixelRatio: 16, overscanCssPx: 512 })
+    try {
+      await mid.renderChunk(plan, plan.chunks[0], { type: 'flat' }, {}, style)
+      const midPx = Math.round(parseFloat((maps[0].options.container as HTMLElement).style.width) * 5)
+      expect(midPx).toBeGreaterThan(4096)
+      expect(midPx).toBeLessThanOrEqual(8192)
+      expect(maps[0].options.maxCanvasSize).toEqual([midPx, midPx])
+
+      await huge.renderChunk(plan, plan.chunks[0], { type: 'flat' }, {}, style)
+      const hugePx = Math.round(parseFloat((maps[1].options.container as HTMLElement).style.width) * 16)
+      expect(hugePx).toBeLessThanOrEqual(8192)
+      expect(maps[1].options.maxCanvasSize).toEqual([hugePx, hugePx])
+    } finally {
+      mid.destroy()
+      huge.destroy()
+    }
+  })
+
   it.each(['load', 'idle'])('recreates the export map and retries a single %s timeout', async (event) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     let dropped = false

@@ -14,8 +14,12 @@ import type { PassKind } from './maskPasses'
 import { chunkNeedsDrawing, exportScaleFactor, runExport } from './exportEngine'
 import { lngLatToWorldPx, worldPxToLngLat } from './chunkPlan'
 import { drawingIdOf } from './drawings/layers'
+import { DEFAULT_PIN_STYLE } from './drawings/model'
 import { curvedTextDrawing, lineDrawing, pinDrawing, textDrawing } from './drawings/testFactories'
 import { placeLetters } from './drawings/curvedText'
+import { MARKER_DEFAULTS } from './markers/model'
+import { cachedMarkerImage, clearMarkerImageCache, markerImageId, markerLayout, setCanvasFactory } from './markers/images'
+import { recordingContext } from './markers/testContext'
 import type { ExportChunkImage, ExportRenderer } from './exportEngine'
 import { ExportSession } from '../../../main/export/exportSession'
 import { buildLayerMapFromStyle } from './layerMapBuilder'
@@ -614,5 +618,124 @@ describe('drawings in exports', () => {
     const [rendered] = vi.mocked(renderer.ensureStyle).mock.calls[0]
     const line = rendered.layers.find((layer) => layer.id.endsWith(':line') && drawingIdOf(layer) === 'l') as { paint: Record<string, unknown> }
     expect(line.paint['line-width']).toBeCloseTo(3 * 2 * 4)
+  })
+
+  it('gives a pulse-callout pin a drawing pass margin covering its full picture width', async () => {
+    const { renderer, calls } = createFakeRenderer()
+    const plan = planChunks(BASE_BOUNDS, 8192)
+    // Empty label: classic pin reach would be 32 * 14 = 448 (< half chunk 1024),
+    // while pulseCallout layout width at size 14 exceeds half a chunk.
+    const pin = pinDrawing({
+      id: 'callout',
+      name: 'Callout',
+      at: chunkCenter(plan, 1, 1),
+      label: '',
+      style: { ...DEFAULT_PIN_STYLE, size: 14, marker: MARKER_DEFAULTS.pulseCallout },
+    })
+    expect(markerLayout(pin, 1).width).toBeGreaterThan(plan.chunkPx / 2)
+    await runExport(baseOpts({
+      mode: 'layered',
+      renderer,
+      longEdgePx: 8192,
+      drawings: [pin],
+    }))
+    expect(calls.filter(({ pass }) => pass.type === 'drawing')).toContainEqual({
+      pass: { type: 'drawing', id: 'callout' },
+      col: 2,
+      row: 1,
+    })
+  })
+
+  it('prepares marker pictures at the export pixelRatio before the first renderChunk and reports warnings', async () => {
+    setCanvasFactory((w, h) => ({ width: w, height: h, getContext: () => recordingContext() }) as never)
+    try {
+      const plan = planChunks(BASE_BOUNDS, 4096)
+      const cropZoom = plan.zoom - 2 // factor = 4
+      const giant = pinDrawing({
+        id: 'big',
+        name: 'Hero Callout',
+        at: chunkCenter(plan, 0, 0),
+        label: 'A'.repeat(200),
+        style: { ...DEFAULT_PIN_STYLE, size: 3, marker: MARKER_DEFAULTS.pulseCallout },
+      })
+      const id = markerImageId(giant, 1)
+      let cachedBeforeFirstChunk = false
+      const { renderer, renderChunk } = createFakeRenderer()
+      renderChunk.mockImplementation(async (_p, chunk) => {
+        if (!cachedBeforeFirstChunk) {
+          cachedBeforeFirstChunk = cachedMarkerImage(id, 4) !== null
+        }
+        return { col: chunk.col, row: chunk.row, png: new ArrayBuffer(8) }
+      })
+      const warnings: string[] = []
+      await runExport(baseOpts({
+        renderer,
+        cropZoom,
+        drawings: [giant],
+        onWarning: (msg) => warnings.push(msg),
+      }))
+      expect(cachedBeforeFirstChunk).toBe(true)
+      expect(warnings).toEqual([
+        'Hero Callout is drawn at reduced detail (its picture would be wider than 4096 px).',
+      ])
+      // Export-resolution entries must be dropped in finally after runExport finishes
+      expect(cachedMarkerImage(id, 4)).toBeNull()
+    } finally {
+      setCanvasFactory()
+      clearMarkerImageCache()
+    }
+  })
+
+  it('releases export-resolution marker pictures in finally even when export fails', async () => {
+    setCanvasFactory((w, h) => ({ width: w, height: h, getContext: () => recordingContext() }) as never)
+    try {
+      const plan = planChunks(BASE_BOUNDS, 4096)
+      const cropZoom = plan.zoom - 2 // factor = 4
+      const marker = pinDrawing({
+        id: 'm-fail',
+        name: 'Failing Marker',
+        at: chunkCenter(plan, 0, 0),
+        label: 'Spot',
+        style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.iconPill },
+      })
+      const id = markerImageId(marker, 1)
+      const { renderer, renderChunk } = createFakeRenderer()
+      renderChunk.mockRejectedValueOnce(new Error('chunk boom'))
+
+      await expect(runExport(baseOpts({ renderer, cropZoom, drawings: [marker] }))).rejects.toThrow('chunk boom')
+      expect(cachedMarkerImage(id, 4)).toBeNull()
+    } finally {
+      setCanvasFactory()
+      clearMarkerImageCache()
+    }
+  })
+
+  it('passes overscanCssPx from max drawing reach (capped at 512) and omits it when no visible drawings exist', async () => {
+    const { renderer } = createFakeRenderer()
+    createChunkRenderer.mockReturnValue(renderer)
+
+    // No drawings -> no overscanCssPx (unchanged from non-drawing exports)
+    await runExport(baseOpts({ drawings: [] }))
+    expect(createChunkRenderer.mock.calls.at(-1)![0]).not.toHaveProperty('overscanCssPx')
+
+    // Visible callout marker -> overscanCssPx = ceil(max(w, h) * sizeScale)
+    const callout = pinDrawing({
+      id: 'c1',
+      label: 'Station',
+      style: { ...DEFAULT_PIN_STYLE, size: 1, marker: MARKER_DEFAULTS.pulseCallout },
+    })
+    const layout = markerLayout(callout, 1)
+    const expectedM = Math.min(512, Math.ceil(Math.max(layout.width, layout.height) * 2))
+    await runExport(baseOpts({ drawings: [callout], sizeScale: 2 }))
+    expect(createChunkRenderer.mock.calls.at(-1)![0]).toMatchObject({ overscanCssPx: expectedM })
+
+    // Huge drawing -> capped at 512
+    const giant = pinDrawing({
+      id: 'c2',
+      label: 'A'.repeat(100),
+      style: { ...DEFAULT_PIN_STYLE, size: 4, marker: MARKER_DEFAULTS.pulseCallout },
+    })
+    await runExport(baseOpts({ drawings: [giant], sizeScale: 2 }))
+    expect(createChunkRenderer.mock.calls.at(-1)![0]).toMatchObject({ overscanCssPx: 512 })
   })
 })

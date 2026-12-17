@@ -74,7 +74,11 @@ const TOOL_CONTROLS: Record<Tool, ControlItem[]> = {
     { keys: 'Then type and press Enter', action: 'The words follow the curve' },
     { keys: 'Esc', action: 'Cancel' },
   ],
-  pin: [{ keys: 'Click the map', action: 'Place a pin' }],
+  pin: [
+    { keys: 'Click the map', action: 'Place a marker' },
+    { keys: 'Pick a design in the style panel', action: "Change the marker's look" },
+    { keys: 'Drag the round handle on the ring', action: 'Change the radius' },
+  ],
   line: POINTS,
   polygon: [...POINTS, { keys: 'Click the first point', action: 'Close the area' }],
   rectangle: [

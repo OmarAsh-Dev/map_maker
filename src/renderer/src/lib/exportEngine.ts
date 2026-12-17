@@ -11,10 +11,12 @@ import { drawingBounds } from './drawings/geometry'
 import { withDrawings } from './drawings/layers'
 import { displayName } from './drawings/model'
 import type { Drawing, TextStyle } from './drawings/model'
+import { evictMarkerImages, markerLayout, prepareMarkerImages } from './markers/images'
 
 const FLAT_GROUP = 'Flat'
 const LARGE_EXPORT_EDGE_PX = 8192
 const LARGE_EXPORT_MAP_WAIT_MS = 5 * 60_000
+const MAX_OVERSCAN_CSS_PX = 512
 
 export const ATTRIBUTION_TEXT = OSM_ATTRIBUTION
 
@@ -90,6 +92,10 @@ function drawingReachPx(drawing: Drawing): number {
       // Letters are centred on the curve and may run past its ends: the whole text length covers that.
       return textReach(drawing.text.replace(/\n/g, ' '), drawing.style)
     case 'pin': {
+      if (drawing.style.marker !== null) {
+        const layout = markerLayout(drawing, 1)
+        return Math.max(layout.width, layout.height)
+      }
       const icon = 32 * drawing.style.size
       if (!drawing.label) return icon
       const { size } = drawing.style.label
@@ -162,6 +168,7 @@ export interface RunExportOptions {
   sizeScale: number
   renderer?: ExportRenderer
   onProgress: (done: number, total: number) => void
+  onWarning?: (message: string) => void
   signal: AbortSignal
 }
 
@@ -204,29 +211,50 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
     throw new Error('Export cancelled')
   }
 
-  window.api.beginExport({
-    mode: opts.mode,
-    container: opts.container,
-    cols: plan.cols,
-    rows: plan.rows,
-    chunkPx: plan.chunkPx,
-    actualWidth: plan.actualWidth,
-    actualHeight: plan.actualHeight,
-    outWidth: plan.actualWidth,
-    outHeight: plan.actualHeight,
-    groups: groupEntries,
-    outPath: opts.outPath,
-    attribution: satelliteExportAttribution(style) ?? (opts.attribution ? ATTRIBUTION_TEXT : null),
-  })
-
+  // Ruling R5: prepare marker pictures at the ChunkRenderer's exact pixelRatio (factor) and drawingScale.
+  const exportImageKeys = new Set<string>()
   let renderer = opts.renderer
+  let begun = false
   try {
+    const warnings = await prepareMarkerImages(opts.drawings, drawingScale, factor, {
+      trackAdded: exportImageKeys,
+    })
+    for (const warning of warnings) opts.onWarning?.(warning)
+    if (opts.signal.aborted) {
+      throw new Error('Export cancelled')
+    }
+
+    window.api.beginExport({
+      mode: opts.mode,
+      container: opts.container,
+      cols: plan.cols,
+      rows: plan.rows,
+      chunkPx: plan.chunkPx,
+      actualWidth: plan.actualWidth,
+      actualHeight: plan.actualHeight,
+      outWidth: plan.actualWidth,
+      outHeight: plan.actualHeight,
+      groups: groupEntries,
+      outPath: opts.outPath,
+      attribution: satelliteExportAttribution(style) ?? (opts.attribution ? ATTRIBUTION_TEXT : null),
+    })
+    begun = true
+
     if (!renderer) {
       const { ChunkRenderer } = await import('./chunkRenderer')
       const longEdge = Math.max(plan.actualWidth, plan.actualHeight)
+      const visibleDrawings = opts.drawings.filter((d) => !d.hidden)
+      const maxReachOutPx = visibleDrawings.reduce(
+        (max, d) => Math.max(max, drawingReachPx(d) * drawingScale * factor),
+        0,
+      )
+      const overscanCssPx = visibleDrawings.length > 0
+        ? Math.min(MAX_OVERSCAN_CSS_PX, Math.ceil(maxReachOutPx / factor))
+        : 0
       renderer = new ChunkRenderer({
         chunkPx: plan.chunkPx,
         pixelRatio: factor,
+        ...(overscanCssPx > 0 && { overscanCssPx }),
         mapWaitTimeoutMs: longEdge >= LARGE_EXPORT_EDGE_PX ? LARGE_EXPORT_MAP_WAIT_MS : undefined,
       })
     }
@@ -262,7 +290,7 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
     }
     await window.api.finishExport()
   } catch (err) {
-    if (!opts.signal.aborted) {
+    if (begun && !opts.signal.aborted) {
       window.api.cancelExport()
     }
     throw err
@@ -270,5 +298,6 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
     if (renderer) {
       renderer.destroy()
     }
+    evictMarkerImages(exportImageKeys)
   }
 }

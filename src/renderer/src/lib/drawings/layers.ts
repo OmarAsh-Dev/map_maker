@@ -5,6 +5,9 @@ import type { Dash, Drawing, FontWeight, LngLat, TextStyle } from './model'
 import { placeLetters } from './curvedText'
 import type { MeasureChar } from './curvedText'
 import { ARROW_IMAGE_ID, BACKGROUND_IMAGE_IDS, PIN_IMAGE_IDS } from './images'
+import { markerImageId, markerLayout } from '../markers/images'
+import { stopTexts } from '../markers/numbering'
+import { spotlightDim, spotlightRing } from '../markers/spotlight'
 
 export const DRAWING_META = 'map-maker:drawing'
 export const DRAWING_PREFIX = 'map-maker-drawing:'
@@ -100,7 +103,16 @@ export function drawingSourceData(drawing: Drawing, layout?: LetterLayout): Feat
       features.push(feature({ type: 'Point', coordinates: drawing.at }, { role: 'main', text: drawing.text }))
       break
     case 'pin':
-      features.push(feature({ type: 'Point', coordinates: drawing.at }, { role: 'main', label: drawing.label }))
+      if (drawing.style.marker?.design === 'spotlight') {
+        const { radiusM } = drawing.style.marker
+        features.push(
+          feature(spotlightDim(drawing.at, radiusM), { part: 'dim' }),
+          feature({ type: 'LineString', coordinates: spotlightRing(drawing.at, radiusM) }, { part: 'ring' }),
+          feature({ type: 'Point', coordinates: drawing.at }, { part: 'spot', role: 'main', label: drawing.label }),
+        )
+      } else {
+        features.push(feature({ type: 'Point', coordinates: drawing.at }, { role: 'main', label: drawing.label }))
+      }
       break
     case 'line':
       features.push(feature({ type: 'LineString', coordinates: drawnPoints(drawing) }, { role: 'main' }))
@@ -224,7 +236,7 @@ function strokeLayers(
   return [line as LayerSpecification]
 }
 
-export function drawingLayers(drawing: Drawing, sizeScale: number, withText = true): LayerSpecification[] {
+export function drawingLayers(drawing: Drawing, sizeScale: number, withText = true, stopText?: string): LayerSpecification[] {
   if (drawing.hidden) return []
   const source = drawingSourceId(drawing.id)
   const layers: LayerSpecification[] = []
@@ -242,6 +254,61 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
       break
     case 'pin': {
       const { style } = drawing
+      if (style.marker !== null) {
+        const layout = markerLayout(drawing, sizeScale, stopText)
+        if (style.marker.design === 'spotlight') {
+          add({
+            id: `${source}:dim`,
+            type: 'fill',
+            filter: ['==', ['get', 'part'], 'dim'],
+            paint: {
+              'fill-color': '#000000',
+              'fill-opacity': style.marker.dim * style.opacity,
+            },
+          })
+          add({
+            id: `${source}:ring`,
+            type: 'line',
+            filter: ['==', ['get', 'part'], 'ring'],
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: {
+              'line-color': style.color,
+              'line-width': style.marker.ringWidth * sizeScale,
+              'line-opacity': style.opacity,
+              ...(style.marker.ring === 'dashed' ? { 'line-dasharray': [3, 2] } : {}),
+            },
+          })
+          add({
+            id: `${source}:marker`,
+            type: 'symbol',
+            filter: ['==', ['get', 'part'], 'spot'],
+            layout: {
+              'icon-image': markerImageId(drawing, sizeScale, stopText),
+              'icon-size': 1,
+              'icon-anchor': 'top-left',
+              'icon-offset': [-layout.anchorX, -layout.anchorY],
+              'icon-allow-overlap': true,
+              'icon-ignore-placement': true,
+            },
+            paint: { 'icon-opacity': style.opacity },
+          })
+          break
+        }
+        add({
+          id: `${source}:marker`,
+          type: 'symbol',
+          layout: {
+            'icon-image': markerImageId(drawing, sizeScale, stopText),
+            'icon-size': 1,
+            'icon-anchor': 'top-left',
+            'icon-offset': [-layout.anchorX, -layout.anchorY],
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+          },
+          paint: { 'icon-opacity': style.opacity },
+        })
+        break
+      }
       add({
         id: `${source}:icon`,
         type: 'symbol',
@@ -328,10 +395,11 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
 /** Fonts for drawing text on styles that have none (satellite-only basemaps). Same host as the tiles. */
 export const DRAWING_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf'
 
-/** Whether any visible drawing shows text (a text drawing or a labelled pin). */
+/** Whether any visible drawing shows text (a text drawing or a labelled Classic pin). */
 export function drawingsNeedText(drawings: Drawing[]): boolean {
   return drawings.some((drawing) => !drawing.hidden &&
-    (drawing.kind === 'text' || drawing.kind === 'curvedText' || (drawing.kind === 'pin' && drawing.label.trim() !== '')))
+    (drawing.kind === 'text' || drawing.kind === 'curvedText' ||
+      (drawing.kind === 'pin' && drawing.style.marker === null && drawing.label.trim() !== '')))
 }
 
 /**
@@ -345,11 +413,12 @@ export function withDrawings(style: StyleSpecification, drawings: Drawing[], siz
   }
   const layers = style.layers.filter((layer) => !layer.id.startsWith(DRAFT_PREFIX))
   const withText = true
+  const stops = stopTexts(drawings)
   for (let index = drawings.length - 1; index >= 0; index--) {
     const drawing = drawings[index]
     if (drawing.hidden) continue
     sources[drawingSourceId(drawing.id)] = { type: 'geojson', data: drawingSourceData(drawing, { zoom: layoutZoom, scale: sizeScale }) }
-    layers.push(...drawingLayers(drawing, sizeScale, withText))
+    layers.push(...drawingLayers(drawing, sizeScale, withText, stops.get(drawing.id)))
   }
   const glyphs = style.glyphs ?? (drawingsNeedText(drawings) ? DRAWING_GLYPHS : undefined)
   return { ...style, ...(glyphs && { glyphs }), sources, layers }
