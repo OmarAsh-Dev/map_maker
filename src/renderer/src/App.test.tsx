@@ -571,7 +571,7 @@ it('shows the controls guide in a sidebar tab with the side panel scrollbar', ()
   const panel = document.getElementById('controls-panel')!
   expect(panel).toBeVisible()
   expect(panel.closest('.sidebar-scroll-area')).not.toBeNull()
-  expect(within(panel).getByRole('heading', { name: 'Line (L)' })).toBeTruthy()
+  expect(within(panel).getByRole('heading', { name: 'Pen (line) (L)' })).toBeTruthy()
   expect(document.getElementById('map-settings')).not.toBeVisible()
 })
 

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import ControlsGuide from './ControlsGuide'
 import DrawingToolbar from './DrawingToolbar'
-import { TOOL_KEYS } from '../../lib/drawings/controls'
+import { TOOL_GROUPS, TOOL_KEYS } from '../../lib/drawings/controls'
 import { useDrawingStore } from '../../stores/drawingStore'
 
 const s = () => useDrawingStore.getState()
@@ -30,9 +30,14 @@ describe('Controls guide', () => {
 
   it('the toolbar lists the same tools as the guide', () => {
     render(<DrawingToolbar />)
-    // Route is disabled without a map basemap, so its title explains that instead.
-    for (const { label, key } of TOOL_KEYS.filter(({ tool }) => tool !== 'route')) {
-      expect(screen.getByRole('button', { name: label }).getAttribute('title')).toMatch(`(${key.toUpperCase()})`)
+    for (const { label, key } of TOOL_KEYS) {
+      const group = TOOL_GROUPS.find(({ tools }) => tools.some((tool) => TOOL_KEYS.find((entry) => entry.label === label)?.tool === tool))!
+      if (group.tools.length > 1) fireEvent.click(screen.getByRole('button', { name: `More ${group.label} tools` }))
+      const item = group.tools.length > 1
+        ? screen.getAllByRole('menuitemradio').find((el) => el.textContent?.includes(label))!
+        : screen.getByRole('button', { name: label })
+      expect(item.textContent + (item.getAttribute('title') ?? '')).toMatch(key.toUpperCase())
+      if (group.tools.length > 1) fireEvent.keyDown(window, { key: 'Escape' })
     }
   })
 
