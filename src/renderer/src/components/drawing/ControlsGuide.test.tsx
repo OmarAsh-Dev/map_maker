@@ -28,6 +28,18 @@ describe('Controls guide', () => {
     expect(within(guide).getAllByText('Double-click, click the last point again, or Enter')).toHaveLength(4)
   })
 
+  it('lists the new drawing actions under the right sections', () => {
+    render(<ControlsGuide />)
+    const guide = screen.getByRole('region', { name: 'Controls' })
+    const section = (title: string) => within(guide).getByRole('heading', { name: title }).parentElement as HTMLElement
+    expect(within(section('Everywhere')).getByText('Ctrl+D')).toBeTruthy()
+    expect(within(section('Everywhere')).getByText('Space+drag')).toBeTruthy()
+    expect(within(section('Pen (line) (L)')).getByText('Click and drag')).toBeTruthy()
+    expect(within(section('Everywhere')).getByText('Ctrl+V')).toBeTruthy()
+    expect(within(section('Select (V)')).getByText('Drag the rotate handle')).toBeTruthy()
+    expect(within(section('Select (V)')).getByText('Double-click text')).toBeTruthy()
+  })
+
   it('the toolbar lists the same tools as the guide', () => {
     render(<DrawingToolbar />)
     for (const { label, key } of TOOL_KEYS) {
