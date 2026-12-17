@@ -866,3 +866,41 @@ describe('spotlight radius handle', () => {
     expect(clamped?.design === 'spotlight' && clamped.radiusM).toBe(10)
   })
 })
+
+describe('pulse callout card handle', () => {
+  it('drags the Callout card handle to update cardOffset in one undo step', () => {
+    const callout = pinDrawing({
+      id: 'pc',
+      at: [31, 30],
+      label: 'Hello',
+      style: { ...DEFAULT_PIN_STYLE, size: 2, marker: MARKER_DEFAULTS.pulseCallout },
+    })
+    s().replaceAll([callout])
+    s().select('pc')
+    const past = s().past.length
+    render(<DrawingHandles detailScale={2} />)
+
+    const handle = screen.getByRole('button', { name: 'Callout card' })
+    const startX = parseFloat((handle as HTMLElement).style.left)
+    const startY = parseFloat((handle as HTMLElement).style.top)
+    expect(startX).toBeGreaterThan(0)
+    expect(startY).toBeLessThan(0)
+
+    // Drag to (-100, -60) screen px from the dot at (0, 0); size = 2 => logical (-50, -30)
+    fireEvent.pointerDown(handle, { clientX: startX, clientY: startY, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: -50, clientY: -30, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: -100, clientY: -60, pointerId: 1 })
+    fireEvent.pointerUp(handle, { clientX: -100, clientY: -60, pointerId: 1 })
+
+    const updated = (s().drawings[0] as PinDrawing).style.marker
+    expect(updated?.design).toBe('pulseCallout')
+    if (updated?.design === 'pulseCallout') {
+      expect(updated.cardOffset).toEqual({ x: -50, y: -30 })
+    }
+    expect(s().past).toHaveLength(past + 1)
+
+    act(() => s().undo())
+    const restored = (s().drawings[0] as PinDrawing).style.marker
+    expect(restored?.design === 'pulseCallout' && restored.cardOffset).toEqual(MARKER_DEFAULTS.pulseCallout.cardOffset)
+  })
+})

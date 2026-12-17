@@ -35,4 +35,9 @@ describe('marker model', () => {
     expect(() => checkMarker({ ...MARKER_DEFAULTS.photoPin, icon: null })).not.toThrow()
     expect(() => checkMarker({ ...MARKER_DEFAULTS.photoPin, icon: 'not-an-icon' })).toThrow('Invalid drawing data.')
   })
+  it('validates pulseCallout cardOffset as two finite numbers', () => {
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.pulseCallout, cardOffset: { x: -90, y: 40 } })).not.toThrow()
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.pulseCallout, cardOffset: { x: NaN, y: 0 } })).toThrow('Invalid drawing data.')
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.pulseCallout, cardOffset: null })).toThrow('Invalid drawing data.')
+  })
 })

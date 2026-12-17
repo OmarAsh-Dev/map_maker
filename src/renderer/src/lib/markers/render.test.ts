@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ICONS } from './icons'
-import { MARKER_DEFAULTS } from './model'
+import { MARKER_DEFAULTS, defaultCardOffset } from './model'
 import {
   MAX_TEXT_PX,
   cssFont,
@@ -137,7 +137,13 @@ describe('marker renderer', () => {
 
   it('supports pulseCallout sw side, straight/none leaders, arrow icon, and empty spotlight label', () => {
     const ctx = recordingContext()
-    const swSettings = { ...MARKER_DEFAULTS.pulseCallout, cardSide: 'sw' as const, leader: 'straight' as const, arrow: true }
+    const swSettings = {
+      ...MARKER_DEFAULTS.pulseCallout,
+      cardSide: 'sw' as const,
+      cardOffset: defaultCardOffset('sw'),
+      leader: 'straight' as const,
+      arrow: true,
+    }
     const swLayout = measureMarker(ctx, { settings: swSettings, color: '#0f172a', label: 'West', size: 1, opacity: 1 })
     expect(swLayout.anchorX).toBeGreaterThan(swLayout.width / 2)
     expect(swLayout.anchorY).toBeLessThan(swLayout.height / 2)
@@ -146,6 +152,44 @@ describe('marker renderer', () => {
     const emptySpot = measureMarker(ctx, { settings: MARKER_DEFAULTS.spotlight, color: '#fbbf24', label: '', size: 1, opacity: 1 })
     expect(emptySpot.width).toBeGreaterThan(0)
     expect(emptySpot.height).toBeGreaterThan(0)
+  })
+
+  it('places pulseCallout card at cardOffset (left & above dot) and draws leaders in cardColor to the card edge', () => {
+    // Elbow leader to a card dragged left of and above the dot
+    const elbowCtx = recordingContext()
+    const elbowSettings = {
+      ...MARKER_DEFAULTS.pulseCallout,
+      leader: 'elbow' as const,
+      cardColor: '#1e293b',
+      cardOffset: { x: -120, y: -80 },
+    }
+    const elbowInput = { settings: elbowSettings, color: '#0f172a', label: 'Hello', size: 1, opacity: 1 }
+    const elbowLayout = measureMarker(elbowCtx, elbowInput)
+    expect(elbowLayout.anchorX).toBeGreaterThan(elbowLayout.width / 2)
+    expect(elbowLayout.anchorY).toBeGreaterThan(elbowLayout.height / 2)
+    drawMarker(elbowCtx, elbowInput, elbowLayout, testOpts())
+
+    const leaderStrokeIdx = elbowCtx.calls.findIndex((c) => c.name === 'stroke' && c.state.strokeStyle === '#1e293b')
+    expect(leaderStrokeIdx).toBeGreaterThan(-1)
+    const leaderLines = elbowCtx.calls.slice(0, leaderStrokeIdx).filter((c) => c.name === 'lineTo')
+    expect(leaderLines).toHaveLength(2) // horizontal then vertical
+    // First bend keeps anchorY (horizontal), second reaches card bottom edge (above anchorY)
+    expect(leaderLines[0].args[1]).toBeCloseTo(elbowLayout.anchorY, 5)
+    expect(leaderLines[1].args[0]).toBeCloseTo(leaderLines[0].args[0] as number, 5)
+    expect(leaderLines[1].args[1] as number).toBeLessThan(elbowLayout.anchorY)
+
+    // Straight leader draws one segment in cardColor
+    const straightCtx = recordingContext()
+    const straightInput = {
+      ...elbowInput,
+      settings: { ...elbowSettings, leader: 'straight' as const },
+    }
+    const straightLayout = measureMarker(straightCtx, straightInput)
+    drawMarker(straightCtx, straightInput, straightLayout, testOpts())
+    const straightStrokeIdx = straightCtx.calls.findIndex((c) => c.name === 'stroke' && c.state.strokeStyle === '#1e293b')
+    expect(straightStrokeIdx).toBeGreaterThan(-1)
+    const straightLines = straightCtx.calls.slice(0, straightStrokeIdx).filter((c) => c.name === 'lineTo')
+    expect(straightLines).toHaveLength(1)
   })
 })
 

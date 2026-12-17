@@ -1,4 +1,4 @@
-import type { CardSide, MarkerSettings, Shadow } from '../model'
+import { defaultCardOffset, type MarkerSettings, type Shadow } from '../model'
 import {
   MAX_TEXT_PX,
   applyShadow,
@@ -192,17 +192,6 @@ const CALLOUT_ARROW_GAP = 10
 const CALLOUT_HALO_PAD = 4
 const CALLOUT_SHADOW: Shadow = { on: true, color: '#00000073', blur: 12, offsetY: 4 }
 
-const SIDE_VECTORS: Record<CardSide, readonly [number, number]> = {
-  n: [0, -1],
-  ne: [1, -1],
-  e: [1, 0],
-  se: [1, 1],
-  s: [0, 1],
-  sw: [-1, 1],
-  w: [-1, 0],
-  nw: [-1, -1],
-}
-
 interface CalloutGeometry {
   label: string
   textW: number
@@ -210,8 +199,6 @@ interface CalloutGeometry {
   cardY: number
   cardW: number
   cardH: number
-  dx: number
-  dy: number
   minX: number
   minY: number
   width: number
@@ -229,16 +216,9 @@ function calloutGeometry(ctx: MarkerContext, input: MarkerInput, s: CalloutSetti
   const cardW = Math.max(48, textW + arrowW + CALLOUT_PAD_X * 2)
   const cardH = Math.max(34, Math.max(s.text.size * 1.25, s.arrow ? CALLOUT_ARROW_SIZE : 0) + CALLOUT_PAD_Y * 2)
 
-  const [dx, dy] = SIDE_VECTORS[s.cardSide]
-  const gap = s.leader === 'none' ? 18 : 34
-
-  let cardX = -cardW / 2
-  if (dx > 0) cardX = gap
-  else if (dx < 0) cardX = -gap - cardW
-
-  let cardY = -cardH / 2
-  if (dy < 0) cardY = -gap - cardH
-  else if (dy > 0) cardY = gap
+  const offset = s.cardOffset ?? defaultCardOffset(s.cardSide)
+  const cardX = offset.x - cardW / 2
+  const cardY = offset.y - cardH / 2
 
   const dotExtent = CALLOUT_OUTER_RING + (s.glow ? 6 : 2)
   const halo = s.glow ? CALLOUT_HALO_PAD : 0
@@ -256,8 +236,6 @@ function calloutGeometry(ctx: MarkerContext, input: MarkerInput, s: CalloutSetti
     cardY,
     cardW,
     cardH,
-    dx,
-    dy,
     minX,
     minY,
     width: maxX - minX,
@@ -296,32 +274,23 @@ export function drawPulseCallout(
 
   // 1. Leader line (drawn beneath the dot and card)
   if (s.leader !== 'none') {
-    let attachX = ax
-    let attachY = ay
-    if (g.dx !== 0 && g.dy !== 0) {
-      attachX = g.dx > 0 ? cx + Math.min(24, g.cardW / 2) : cx + g.cardW - Math.min(24, g.cardW / 2)
-      attachY = g.dy < 0 ? cy + g.cardH : cy
-    } else if (g.dx === 0) {
-      attachX = ax
-      attachY = g.dy < 0 ? cy + g.cardH : cy
-    } else {
-      attachX = g.dx > 0 ? cx : cx + g.cardW
-      attachY = ay
+    const attachX = Math.max(cx, Math.min(ax, cx + g.cardW))
+    const attachY = Math.max(cy, Math.min(ay, cy + g.cardH))
+    if (attachX !== ax || attachY !== ay) {
+      ctx.beginPath()
+      ctx.moveTo(ax, ay)
+      if (s.leader === 'elbow' && attachX !== ax && attachY !== ay) {
+        ctx.lineTo(attachX, ay)
+        ctx.lineTo(attachX, attachY)
+      } else {
+        ctx.lineTo(attachX, attachY)
+      }
+      ctx.strokeStyle = s.cardColor
+      ctx.lineWidth = 2
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.stroke()
     }
-
-    ctx.beginPath()
-    ctx.moveTo(ax, ay)
-    if (s.leader === 'elbow' && g.dx !== 0 && g.dy !== 0) {
-      ctx.lineTo(attachX, ay)
-      ctx.lineTo(attachX, attachY)
-    } else {
-      ctx.lineTo(attachX, attachY)
-    }
-    ctx.strokeStyle = withAlpha(s.ringColor, 0.7)
-    ctx.lineWidth = 1.25
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    ctx.stroke()
   }
 
   // 2. Ringed dot at anchor

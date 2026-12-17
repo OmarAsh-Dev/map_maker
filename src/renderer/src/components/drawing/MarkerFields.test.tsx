@@ -51,6 +51,16 @@ describe('MarkerFields', () => {
     await user.selectOptions(screen.getByLabelText('Card side'), 'North-east')
     const updated = (s().drawings[0] as PinDrawing).style.marker
     expect(updated?.design === 'pulseCallout' && updated.cardSide).toBe('ne')
+    expect(updated?.design === 'pulseCallout' && updated.cardOffset.x).toBeGreaterThan(0)
+    expect(updated?.design === 'pulseCallout' && updated.cardOffset.y).toBeLessThan(0)
+
+    const pastBefore = s().past.length
+    await user.selectOptions(screen.getByLabelText('Card side'), 'South-west')
+    const sw = (s().drawings[0] as PinDrawing).style.marker
+    expect(sw?.design === 'pulseCallout' && sw.cardSide).toBe('sw')
+    expect(sw?.design === 'pulseCallout' && sw.cardOffset.x).toBeLessThan(0)
+    expect(sw?.design === 'pulseCallout' && sw.cardOffset.y).toBeGreaterThan(0)
+    expect(s().past).toHaveLength(pastBefore + 1)
   })
 
   it('filters the icon picker by query and updates the icon when clicked', async () => {

@@ -1,4 +1,4 @@
-import { checkMarker } from '../markers/model'
+import { checkMarker, defaultCardOffset } from '../markers/model'
 import type { MarkerSettings } from '../markers/model'
 import { checkLngLat, fail, isColor, isNum, isRecord } from './validate'
 
@@ -293,7 +293,11 @@ function withDefaults(drawing: Drawing): Drawing {
   const text = (style: TextStyle): TextStyle => ({ ...DEFAULT_TEXT_STYLE, ...style })
   if (drawing.kind === 'text' || drawing.kind === 'curvedText') return { ...drawing, style: text(drawing.style) }
   if (drawing.kind === 'pin') {
-    const { opacity = 1, marker = null } = drawing.style
+    const { opacity = 1, marker: rawMarker = null } = drawing.style
+    const marker =
+      rawMarker?.design === 'pulseCallout' && rawMarker.cardOffset === undefined
+        ? { ...rawMarker, cardOffset: defaultCardOffset(rawMarker.cardSide) }
+        : rawMarker
     return { ...drawing, style: { ...DEFAULT_PIN_STYLE, ...drawing.style, opacity, marker, label: text(drawing.style.label) } }
   }
   return drawing

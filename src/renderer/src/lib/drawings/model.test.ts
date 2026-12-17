@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_TEXT_STYLE, displayName, nextDrawingName, normalizeDrawings } from './model'
+import { DEFAULT_PIN_STYLE, DEFAULT_TEXT_STYLE, displayName, nextDrawingName, normalizeDrawings } from './model'
+import { MARKER_DEFAULTS } from '../markers/model'
 import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, textDrawing } from './testFactories'
 
 describe('nextDrawingName', () => {
@@ -101,5 +102,15 @@ describe('pins saved before markers', () => {
   it('rejects a pin with an invalid marker', () => {
     const pin = pinDrawing({ id: 'p' })
     expect(() => normalizeDrawings([{ ...pin, style: { ...pin.style, marker: { design: 'nope' } } }])).toThrow('Invalid drawing data.')
+  })
+  it('fills cardOffset from cardSide when opening an old pulse callout without cardOffset', () => {
+    const { cardOffset: _omitted, ...oldCallout } = MARKER_DEFAULTS.pulseCallout as Record<string, unknown>
+    const oldPin = { ...pinDrawing({ id: 'old-callout' }), style: { ...DEFAULT_PIN_STYLE, marker: { ...oldCallout, cardSide: 'sw' } } }
+    const [loaded] = normalizeDrawings([oldPin])
+    expect(loaded.kind === 'pin' && loaded.style.marker?.design === 'pulseCallout').toBe(true)
+    if (loaded.kind === 'pin' && loaded.style.marker?.design === 'pulseCallout') {
+      expect(loaded.style.marker.cardOffset.x).toBeLessThan(0)
+      expect(loaded.style.marker.cardOffset.y).toBeGreaterThan(0)
+    }
   })
 })

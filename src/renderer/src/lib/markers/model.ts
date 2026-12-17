@@ -20,11 +20,29 @@ export interface MarkerPhoto { src: string; zoom: number; x: number; y: number }
 export interface Shadow { on: boolean; color: string; blur: number; offsetY: number }
 export type CardSide = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw'
 
+const DEFAULT_CARD_OFFSET_X = 76
+const DEFAULT_CARD_OFFSET_Y = 54
+const CARD_SIDE_SIGNS: Record<CardSide, readonly [number, number]> = {
+  n: [0, -1],
+  ne: [1, -1],
+  e: [1, 0],
+  se: [1, 1],
+  s: [0, 1],
+  sw: [-1, 1],
+  w: [-1, 0],
+  nw: [-1, -1],
+}
+
+export function defaultCardOffset(side: CardSide): { x: number; y: number } {
+  const [dx, dy] = CARD_SIDE_SIGNS[side]
+  return { x: dx * DEFAULT_CARD_OFFSET_X, y: dy * DEFAULT_CARD_OFFSET_Y }
+}
+
 type BadgeShape = 'circle' | 'rounded' | 'hexagon'
 
 export type MarkerSettings =
   | { design: 'photoCircle'; photo: MarkerPhoto | null; ringColor: string; ringWidth: number; shadow: Shadow; labelSide: 'below' | 'right'; text: MarkerText }
-  | { design: 'pulseCallout'; dotColor: string; ringColor: string; leader: 'elbow' | 'straight' | 'none'; cardSide: CardSide; cardColor: string; radius: number; glow: boolean; arrow: boolean; text: MarkerText }
+  | { design: 'pulseCallout'; dotColor: string; ringColor: string; leader: 'elbow' | 'straight' | 'none'; cardSide: CardSide; cardOffset: { x: number; y: number }; cardColor: string; radius: number; glow: boolean; arrow: boolean; text: MarkerText }
   | { design: 'iconBadge'; icon: IconName; shape: BadgeShape; iconColor: string; border: { width: number; color: string }; shadow: Shadow }
   | { design: 'iconPill'; icon: IconName | null; shape: 'pill' | 'box' | 'tag'; outline: { width: number; color: string }; tail: boolean; text: MarkerText }
   | { design: 'photoPin'; photo: MarkerPhoto | null; icon: IconName | null; groundShadow: boolean; text: MarkerText }
@@ -63,7 +81,7 @@ const shadow = (on = true): Shadow => ({ on, color: '#00000066', blur: 6, offset
 
 export const MARKER_DEFAULTS: { [D in MarkerSettings['design']]: Extract<MarkerSettings, { design: D }> } = {
   photoCircle: { design: 'photoCircle', photo: null, ringColor: WHITE, ringWidth: 4, shadow: shadow(), labelSide: 'below', text: text() },
-  pulseCallout: { design: 'pulseCallout', dotColor: '#e11d48', ringColor: WHITE, leader: 'elbow', cardSide: 'ne', cardColor: INK, radius: 8, glow: true, arrow: false, text: text({ color: WHITE }) },
+  pulseCallout: { design: 'pulseCallout', dotColor: '#e11d48', ringColor: WHITE, leader: 'elbow', cardSide: 'ne', cardOffset: defaultCardOffset('ne'), cardColor: INK, radius: 8, glow: true, arrow: false, text: text({ color: WHITE }) },
   iconBadge: { design: 'iconBadge', icon: 'star', shape: 'circle', iconColor: WHITE, border: { width: 3, color: WHITE }, shadow: shadow() },
   iconPill: { design: 'iconPill', icon: 'star', shape: 'pill', outline: { width: 2, color: WHITE }, tail: true, text: text({ color: WHITE }) },
   photoPin: { design: 'photoPin', photo: null, icon: 'star', groundShadow: true, text: text() },
@@ -103,7 +121,7 @@ const BADGE_SHAPES = oneOf('circle', 'rounded', 'hexagon')
 type Field = (v: unknown) => boolean
 const FIELDS: { [D in MarkerSettings['design']]: Record<Exclude<keyof Extract<MarkerSettings, { design: D }>, 'design'>, Field> } = {
   photoCircle: { photo: isPhoto, ringColor: isColor, ringWidth: isNum, shadow: isShadow, labelSide: oneOf('below', 'right'), text: isTextSettings },
-  pulseCallout: { dotColor: isColor, ringColor: isColor, leader: oneOf('elbow', 'straight', 'none'), cardSide: CARD_SIDES, cardColor: isColor, radius: isNum, glow: bool, arrow: bool, text: isTextSettings },
+  pulseCallout: { dotColor: isColor, ringColor: isColor, leader: oneOf('elbow', 'straight', 'none'), cardSide: CARD_SIDES, cardOffset: (v) => v === undefined || (isRecord(v) && isNum(v.x) && isNum(v.y)), cardColor: isColor, radius: isNum, glow: bool, arrow: bool, text: isTextSettings },
   iconBadge: { icon: isIconName, shape: BADGE_SHAPES, iconColor: isColor, border: isStroke, shadow: isShadow },
   iconPill: { icon: isOptionalIcon, shape: oneOf('pill', 'box', 'tag'), outline: isStroke, tail: bool, text: isTextSettings },
   photoPin: { photo: isPhoto, icon: isOptionalIcon, groundShadow: bool, text: isTextSettings },

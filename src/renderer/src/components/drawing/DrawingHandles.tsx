@@ -12,6 +12,7 @@ import { DRAWING_PREFIX } from '../../lib/drawings/layers'
 import { fromMapPx, toMapPx, translateByPx, unionScreenRect } from '../../lib/drawings/mapSpace'
 import type { CurveHandles, Drawing, LngLat } from '../../lib/drawings/model'
 import { collectRoadLines, rerouteChanged } from '../../lib/drawings/routing'
+import { defaultCardOffset } from '../../lib/markers/model'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
 import { useEditKeys } from './useEditKeys'
@@ -143,6 +144,7 @@ type HandleDrag =
   | { kind: 'resize'; dir: HandleDir }
   | { kind: 'rotate' }
   | { kind: 'radius' }
+  | { kind: 'callout' }
 
 /** press: where the press was (map points); nothing happens until the pointer is past the drag threshold. */
 type MapGesture =
@@ -410,6 +412,19 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
         ...original,
         style: { ...original.style, marker: { ...original.style.marker, radiusM } },
       }
+    } else if (drag.kind === 'callout') {
+      if (original.kind !== 'pin' || original.style.marker?.design !== 'pulseCallout') return
+      const dot = map!.project(original.at)
+      const pt = mapPointOf(event)
+      const scale = Math.max(0.01, original.style.size * detailScale)
+      const cardOffset = {
+        x: Math.round((pt.x - dot.x) / scale),
+        y: Math.round((pt.y - dot.y) / scale),
+      }
+      next = {
+        ...original,
+        style: { ...original.style, marker: { ...original.style.marker, cardOffset } },
+      }
     } else {
       // Angles and sizes in north-up map px, so a rotated view doesn't skew them.
       const zoom = map!.getZoom()
@@ -505,6 +520,15 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
           return toScreen([selected.at[0] + selected.style.marker.radiusM / mx, selected.at[1]])
         })()
       : null
+  const calloutHandle =
+    selectedIds.length === 1 && selected.kind === 'pin' && selected.style.marker?.design === 'pulseCallout'
+      ? (() => {
+          const dot = map.project(selected.at)
+          const off = selected.style.marker.cardOffset ?? defaultCardOffset(selected.style.marker.cardSide)
+          const scale = selected.style.size * detailScale
+          return { x: (dot.x + off.x * scale) / detailScale, y: (dot.y + off.y * scale) / detailScale }
+        })()
+      : null
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20">
@@ -542,6 +566,12 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
           onPointerDown={(event) => begin(event, { kind: 'radius' })}
           style={{ left: spotlightHandle.x, top: spotlightHandle.y }}
           className={`${handleClass} cursor-ew-resize rounded-full`} />
+      )}
+      {calloutHandle && (
+        <div role="button" aria-label="Callout card" {...handleProps}
+          onPointerDown={(event) => begin(event, { kind: 'callout' })}
+          style={{ left: calloutHandle.x, top: calloutHandle.y }}
+          className={`${handleClass} cursor-move rounded-full`} />
       )}
       {screenFrame && (
         <div aria-label="Selection frame"

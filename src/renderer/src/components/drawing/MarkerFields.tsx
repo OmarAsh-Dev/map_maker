@@ -3,6 +3,7 @@ import type { Drawing, PinDrawing } from '../../lib/drawings/model'
 import type { IconName } from '../../lib/markers/icons'
 import {
   MARKER_FONTS,
+  defaultCardOffset,
   type CardSide,
   type MarkerFont,
   type MarkerPhoto,
@@ -458,7 +459,13 @@ export default function MarkerFields({ drawing }: { drawing: PinDrawing }) {
                 label={spec.label}
                 value={record[spec.key] as string}
                 options={spec.options}
-                onChange={(val) => patchMarker({ [spec.key]: val })}
+                onChange={(val) => {
+                  if (marker.design === 'pulseCallout' && spec.key === 'cardSide') {
+                    patchMarker({ cardSide: val, cardOffset: defaultCardOffset(val as CardSide) })
+                  } else {
+                    patchMarker({ [spec.key]: val })
+                  }
+                }}
               />
             )
           case 'bool':
