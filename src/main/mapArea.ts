@@ -24,8 +24,8 @@ export interface MapArea {
   drawings?: Drawing[]
 }
 
-const MAX_AREA_BYTES = 17 * 1024 * 1024
-const AREA_SIZE_ERROR = 'Choose a map area file no larger than 17 MB.'
+const MAX_AREA_BYTES = 64 * 1024 * 1024
+const AREA_SIZE_ERROR = 'Choose a map area file no larger than 64 MB.'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)

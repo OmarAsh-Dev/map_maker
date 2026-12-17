@@ -11,6 +11,12 @@ export interface PresetMeta {
 
 export type ExportPathKind = 'psd' | 'png-folder' | 'png'
 
+export interface ChosenMarkerImage {
+  name: string
+  mime: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/svg+xml'
+  base64: string
+}
+
 const api = {
   usesWindowTitleBar: process.platform === 'win32',
   setWindowTheme: (theme: 'light' | 'dark'): void => ipcRenderer.send('window:set-theme', theme),
@@ -37,6 +43,7 @@ const api = {
     ipcRenderer.invoke('presets:export-current', styleJson),
   saveMapArea: (area: MapArea): Promise<boolean> => ipcRenderer.invoke('map-area:save', area),
   openMapArea: (): Promise<MapArea | null> => ipcRenderer.invoke('map-area:open'),
+  chooseMarkerImage: (): Promise<ChosenMarkerImage | null> => ipcRenderer.invoke('marker-image:choose'),
   beginExport: (spec: ExportJobSpec): void => {
     void ipcRenderer.invoke('export:begin', spec)
   },

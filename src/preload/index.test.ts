@@ -79,3 +79,8 @@ it('sends map area data through the dedicated save and open channels', () => {
   api.openMapArea()
   expect(ipcRenderer.invoke).toHaveBeenCalledWith('map-area:open')
 })
+
+it('chooses a marker image through its IPC channel', () => {
+  api.chooseMarkerImage()
+  expect(ipcRenderer.invoke).toHaveBeenCalledWith('marker-image:choose')
+})
