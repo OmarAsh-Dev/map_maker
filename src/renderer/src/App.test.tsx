@@ -235,6 +235,18 @@ it('starts in dark mode and remembers the theme selected from the sidebar', () =
   expect(screen.getByRole('main')).toHaveAttribute('data-theme', 'dark')
 })
 
+it('keeps the app name on one line and the theme switch as an icon button', () => {
+  window.localStorage.setItem('map-maker-theme', 'light')
+  render(<App />)
+  expect(screen.getByRole('heading', { name: 'Map Maker' })).toHaveClass('whitespace-nowrap')
+  const toggle = screen.getByRole('switch', { name: 'Dark mode' })
+  expect(toggle).not.toHaveTextContent('Dark mode')
+  expect(toggle).toHaveAttribute('title', 'Dark mode')
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(toggle).toHaveAttribute('title', 'Light mode')
+})
+
 it('keeps map settings keyboard focusable when using a custom scrollbar', () => {
   render(<App />)
   const scrollArea = screen.getByRole('region', { name: 'Map settings' })

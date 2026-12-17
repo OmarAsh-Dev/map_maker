@@ -85,6 +85,11 @@ body {
   outline-offset: 2px;
 }
 
+.sidebar-viewport):focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
 .theme-toggle-track {
   display: block;
   width: 30px;
@@ -180,8 +185,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar-scrollbar,
-  .theme-toggle-track::before {
+  .sidebar-scrollbar {
     transition: none;
   }
 }
