@@ -11,6 +11,7 @@ import { drawingBounds } from './drawings/geometry'
 import { withDrawings } from './drawings/layers'
 import { displayName } from './drawings/model'
 import type { Drawing, TextStyle } from './drawings/model'
+import { markerLayout, prepareMarkerImages } from './markers/images'
 
 const FLAT_GROUP = 'Flat'
 const LARGE_EXPORT_EDGE_PX = 8192
@@ -90,6 +91,10 @@ function drawingReachPx(drawing: Drawing): number {
       // Letters are centred on the curve and may run past its ends: the whole text length covers that.
       return textReach(drawing.text.replace(/\n/g, ' '), drawing.style)
     case 'pin': {
+      if (drawing.style.marker !== null) {
+        const layout = markerLayout(drawing, 1)
+        return Math.max(layout.width, layout.height)
+      }
       const icon = 32 * drawing.style.size
       if (!drawing.label) return icon
       const { size } = drawing.style.label
@@ -162,6 +167,7 @@ export interface RunExportOptions {
   sizeScale: number
   renderer?: ExportRenderer
   onProgress: (done: number, total: number) => void
+  onWarning?: (message: string) => void
   signal: AbortSignal
 }
 
@@ -200,6 +206,13 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
       })
     }
   }
+  if (opts.signal.aborted) {
+    throw new Error('Export cancelled')
+  }
+
+  // Ruling R5: prepare marker pictures at the ChunkRenderer's exact pixelRatio (factor) and drawingScale.
+  const warnings = await prepareMarkerImages(opts.drawings, drawingScale, factor)
+  for (const warning of warnings) opts.onWarning?.(warning)
   if (opts.signal.aborted) {
     throw new Error('Export cancelled')
   }

@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ARROW_IMAGE_ID, BACKGROUND_IMAGE_IDS, PIN_IMAGE_IDS, backgroundImageOptions, drawingImage, registerDrawingImages } from './images'
+import { DEFAULT_PIN_STYLE } from './model'
+import { pinDrawing } from './testFactories'
+import { MARKER_DEFAULTS } from '../markers/model'
+import { clearMarkerImageCache, markerImageId, prepareMarkerImages, setCanvasFactory } from '../markers/images'
+import { recordingContext } from '../markers/testContext'
 
 function alphaAt(img: { width: number; data: Uint8Array }, x: number, y: number): number {
   return img.data[(y * img.width + x) * 4 + 3]
@@ -108,5 +113,27 @@ describe('registerDrawingImages', () => {
     ])
     listeners.styledata()
     expect(map.addImage).toHaveBeenCalledTimes(8)
+  })
+
+  it('serves cached gallery marker pictures at the map pixelRatio with sdf: false on styleimagemissing', async () => {
+    setCanvasFactory((w, h) => ({ width: w, height: h, getContext: () => recordingContext() }) as never)
+    try {
+      const pin = pinDrawing({ id: 'm', style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.pulseDot } })
+      await prepareMarkerImages([pin], 1, 4)
+      const id = markerImageId(pin, 1)
+      const listeners: Record<string, (event: { id: string }) => void> = {}
+      const map = {
+        on: vi.fn((type: string, fn: (event: { id: string }) => void) => { listeners[type] = fn }),
+        hasImage: vi.fn(() => false),
+        addImage: vi.fn(),
+        getPixelRatio: () => 4,
+      }
+      registerDrawingImages(map as never)
+      listeners.styleimagemissing({ id })
+      expect(map.addImage).toHaveBeenCalledWith(id, expect.objectContaining({ width: expect.any(Number) }), { sdf: false, pixelRatio: 4 })
+    } finally {
+      setCanvasFactory()
+      clearMarkerImageCache()
+    }
   })
 })

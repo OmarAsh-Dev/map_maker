@@ -8,7 +8,11 @@ import { useExportStore } from '../stores/exportStore'
 import type { ExportMainProgress } from '../stores/exportStore'
 import { useMapStore } from '../stores/mapStore'
 import { useDrawingStore } from '../stores/drawingStore'
+import { DEFAULT_PIN_STYLE } from '../lib/drawings/model'
 import { pinDrawing } from '../lib/drawings/testFactories'
+import { MARKER_DEFAULTS } from '../lib/markers/model'
+import { clearMarkerImageCache, setCanvasFactory } from '../lib/markers/images'
+import { recordingContext } from '../lib/markers/testContext'
 import { planChunks, worldPxToLngLat } from '../lib/chunkPlan'
 import { createSatelliteStyle } from '../lib/satelliteBasemaps'
 import type { CropBounds } from '../lib/chunkPlan'
@@ -383,5 +387,40 @@ describe('ExportDialog', () => {
     })
     await waitFor(() => expect(useExportStore.getState().exporting).toBe(false))
     expect(useExportStore.getState().status).toBe('done')
+  })
+
+  it('displays export warnings under the progress bar and clears them on a new export', async () => {
+    setCanvasFactory((w, h) => ({ width: w, height: h, getContext: () => recordingContext() }) as never)
+    try {
+      const plan = planChunks(BOUNDS, 3840)
+      useExportStore.setState({ cropBounds: BOUNDS, cropZoom: plan.zoom - 2 })
+      useDrawingStore.getState().replaceAll([
+        pinDrawing({
+          id: 'big',
+          name: 'Hero Callout',
+          at: [0.5, 0.5],
+          label: 'A'.repeat(200),
+          style: { ...DEFAULT_PIN_STYLE, size: 3, marker: MARKER_DEFAULTS.pulseCallout },
+        }),
+      ])
+      const user = userEvent.setup()
+      render(<ExportDialog />)
+      await user.click(screen.getByRole('button', { name: 'Export' }))
+      expect(
+        await screen.findByText('Hero Callout is drawn at reduced detail (its picture would be wider than 4096 px).'),
+      ).toBeInTheDocument()
+
+      // Starting a new export without oversized markers clears previous warnings.
+      act(() => useDrawingStore.getState().replaceAll([]))
+      await user.click(screen.getByRole('button', { name: 'Export' }))
+      await waitFor(() => expect(api.finishExport).toHaveBeenCalledTimes(2))
+      expect(
+        screen.queryByText('Hero Callout is drawn at reduced detail (its picture would be wider than 4096 px).'),
+      ).toBeNull()
+    } finally {
+      useDrawingStore.getState().replaceAll([])
+      setCanvasFactory()
+      clearMarkerImageCache()
+    }
   })
 })
