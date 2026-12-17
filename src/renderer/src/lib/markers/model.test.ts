@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_PIN_STYLE } from '../drawings/model'
+import { pinDrawing } from '../drawings/testFactories'
+import { MARKER_DEFAULTS, MARKER_DESIGNS, checkMarker, switchDesign } from './model'
+
+describe('marker model', () => {
+  it('has 13 designs, Classic first, each non-classic with defaults that validate', () => {
+    expect(MARKER_DESIGNS.map((d) => d.id)).toEqual(['classic', 'photoCircle', 'pulseCallout', 'iconBadge', 'iconPill', 'photoPin',
+      'numberedStop', 'glassChip', 'infoCard', 'flag', 'spotlight', 'logoBadge', 'pulseDot'])
+    for (const settings of Object.values(MARKER_DEFAULTS)) expect(() => checkMarker(settings)).not.toThrow()
+    for (const s of Object.values(MARKER_DEFAULTS)) if ('text' in s) expect(s.text.font).toBe('Segoe UI')
+  })
+  it('switching design keeps position, label and color and takes the new defaults', () => {
+    const pin = pinDrawing({ at: [31, 30], label: 'Najm', style: { ...DEFAULT_PIN_STYLE, color: '#123456', size: 2 } })
+    const next = switchDesign(pin, 'pulseCallout')
+    expect(next).toMatchObject({ at: [31, 30], label: 'Najm', style: { color: '#123456', size: 2, marker: MARKER_DEFAULTS.pulseCallout } })
+    expect(switchDesign(next, 'classic').style.marker).toBeNull()
+  })
+  it('rejects a marker with a bad design, a font outside the list or a bad color', () => {
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.iconPill, design: 'nope' })).toThrow('Invalid drawing data.')
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.iconPill, text: { ...MARKER_DEFAULTS.iconPill.text, font: 'Comic Sans MS' } })).toThrow()
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.flag, text: { ...MARKER_DEFAULTS.flag.text, color: 'red' } })).toThrow()
+  })
+  it('rejects a missing field and a photo zoomed out below 1', () => {
+    const { ringWidth: _unused, ...missing } = MARKER_DEFAULTS.photoCircle
+    expect(() => checkMarker(missing)).toThrow('Invalid drawing data.')
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.photoCircle, photo: { src: 'data:x', zoom: 0.5, x: 0, y: 0 } })).toThrow()
+  })
+})

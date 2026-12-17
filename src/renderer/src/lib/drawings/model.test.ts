@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { displayName, nextDrawingName, normalizeDrawings } from './model'
+import { DEFAULT_TEXT_STYLE, displayName, nextDrawingName, normalizeDrawings } from './model'
 import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, textDrawing } from './testFactories'
 
 describe('nextDrawingName', () => {
@@ -53,7 +53,7 @@ describe('labels in saved files', () => {
     const oldPin = { ...pinDrawing({ id: 'p' }), style: { shape: 'dot', color: '#ff0000', size: 1, label: OLD_TEXT } }
     const [text, pin] = normalizeDrawings([{ ...textDrawing({ id: 't' }), style: OLD_TEXT }, oldPin])
     expect(text.style).toEqual({ ...OLD_TEXT, ...FILLED })
-    expect(pin.style).toEqual({ shape: 'dot', color: '#ff0000', size: 1, labelPosition: 'right', label: { ...OLD_TEXT, ...FILLED } })
+    expect(pin.style).toEqual({ shape: 'dot', color: '#ff0000', size: 1, opacity: 1, marker: null, labelPosition: 'right', label: { ...OLD_TEXT, ...FILLED } })
   })
 
   it('accepts curved text and star pins', () => {
@@ -89,5 +89,17 @@ describe('curves and rotation', () => {
     expect(() => normalizeDrawings([{ ...lineDrawing(), curves: [null, undefined] }])).toThrow('Invalid drawing data.')
     expect(() => normalizeDrawings([{ ...lineDrawing(), curves: [null, { in: [0, 0] }] }])).toThrow('Invalid drawing data.')
     expect(() => normalizeDrawings([{ ...rectangleDrawing(), rotation: 'x' }])).toThrow('Invalid drawing data.')
+  })
+})
+
+describe('pins saved before markers', () => {
+  it('opens pins saved before markers existed as Classic with opacity 1', () => {
+    const [pin] = normalizeDrawings([{ id: 'p', name: 'Pin 1', named: false, hidden: false, kind: 'pin', at: [31, 30], label: '',
+      style: { shape: 'star', color: '#e11d48', size: 1, label: DEFAULT_TEXT_STYLE } }])
+    expect(pin).toMatchObject({ style: { shape: 'star', marker: null, opacity: 1 } })
+  })
+  it('rejects a pin with an invalid marker', () => {
+    const pin = pinDrawing({ id: 'p' })
+    expect(() => normalizeDrawings([{ ...pin, style: { ...pin.style, marker: { design: 'nope' } } }])).toThrow('Invalid drawing data.')
   })
 })

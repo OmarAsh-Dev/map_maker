@@ -1,3 +1,7 @@
+import { checkMarker } from '../markers/model'
+import type { MarkerSettings } from '../markers/model'
+import { checkLngLat, fail, isColor, isNum, isRecord } from './validate'
+
 export type LngLat = [number, number]
 export type DrawingKind = 'text' | 'curvedText' | 'pin' | 'line' | 'polygon' | 'rectangle' | 'circle' | 'route'
 export type Dash = 'none' | 'dashed' | 'dotted'
@@ -51,6 +55,9 @@ export interface PinStyle {
   shape: PinShape
   color: string
   size: number
+  opacity: number
+  /** Null is the Classic marker. */
+  marker: MarkerSettings | null
   labelPosition: LabelPosition
   label: TextStyle
 }
@@ -86,6 +93,8 @@ export type Drawing = DrawingBase & (
   | { kind: 'circle'; center: LngLat; radiiM: [number, number]; /** Degrees clockwise; missing means 0. */ rotation?: number; style: AreaStyle }
   | { kind: 'route'; stops: LngLat[]; path: LngLat[]; legs: RouteLeg[]; style: StrokeStyle }
 )
+
+export type PinDrawing = Extract<Drawing, { kind: 'pin' }>
 
 export const ACCENT_COLOR = '#e11d48'
 
@@ -124,6 +133,8 @@ export const DEFAULT_PIN_STYLE: PinStyle = {
   shape: 'pin',
   color: ACCENT_COLOR,
   size: 1,
+  opacity: 1,
+  marker: null,
   labelPosition: 'right',
   label: DEFAULT_TEXT_STYLE,
 }
@@ -159,29 +170,6 @@ export function displayName(drawing: Drawing): string {
 }
 
 // ---- validation -------------------------------------------------------
-
-const INVALID = 'Invalid drawing data.'
-
-function fail(): never {
-  throw new Error(INVALID)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function isNum(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value)
-}
-
-function isColor(value: unknown): boolean {
-  return typeof value === 'string' && value.length > 0 && value.length <= 64
-}
-
-function checkLngLat(value: unknown): void {
-  if (!Array.isArray(value) || value.length !== 2 || !isNum(value[0]) || !isNum(value[1])) fail()
-  if (value[1] < -90 || value[1] > 90) fail()
-}
 
 function checkPoints(value: unknown, min: number): void {
   if (!Array.isArray(value) || value.length < min) fail()
@@ -258,7 +246,8 @@ function checkDrawing(value: unknown): void {
       if (typeof value.label !== 'string') fail()
       const style = value.style
       if (!isRecord(style) || !SHAPES.includes(style.shape) || !isColor(style.color) || !isNum(style.size) ||
-          !optional(style.labelPosition, (v) => POSITIONS.includes(v))) fail()
+          !optional(style.labelPosition, (v) => POSITIONS.includes(v)) || !optional(style.opacity, isNum)) fail()
+      if (style.marker !== undefined && style.marker !== null) checkMarker(style.marker)
       checkText(style.label)
       return
     }
@@ -304,7 +293,8 @@ function withDefaults(drawing: Drawing): Drawing {
   const text = (style: TextStyle): TextStyle => ({ ...DEFAULT_TEXT_STYLE, ...style })
   if (drawing.kind === 'text' || drawing.kind === 'curvedText') return { ...drawing, style: text(drawing.style) }
   if (drawing.kind === 'pin') {
-    return { ...drawing, style: { ...DEFAULT_PIN_STYLE, ...drawing.style, label: text(drawing.style.label) } }
+    const { opacity = 1, marker = null } = drawing.style
+    return { ...drawing, style: { ...DEFAULT_PIN_STYLE, ...drawing.style, opacity, marker, label: text(drawing.style.label) } }
   }
   return drawing
 }
