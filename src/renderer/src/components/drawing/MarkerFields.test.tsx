@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@testing-library/jest-dom/vitest'
@@ -112,5 +112,38 @@ describe('MarkerFields', () => {
     await user.type(valueInput, '7')
     const updated = (s().drawings[0] as PinDrawing).style.marker
     expect(updated?.design === 'numberedStop' && updated.number).toEqual({ auto: false, value: '7' })
+  })
+
+  it('gives each colour edit its own undo step', () => {
+    selectPin(MARKER_DEFAULTS.pulseCallout)
+    render(<DrawingStylePanel />)
+
+    const dotInput = screen.getByLabelText('Dot color')
+    const cardInput = screen.getByLabelText('Card color')
+
+    fireEvent.focus(dotInput)
+    fireEvent.change(dotInput, { target: { value: '#112233' } })
+    fireEvent.blur(dotInput)
+
+    fireEvent.focus(cardInput)
+    fireEvent.change(cardInput, { target: { value: '#445566' } })
+    fireEvent.blur(cardInput)
+
+    s().undo()
+    const afterUndo = (s().drawings[0] as PinDrawing).style.marker
+    expect(afterUndo?.design).toBe('pulseCallout')
+    if (afterUndo?.design === 'pulseCallout') {
+      expect(afterUndo.dotColor).toBe('#112233')
+      expect(afterUndo.cardColor).toBe(MARKER_DEFAULTS.pulseCallout.cardColor)
+    }
+
+    // A second gesture on the same field is also its own undo step
+    fireEvent.focus(dotInput)
+    fireEvent.change(dotInput, { target: { value: '#778899' } })
+    fireEvent.blur(dotInput)
+
+    s().undo()
+    const afterSecondUndo = (s().drawings[0] as PinDrawing).style.marker
+    expect(afterSecondUndo?.design === 'pulseCallout' && afterSecondUndo.dotColor).toBe('#112233')
   })
 })

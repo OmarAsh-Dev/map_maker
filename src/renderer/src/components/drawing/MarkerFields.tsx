@@ -332,6 +332,28 @@ function StringField({
   )
 }
 
+function ColorField({
+  drawingId,
+  label,
+  value,
+  onValue,
+}: {
+  drawingId: string
+  label: string
+  value: string
+  onValue: (apply: (patch: Partial<Drawing>) => void, next: string) => void
+}) {
+  const gesture = useGesture()
+  return (
+    <ColorInput
+      label={label}
+      value={value}
+      gestureProps={gesture.gestureProps}
+      onChange={(color) => onValue((patch) => gesture.apply(drawingId, patch), color)}
+    />
+  )
+}
+
 function MarkerTextBlock({
   drawingId,
   text,
@@ -341,7 +363,6 @@ function MarkerTextBlock({
   text: MarkerText
   onChange: (next: MarkerText, apply?: (patch: Partial<Drawing>) => void) => void
 }) {
-  const colorGesture = useGesture()
   return (
     <div className="space-y-2 border-t border-ui-line pt-2">
       <SelectInput
@@ -366,10 +387,11 @@ function MarkerTextBlock({
         format={px}
         onValue={(apply, size) => onChange({ ...text, size }, apply)}
       />
-      <ColorInput
+      <ColorField
+        drawingId={drawingId}
         label="Text color"
         value={text.color}
-        onChange={(color) => onChange({ ...text, color }, (patch) => colorGesture.apply(drawingId, patch))}
+        onValue={(apply, color) => onChange({ ...text, color }, apply)}
       />
       <Checkbox
         label="Uppercase"
@@ -392,7 +414,6 @@ function MarkerTextBlock({
 
 export default function MarkerFields({ drawing }: { drawing: PinDrawing }) {
   const update = useDrawingStore((state) => state.update)
-  const colorGesture = useGesture()
   const marker = drawing.style.marker
   if (!marker) return null
 
@@ -416,26 +437,24 @@ export default function MarkerFields({ drawing }: { drawing: PinDrawing }) {
         switch (spec.kind) {
           case 'mainColor':
             return (
-              <ColorInput
+              <ColorField
                 key={key}
+                drawingId={drawing.id}
                 label={spec.label}
                 value={drawing.style.color}
-                onChange={(color) =>
-                  patchStyle({ ...drawing.style, color }, (p) => colorGesture.apply(drawing.id, p))
-                }
+                onValue={(apply, color) => patchStyle({ ...drawing.style, color }, apply)}
               />
             )
           case 'label':
             return <TextContent key={key} drawing={drawing} field="label" label={spec.label} />
           case 'color':
             return (
-              <ColorInput
+              <ColorField
                 key={key}
+                drawingId={drawing.id}
                 label={spec.label}
                 value={record[spec.key] as string}
-                onChange={(val) =>
-                  patchMarker({ [spec.key]: val }, (p) => colorGesture.apply(drawing.id, p))
-                }
+                onValue={(apply, val) => patchMarker({ [spec.key]: val }, apply)}
               />
             )
           case 'range':
@@ -524,12 +543,11 @@ export default function MarkerFields({ drawing }: { drawing: PinDrawing }) {
                   format={px}
                   onValue={(apply, width) => patchMarker({ [spec.key]: { ...stroke, width } }, apply)}
                 />
-                <ColorInput
+                <ColorField
+                  drawingId={drawing.id}
                   label={spec.colorLabel}
                   value={stroke.color}
-                  onChange={(color) =>
-                    patchMarker({ [spec.key]: { ...stroke, color } }, (p) => colorGesture.apply(drawing.id, p))
-                  }
+                  onValue={(apply, color) => patchMarker({ [spec.key]: { ...stroke, color } }, apply)}
                 />
               </div>
             )

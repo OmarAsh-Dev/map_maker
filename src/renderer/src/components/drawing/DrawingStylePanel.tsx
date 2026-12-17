@@ -43,14 +43,19 @@ export function fieldId(label: string): string {
   return `drawing-${label.toLowerCase().replace(/\s+/g, '-')}`
 }
 
-interface ColorProps { label: string; value: string; onChange: (value: string) => void }
-export function ColorInput({ label, value, onChange }: ColorProps) {
+interface ColorProps {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  gestureProps?: ReturnType<typeof useGesture>['gestureProps']
+}
+export function ColorInput({ label, value, onChange, gestureProps }: ColorProps) {
   const gesture = useGesture()
   const id = fieldId(label)
   const hex6 = value.startsWith('#') && value.length > 7 ? value.slice(0, 7) : value
   return (
     <Row label={label} htmlFor={id}>
-      <input id={id} type="color" value={hex6} {...gesture.gestureProps}
+      <input id={id} type="color" value={hex6} {...(gestureProps ?? gesture.gestureProps)}
         onChange={(event) => onChange(event.target.value)}
         className="h-6 w-9 cursor-pointer rounded border border-ui-edge bg-ui-field p-0.5" />
     </Row>
