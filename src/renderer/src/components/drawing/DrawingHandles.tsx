@@ -135,15 +135,17 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
   useEffect(() => {
     if (!map || tool !== 'select') return
     let gesture: MapGesture | null = null
-    // Shift+drag draws an adding selection box, not MapLibre's zoom box.
-    map.boxZoom.disable()
+    // The drawing a press just added to the selection: the click that ends that press must not toggle it off.
+    let addedByPress: string | null = null
 
     function onClick(event: MapPointerEvent) {
       if (useExportStore.getState().cropMode) return
       const id = drawingAt(map!, event.point)
       const { shiftKey, ctrlKey, metaKey } = event.originalEvent
+      const added = addedByPress
+      addedByPress = null
       if (shiftKey || ctrlKey || metaKey) {
-        if (id) useDrawingStore.getState().toggleSelected(id)
+        if (id && id !== added) useDrawingStore.getState().toggleSelected(id)
       } else {
         useDrawingStore.getState().select(id)
       }
@@ -159,15 +161,23 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     }
     function onMouseDown(event: MapPointerEvent) {
       if ((event.originalEvent.button ?? 0) !== 0 || useExportStore.getState().cropMode || isSpacePanning()) return
-      const { selectedIds, drawings } = useDrawingStore.getState()
+      const store = useDrawingStore.getState()
       const id = drawingAt(map!, event.point)
-      if (id && selectedIds.includes(id)) {
-        const originals = drawings.filter((d) => selectedIds.includes(d.id))
-        gesture = { kind: 'move', start: [event.lngLat.lng, event.lngLat.lat], originals, started: false }
-      } else {
-        const { shiftKey, ctrlKey, metaKey } = event.originalEvent
-        gesture = { kind: 'box', start: event.point, end: null, additive: Boolean(shiftKey || ctrlKey || metaKey) }
+      const { shiftKey, ctrlKey, metaKey } = event.originalEvent
+      const additive = Boolean(shiftKey || ctrlKey || metaKey)
+      addedByPress = null
+      if (!id) {
+        gesture = { kind: 'box', start: event.point, end: null, additive }
+        return
       }
+      // Pressing an unselected drawing selects it (Shift or Ctrl: adds it), so the drag moves it.
+      if (!store.selectedIds.includes(id)) {
+        store.selectMany(additive ? [...store.selectedIds, id] : [id])
+        addedByPress = id
+      }
+      const moving = useDrawingStore.getState().selectedIds
+      const originals = store.drawings.filter((d) => moving.includes(d.id))
+      gesture = { kind: 'move', start: [event.lngLat.lng, event.lngLat.lat], originals, started: false }
     }
     function onMouseMove(event: MapPointerEvent) {
       if (!gesture) return
@@ -206,7 +216,6 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     return () => {
       for (const [type, fn] of handlers) map.off(type, fn as never)
       window.removeEventListener('mouseup', onMouseUp)
-      map.boxZoom.enable()
       setSelectionBox(null)
     }
   }, [map, tool])

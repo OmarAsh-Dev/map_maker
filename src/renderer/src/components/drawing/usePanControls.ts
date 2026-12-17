@@ -14,9 +14,9 @@ function isSpace(event: KeyboardEvent): boolean {
 }
 
 /**
- * The only owner of `map.dragPan`. While `active` (crop mode off) a left-drag never pans the map:
- * a middle-button drag does, and so does a left-drag while Space is held. Right-drag rotation is
- * left to MapLibre. `detailScale` turns screen pixels into map pixels (the map container is enlarged
+ * The only owner of `map.dragPan` and `map.boxZoom`. While `active` (crop mode off) a left-drag never
+ * pans the map: a middle-button drag does, and so does a left-drag while Space is held. Shift+drag
+ * never zooms to a box (it adds to selection boxes and makes squares). Right-drag rotation is left to MapLibre. `detailScale` turns screen pixels into map pixels (the map container is enlarged
  * by it and scaled back down).
  */
 export function usePanControls(map: MaplibreMap | null, active: boolean, detailScale = 1): void {
@@ -25,6 +25,7 @@ export function usePanControls(map: MaplibreMap | null, active: boolean, detailS
     const container = map.getContainer()
     let last: { x: number; y: number } | null = null
     map.dragPan.disable()
+    map.boxZoom.disable()
 
     function onMouseDown(event: MouseEvent) {
       if (event.button !== 1) return
@@ -76,8 +77,9 @@ export function usePanControls(map: MaplibreMap | null, active: boolean, detailS
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
       spaceHeld = false
-      // Crop mode (and MapLibre's default) pans with a left-drag.
+      // Crop mode (and MapLibre's default) pans with a left-drag and box-zooms with Shift+drag.
       map.dragPan.enable()
+      map.boxZoom.enable()
     }
   }, [map, active, detailScale])
 }

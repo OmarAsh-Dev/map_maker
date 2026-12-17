@@ -42,7 +42,7 @@ export function fakeInteractionMap() {
     setGlyphs: vi.fn(),
     removeSource: vi.fn((id: string) => { sources.delete(id) }),
     querySourceFeatures: vi.fn(() => []),
-    queryRenderedFeatures: vi.fn(() => [] as unknown[]),
+    queryRenderedFeatures: vi.fn((_box?: unknown, _options?: unknown): unknown[] => []),
     dragPan: { enable: vi.fn(), disable: vi.fn(), isEnabled: () => true },
     doubleClickZoom: { enable: vi.fn(), disable: vi.fn(), isEnabled: () => true },
     boxZoom: { enable: vi.fn(), disable: vi.fn(), isEnabled: () => true },

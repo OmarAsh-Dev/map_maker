@@ -29,6 +29,14 @@ function hitDrawing(id: string) {
   map.queryRenderedFeatures.mockReturnValue([{ layer: { id: `map-maker-drawing:${id}:line` } }])
 }
 
+/** Hits for the selection box query only: the press point itself is on empty map. */
+function hitInBoxOnly(ids: string[]) {
+  map.queryRenderedFeatures.mockImplementation((box: unknown) => {
+    const [[x0], [x1]] = box as [[number, number], [number, number]]
+    return x1 - x0 > 12 ? ids.map((id) => ({ layer: { id: `map-maker-drawing:${id}:icon` } })) : []
+  })
+}
+
 function drag(handle: Element, to: { x: number; y: number }, extra: Record<string, unknown> = {}) {
   fireEvent.pointerDown(handle, { clientX: 0, clientY: 0, button: 0, pointerId: 1, ...extra })
   fireEvent.pointerMove(handle, { clientX: to.x / 2, clientY: to.y / 2, pointerId: 1 })
@@ -61,7 +69,7 @@ describe('selecting', () => {
 describe('multi-select', () => {
   it('drag on empty map selects the drawings in the box, and does not pan', () => {
     act(() => s().replaceAll([pinDrawing({ id: 'a' }), pinDrawing({ id: 'b' })]))
-    map.queryRenderedFeatures.mockImplementation(() => [{ layer: { id: 'map-maker-drawing:a:icon' } }, { layer: { id: 'map-maker-drawing:b:icon' } }])
+    hitInBoxOnly(['a', 'b'])
     render(<DrawingHandles />)
     act(() => { map.fire('mousedown', 0, 0); map.fire('mousemove', 50, 50) })
     expect(screen.getByLabelText('Selection box').className).toContain('border-sky-300')
@@ -78,14 +86,63 @@ describe('multi-select', () => {
     act(() => s().select('a'))
     map.queryRenderedFeatures.mockReturnValue([{ layer: { id: 'map-maker-drawing:b:icon' } }])
     render(<DrawingHandles />)
-    map.queryRenderedFeatures.mockReturnValue([])
-    act(() => map.fire('mousedown', 0, 0, { shiftKey: true }))
-    map.queryRenderedFeatures.mockReturnValue([{ layer: { id: 'map-maker-drawing:b:icon' } }])
-    act(() => { map.fire('mousemove', 50, 50, { shiftKey: true }); map.fire('mouseup', 50, 50, { shiftKey: true }) })
+    hitInBoxOnly(['b'])
+    act(() => {
+      map.fire('mousedown', 0, 0, { shiftKey: true })
+      map.fire('mousemove', 50, 50, { shiftKey: true })
+      map.fire('mouseup', 50, 50, { shiftKey: true })
+    })
     expect(s().selectedIds).toEqual(['a', 'b'])
-    expect(map.boxZoom.disable).toHaveBeenCalled()
-    act(() => s().setTool('line'))
-    expect(map.boxZoom.enable).toHaveBeenCalled()
+  })
+
+  it('pressing an unselected drawing and dragging selects it and moves it, as one undo step', () => {
+    s().replaceAll([pinDrawing({ id: 'a', at: [31, 30] }), pinDrawing({ id: 'b', at: [31.02, 30] })])
+    s().select('a')
+    const past = s().past.length
+    render(<DrawingHandles />)
+    hitDrawing('b')
+    act(() => { map.fire('mousedown', 0, 0); map.fire('mousemove', 100, 0); map.fire('mouseup', 100, 0) })
+    expect(s().selectedIds).toEqual(['b'])
+    expect(s().drawings[0]).toMatchObject({ at: [31, 30] })
+    expect((s().drawings[1] as { at: number[] }).at[0]).toBeCloseTo(31.03, 6)
+    expect(s().past).toHaveLength(past + 1)
+    s().undo()
+    expect(s().drawings[1]).toMatchObject({ at: [31.02, 30] })
+  })
+
+  it('Shift-pressing an unselected drawing adds it and moves the whole selection', () => {
+    s().replaceAll([pinDrawing({ id: 'a', at: [31, 30] }), pinDrawing({ id: 'b', at: [31.02, 30] })])
+    s().select('a')
+    render(<DrawingHandles />)
+    hitDrawing('b')
+    act(() => {
+      map.fire('mousedown', 0, 0, { shiftKey: true })
+      map.fire('mousemove', 100, 0, { shiftKey: true })
+      map.fire('mouseup', 100, 0, { shiftKey: true })
+    })
+    expect(s().selectedIds).toEqual(['a', 'b'])
+    const [a, b] = s().drawings as { at: number[] }[]
+    expect(a.at[0]).toBeCloseTo(31.01, 6)
+    expect(b.at[0]).toBeCloseTo(31.03, 6)
+  })
+
+  it('a Shift-click on an unselected drawing adds it, and the click does not toggle it back off', () => {
+    s().replaceAll([pinDrawing({ id: 'a' }), pinDrawing({ id: 'b' })])
+    s().select('a')
+    render(<DrawingHandles />)
+    hitDrawing('b')
+    act(() => {
+      map.fire('mousedown', 10, 10, { shiftKey: true })
+      map.fire('mouseup', 10, 10, { shiftKey: true })
+      map.fire('click', 10, 10, { shiftKey: true })
+    })
+    expect(s().selectedIds).toEqual(['a', 'b'])
+    act(() => {
+      map.fire('mousedown', 10, 10, { shiftKey: true })
+      map.fire('mouseup', 10, 10, { shiftKey: true })
+      map.fire('click', 10, 10, { shiftKey: true })
+    })
+    expect(s().selectedIds).toEqual(['a'])
   })
 
   it('Shift or Ctrl click toggles a drawing in the selection', () => {
@@ -196,14 +253,26 @@ describe('panning', () => {
     fireEvent.keyUp(window, { key: ' ', code: 'Space' })
   })
 
-  it('leaves drag-pan to the crop overlay in crop mode', () => {
+  it('turns off Shift-drag box zoom in every tool while crop mode is off', () => {
+    act(() => s().setTool('rectangle'))
+    render(<DrawingHandles />)
+    expect(map.boxZoom.disable).toHaveBeenCalledTimes(1)
+    act(() => s().setTool('circle'))
+    act(() => s().setTool('select'))
+    expect(map.boxZoom.enable).not.toHaveBeenCalled()
+  })
+
+  it('leaves drag-pan and box zoom to the crop overlay in crop mode', () => {
     useExportStore.setState({ cropMode: true })
     render(<DrawingHandles />)
     expect(map.dragPan.disable).not.toHaveBeenCalled()
+    expect(map.boxZoom.disable).not.toHaveBeenCalled()
     act(() => useExportStore.setState({ cropMode: false }))
     expect(map.dragPan.disable).toHaveBeenCalledTimes(1)
+    expect(map.boxZoom.disable).toHaveBeenCalledTimes(1)
     act(() => useExportStore.setState({ cropMode: true }))
     expect(map.dragPan.enable).toHaveBeenCalledTimes(1)
+    expect(map.boxZoom.enable).toHaveBeenCalledTimes(1)
     fireEvent.mouseDown(map.getContainer(), { button: 1, clientX: 10, clientY: 10 })
     fireEvent.mouseMove(window, { clientX: 40, clientY: 30 })
     expect(map.panBy).not.toHaveBeenCalled()
