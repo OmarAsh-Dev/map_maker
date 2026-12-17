@@ -12,7 +12,7 @@ import {
 
 export const MARKER_IMAGE_PREFIX = 'map-maker-marker:'
 export const MAX_PICTURE_PX = 4096
-const MAX_CACHE_ENTRIES = 300
+export const MAX_CACHE_BYTES = 256 * 1024 * 1024
 
 export type MarkerPixelData =
   | ImageData
@@ -21,6 +21,11 @@ export type MarkerPixelData =
 export interface CachedMarkerPicture {
   image: MarkerPixelData
   pixelRatio: number
+}
+
+interface CacheEntry {
+  picture: CachedMarkerPicture
+  bytes: number
 }
 
 export type MarkerCanvas = {
@@ -48,8 +53,10 @@ function defaultCanvasFactory(w: number, h: number): MarkerCanvas {
 
 let canvasFactory: CanvasFactory = defaultCanvasFactory
 let sharedMeasureCtx: MarkerContext | null = null
+let maxCacheBytes = MAX_CACHE_BYTES
+let cacheBytes = 0
 
-const pictureCache = new Map<string, CachedMarkerPicture>()
+const pictureCache = new Map<string, CacheEntry>()
 const photoCache = new Map<string, CanvasImageSource | 'failed'>()
 const inFlightPhotos = new Map<string, Promise<CanvasImageSource | 'failed'>>()
 
@@ -58,9 +65,23 @@ export function setCanvasFactory(make?: CanvasFactory): void {
   sharedMeasureCtx = null
 }
 
+/** Overrides the picture cache byte bound (intended for tests). */
+export function setMaxCacheBytes(bytes = MAX_CACHE_BYTES): void {
+  maxCacheBytes = Math.max(0, bytes)
+}
+
+function closePhoto(entry: CanvasImageSource | 'failed'): void {
+  if (entry !== 'failed' && typeof (entry as { close?: unknown }).close === 'function') {
+    ;(entry as { close: () => void }).close()
+  }
+}
+
 /** Clears cached rendered marker pictures and decoded photos (intended for tests). */
 export function clearMarkerImageCache(): void {
   pictureCache.clear()
+  cacheBytes = 0
+  maxCacheBytes = MAX_CACHE_BYTES
+  for (const entry of photoCache.values()) closePhoto(entry)
   photoCache.clear()
   inFlightPhotos.clear()
 }
@@ -98,7 +119,8 @@ function markerInput(drawing: PinDrawing, sizeScale: number, stopText?: string):
     color: drawing.style.color,
     label: drawing.label,
     size: drawing.style.size * sizeScale,
-    opacity: drawing.style.opacity,
+    // Pictures are always drawn at full opacity; MapLibre icon-opacity applies drawing.style.opacity.
+    opacity: 1,
     stopText,
   }
 }
@@ -122,7 +144,6 @@ export function markerImageId(drawing: PinDrawing, sizeScale: number, stopText?:
     color: drawing.style.color,
     label: drawing.label,
     size: drawing.style.size,
-    opacity: drawing.style.opacity,
     sizeScale,
     stopText: stopText ?? null,
   })
@@ -193,12 +214,58 @@ function cacheKey(id: string, pixelRatio: number): string {
   return `${id}@${pixelRatio}`
 }
 
-function putCache(key: string, value: CachedMarkerPicture): void {
-  if (pictureCache.size >= MAX_CACHE_ENTRIES && !pictureCache.has(key)) {
-    const oldest = pictureCache.keys().next().value
-    if (oldest !== undefined) pictureCache.delete(oldest)
+function deleteCacheKey(key: string): void {
+  const existing = pictureCache.get(key)
+  if (!existing) return
+  pictureCache.delete(key)
+  cacheBytes -= existing.bytes
+}
+
+function touchCache(key: string): CacheEntry | undefined {
+  const entry = pictureCache.get(key)
+  if (!entry) return undefined
+  pictureCache.delete(key)
+  pictureCache.set(key, entry)
+  return entry
+}
+
+function putCache(key: string, picture: CachedMarkerPicture): void {
+  if (pictureCache.has(key)) deleteCacheKey(key)
+  const bytes = picture.image.width * picture.image.height * 4
+  if (cacheBytes + bytes > maxCacheBytes) {
+    // Drop oversized entries first before evicting normal LRU entries.
+    for (const [k, entry] of [...pictureCache.entries()]) {
+      if (cacheBytes + bytes <= maxCacheBytes) break
+      if (entry.bytes > maxCacheBytes) deleteCacheKey(k)
+    }
+    while (cacheBytes + bytes > maxCacheBytes && pictureCache.size > 0) {
+      const oldest = pictureCache.keys().next().value
+      if (oldest === undefined) break
+      deleteCacheKey(oldest)
+    }
   }
-  pictureCache.set(key, value)
+  pictureCache.set(key, { picture, bytes })
+  cacheBytes += bytes
+}
+
+export function evictMarkerImages(keys: Iterable<string>): void {
+  for (const key of keys) deleteCacheKey(key)
+}
+
+export function pruneUnusedPhotos(drawings: Drawing[]): void {
+  if (photoCache.size === 0) return
+  const used = new Set<string>()
+  for (const drawing of drawings) {
+    if (drawing.kind === 'pin' && drawing.style.marker !== null) {
+      const src = photoSrcOf(drawing.style.marker)
+      if (src) used.add(src)
+    }
+  }
+  for (const [src, entry] of [...photoCache.entries()]) {
+    if (used.has(src)) continue
+    photoCache.delete(src)
+    closePhoto(entry)
+  }
 }
 
 function defaultDrawPath(ctx: MarkerContext, d: string): void {
@@ -218,15 +285,22 @@ function readPixels(ctx: MarkerContext, width: number, height: number): MarkerPi
 }
 
 export function cachedMarkerImage(id: string, pixelRatio: number): CachedMarkerPicture | null {
-  return pictureCache.get(cacheKey(id, pixelRatio)) ?? null
+  return touchCache(cacheKey(id, pixelRatio))?.picture ?? null
+}
+
+export interface PrepareMarkerOptions {
+  /** Keys newly added to the cache by this prepare call (for export cleanup). */
+  trackAdded?: Set<string>
 }
 
 export async function prepareMarkerImages(
   drawings: Drawing[],
   sizeScale: number,
   pixelRatio: number,
+  options?: PrepareMarkerOptions,
 ): Promise<string[]> {
   const warnings: string[] = []
+  pruneUnusedPhotos(drawings)
   const stops = stopTexts(drawings)
   const visibleMarkers = drawings.filter(
     (d): d is PinDrawing => !d.hidden && d.kind === 'pin' && d.style.marker !== null,
@@ -260,7 +334,7 @@ export async function prepareMarkerImages(
     }
 
     const key = cacheKey(id, pixelRatio)
-    if (pictureCache.has(key)) continue
+    if (touchCache(key)) continue
 
     const width = Math.max(1, Math.min(MAX_PICTURE_PX, Math.ceil(layout.width * actualRatio)))
     const height = Math.max(1, Math.min(MAX_PICTURE_PX, Math.ceil(layout.height * actualRatio)))
@@ -278,6 +352,7 @@ export async function prepareMarkerImages(
       image: readPixels(ctx, width, height),
       pixelRatio: actualRatio,
     })
+    options?.trackAdded?.add(key)
   }
 
   return warnings

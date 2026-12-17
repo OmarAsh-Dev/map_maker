@@ -33,7 +33,9 @@ function fakeMap(initialStyle: StyleSpecification, { styleReady = true, tilesLoa
     getPixelRatio: () => pixelRatio,
     images: new Set<string>(),
     hasImage(id: string) { return this.images.has(id) },
+    listImages() { return [...this.images] },
     addImage: vi.fn(function (this: { images: Set<string> }, id: string, _img?: unknown, _opts?: unknown) { this.images.add(id) }),
+    removeImage: vi.fn(function (this: { images: Set<string> }, id: string) { this.images.delete(id) }),
     setZoom: (next: number) => { zoom = next },
     getStyle: () => styleReady
       ? ({ ...style, layers, sources: Object.fromEntries([...sources.keys()].map((id) => [id, {}])) })
@@ -190,6 +192,59 @@ describe('syncDrawings', () => {
       expect(order.indexOf(`image ${imgId}`)).toBeGreaterThan(-1)
       expect(order.indexOf(`image ${imgId}`)).toBeLessThan(order.indexOf('layer map-maker-drawing:m1:marker'))
       expect(imageOpts[imgId]).toEqual({ sdf: false, pixelRatio: 2 })
+    } finally {
+      setCanvasFactory()
+      clearMarkerImageCache()
+    }
+  })
+
+  it('prunes stale map-maker-marker images after replacement layers are added and keeps live ones', async () => {
+    setCanvasFactory((w, h) => ({ width: w, height: h, getContext: () => recordingContext() }) as never)
+    try {
+      const map = fakeMap(baseStyle, { pixelRatio: 1 })
+      const events: string[] = []
+      const origAddLayer = map.addLayer.getMockImplementation()!
+      map.addImage.mockImplementation(function (this: { images: Set<string> }, id: string) {
+        this.images.add(id)
+        events.push(`addImage:${id}`)
+      })
+      map.addLayer.mockImplementation((layer: Layer) => {
+        origAddLayer(layer)
+        events.push(`addLayer:${layer.id}`)
+      })
+      map.removeImage.mockImplementation(function (this: { images: Set<string> }, id: string) {
+        this.images.delete(id)
+        events.push(`removeImage:${id}`)
+      })
+
+      const pinV1 = pinDrawing({ id: 'm1', label: 'First', style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.iconPill } })
+      const pinKeep = pinDrawing({ id: 'm2', label: 'Keep', style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.pulseDot } })
+      await prepareMarkerImages([pinV1, pinKeep], 1, 1)
+      syncDrawings(asMap(map), [pinV1, pinKeep], 1)
+
+      const idV1 = markerImageId(pinV1, 1)
+      const idKeep = markerImageId(pinKeep, 1)
+      expect(map.hasImage(idV1)).toBe(true)
+      expect(map.hasImage(idKeep)).toBe(true)
+
+      events.length = 0
+      map.removeImage.mockClear()
+
+      const pinV2 = pinDrawing({ id: 'm1', label: 'Second', style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.iconPill } })
+      await prepareMarkerImages([pinV2, pinKeep], 1, 1)
+      syncDrawings(asMap(map), [pinV2, pinKeep], 1)
+
+      const idV2 = markerImageId(pinV2, 1)
+      expect(idV2).not.toBe(idV1)
+      expect(map.removeImage).toHaveBeenCalledWith(idV1)
+      expect(map.removeImage).not.toHaveBeenCalledWith(idV2)
+      expect(map.removeImage).not.toHaveBeenCalledWith(idKeep)
+      expect(map.hasImage(idV1)).toBe(false)
+      expect(map.hasImage(idV2)).toBe(true)
+      expect(map.hasImage(idKeep)).toBe(true)
+      // Stale image is removed only after replacement image & layer are in place
+      expect(events.indexOf(`addLayer:map-maker-drawing:m1:marker`)).toBeGreaterThan(-1)
+      expect(events.indexOf(`addLayer:map-maker-drawing:m1:marker`)).toBeLessThan(events.indexOf(`removeImage:${idV1}`))
     } finally {
       setCanvasFactory()
       clearMarkerImageCache()

@@ -290,7 +290,7 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
               'icon-allow-overlap': true,
               'icon-ignore-placement': true,
             },
-            paint: {},
+            paint: { 'icon-opacity': style.opacity },
           })
           break
         }
@@ -305,7 +305,7 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
             'icon-allow-overlap': true,
             'icon-ignore-placement': true,
           },
-          paint: {},
+          paint: { 'icon-opacity': style.opacity },
         })
         break
       }

@@ -11,7 +11,7 @@ import { drawingBounds } from './drawings/geometry'
 import { withDrawings } from './drawings/layers'
 import { displayName } from './drawings/model'
 import type { Drawing, TextStyle } from './drawings/model'
-import { markerLayout, prepareMarkerImages } from './markers/images'
+import { evictMarkerImages, markerLayout, prepareMarkerImages } from './markers/images'
 
 const FLAT_GROUP = 'Flat'
 const LARGE_EXPORT_EDGE_PX = 8192
@@ -211,29 +211,34 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
   }
 
   // Ruling R5: prepare marker pictures at the ChunkRenderer's exact pixelRatio (factor) and drawingScale.
-  const warnings = await prepareMarkerImages(opts.drawings, drawingScale, factor)
-  for (const warning of warnings) opts.onWarning?.(warning)
-  if (opts.signal.aborted) {
-    throw new Error('Export cancelled')
-  }
-
-  window.api.beginExport({
-    mode: opts.mode,
-    container: opts.container,
-    cols: plan.cols,
-    rows: plan.rows,
-    chunkPx: plan.chunkPx,
-    actualWidth: plan.actualWidth,
-    actualHeight: plan.actualHeight,
-    outWidth: plan.actualWidth,
-    outHeight: plan.actualHeight,
-    groups: groupEntries,
-    outPath: opts.outPath,
-    attribution: satelliteExportAttribution(style) ?? (opts.attribution ? ATTRIBUTION_TEXT : null),
-  })
-
+  const exportImageKeys = new Set<string>()
   let renderer = opts.renderer
+  let begun = false
   try {
+    const warnings = await prepareMarkerImages(opts.drawings, drawingScale, factor, {
+      trackAdded: exportImageKeys,
+    })
+    for (const warning of warnings) opts.onWarning?.(warning)
+    if (opts.signal.aborted) {
+      throw new Error('Export cancelled')
+    }
+
+    window.api.beginExport({
+      mode: opts.mode,
+      container: opts.container,
+      cols: plan.cols,
+      rows: plan.rows,
+      chunkPx: plan.chunkPx,
+      actualWidth: plan.actualWidth,
+      actualHeight: plan.actualHeight,
+      outWidth: plan.actualWidth,
+      outHeight: plan.actualHeight,
+      groups: groupEntries,
+      outPath: opts.outPath,
+      attribution: satelliteExportAttribution(style) ?? (opts.attribution ? ATTRIBUTION_TEXT : null),
+    })
+    begun = true
+
     if (!renderer) {
       const { ChunkRenderer } = await import('./chunkRenderer')
       const longEdge = Math.max(plan.actualWidth, plan.actualHeight)
@@ -275,7 +280,7 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
     }
     await window.api.finishExport()
   } catch (err) {
-    if (!opts.signal.aborted) {
+    if (begun && !opts.signal.aborted) {
       window.api.cancelExport()
     }
     throw err
@@ -283,5 +288,6 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
     if (renderer) {
       renderer.destroy()
     }
+    evictMarkerImages(exportImageKeys)
   }
 }

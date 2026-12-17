@@ -2,12 +2,13 @@ import type { GeoJSONSource, LayerSpecification, Map as MaplibreMap } from 'mapl
 import { DRAWING_GLYPHS, DRAWING_PREFIX, drawingsNeedText, drawingLayers, drawingSourceData, drawingSourceId } from './layers'
 import type { Drawing } from './model'
 import { addDrawingImages } from './images'
-import { MARKER_IMAGE_PREFIX, cachedMarkerImage } from '../markers/images'
+import { MARKER_IMAGE_PREFIX, cachedMarkerImage, pruneUnusedPhotos } from '../markers/images'
 import { stopTexts } from '../markers/numbering'
 
 type SyncMap = Pick<MaplibreMap,
   | 'getStyle' | 'getLayer' | 'addLayer' | 'removeLayer' | 'moveLayer'
-  | 'getSource' | 'addSource' | 'removeSource' | 'setGlyphs' | 'getZoom' | 'getPixelRatio' | 'hasImage' | 'addImage'>
+  | 'getSource' | 'addSource' | 'removeSource' | 'setGlyphs' | 'getZoom' | 'getPixelRatio' | 'hasImage' | 'addImage'> &
+  Partial<Pick<MaplibreMap, 'listImages' | 'removeImage'>>
 
 interface Applied {
   layers: Map<string, string>
@@ -120,5 +121,14 @@ function applyDrawings(map: SyncMap, drawings: Drawing[], sizeScale: number): vo
   for (const id of [...state.data.keys()]) {
     if (!wantedSources.has(id)) state.data.delete(id)
   }
+  // Prune stale marker images only after replacement layers are in place, so nothing blinks.
+  if (typeof map.listImages === 'function' && typeof map.removeImage === 'function') {
+    for (const id of map.listImages()) {
+      if (id.startsWith(MARKER_IMAGE_PREFIX) && !images.has(id)) {
+        map.removeImage(id)
+      }
+    }
+  }
+  pruneUnusedPhotos(drawings)
   applied.set(map, state)
 }

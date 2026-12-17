@@ -678,6 +678,32 @@ describe('drawings in exports', () => {
       expect(warnings).toEqual([
         'Hero Callout is drawn at reduced detail (its picture would be wider than 4096 px).',
       ])
+      // Export-resolution entries must be dropped in finally after runExport finishes
+      expect(cachedMarkerImage(id, 4)).toBeNull()
+    } finally {
+      setCanvasFactory()
+      clearMarkerImageCache()
+    }
+  })
+
+  it('releases export-resolution marker pictures in finally even when export fails', async () => {
+    setCanvasFactory((w, h) => ({ width: w, height: h, getContext: () => recordingContext() }) as never)
+    try {
+      const plan = planChunks(BASE_BOUNDS, 4096)
+      const cropZoom = plan.zoom - 2 // factor = 4
+      const marker = pinDrawing({
+        id: 'm-fail',
+        name: 'Failing Marker',
+        at: chunkCenter(plan, 0, 0),
+        label: 'Spot',
+        style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.iconPill },
+      })
+      const id = markerImageId(marker, 1)
+      const { renderer, renderChunk } = createFakeRenderer()
+      renderChunk.mockRejectedValueOnce(new Error('chunk boom'))
+
+      await expect(runExport(baseOpts({ renderer, cropZoom, drawings: [marker] }))).rejects.toThrow('chunk boom')
+      expect(cachedMarkerImage(id, 4)).toBeNull()
     } finally {
       setCanvasFactory()
       clearMarkerImageCache()

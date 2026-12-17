@@ -79,6 +79,14 @@ describe('drawingLayers', () => {
     })
     expect(Array.isArray(layer.layout['icon-offset'])).toBe(true)
     expect(layer.paint?.['icon-color']).toBeUndefined()
+    expect(layer.paint?.['icon-opacity']).toBe(DEFAULT_PIN_STYLE.opacity)
+
+    const faded = pinDrawing({
+      id: 'm-fade',
+      style: { ...DEFAULT_PIN_STYLE, opacity: 0.4, marker: MARKER_DEFAULTS.pulseDot },
+    })
+    const [fadedLayer] = drawingLayers(faded, 1) as unknown as { paint?: Record<string, unknown> }[]
+    expect(fadedLayer.paint?.['icon-opacity']).toBe(0.4)
   })
 
   it('builds dim, ring and marker layers filtered by part for spotlight pins', () => {
