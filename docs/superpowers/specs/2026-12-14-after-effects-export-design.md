@@ -1,10 +1,10 @@
 # After Effects project export: design
 
-Date: 2026-12-14 · Status: approved by the user (build after the drawing tools)
+Date: 2026-12-14 · Updated: 2026-12-18 (added native drawings & 12 marker precomps) · Status: approved by the user (2026-12-18)
 
 ## Why
 
-The user makes motion graphics from Map Maker exports. Today the layered PSD gives one raster layer per category, so a single road can't be animated or restyled on its own in After Effects. The user wants to **animate roads drawing on** (Trim Paths) and **restyle them** (stroke color and width) in AE, **with no manual steps**: one click in Map Maker should leave a ready `.aep` open in AE.
+The user makes motion graphics from Map Maker exports. Today the layered PSD gives one raster layer per category, so a single road can't be animated or restyled on its own in After Effects, and drawings/markers arrive flattened as bitmaps. The user wants to **animate roads drawing on** (Trim Paths), **restyle them** (stroke color and width), and **edit & animate every drawing and marker natively** in AE, **with no manual steps**: one click in Map Maker should leave a ready `.aep` open in AE.
 
 ## Goals
 
@@ -21,12 +21,13 @@ The user makes motion graphics from Map Maker exports. Today the layered PSD giv
    5. Optional borders, rivers and rail as vectors.
    6. Location marker nulls.
    7. A stagger control.
+7. **Native editable drawings & markers:** all 8 drawing kinds (`line`, `route`, `polygon`, `rectangle`, `circle`, `text`, `curvedText`, `pin`) and all 12 designed markers + Classic pins export as native editable AE shape layers, text layers, and Collapse-Transformations precomps (not flattened PNGs).
 
 ## Non-goals
 
 - Vectors for areas (water bodies, parks, buildings) and for street-name labels along curves: these stay pictures.
 - Keyframed animation. The controls are set up so one keyframed slider animates everything, but the export adds no keyframes.
-- **User drawings** (text, shapes, polygons drawn in Map Maker): the next project. This design only reserves room for them (see "Room for drawings").
+- Auto-resizing marker cards via `sourceRectAtTime()` expressions when text is edited inside AE (cards start at exact Map Maker dimensions as parametric AE rectangles that are one drag to resize).
 - macOS support. The AE detection and launch here are Windows-only, like the app's release target.
 - Writing the `.aep` binary format ourselves (it's undocumented). AE itself saves the project.
 
@@ -69,6 +70,11 @@ The user makes motion graphics from Map Maker exports. Today the layered PSD giv
 
 **When AE already has a project open** (chosen by the user): **ask in the export dialog**, choosing between "New project" and "Add to open project".
 
+**How drawings and the 12 designed markers are built in AE** (chosen by the user, 2026-12-18):
+- **Pre-resolved comp-pixel primitives in TypeScript → thin, reusable ES3 `build.jsx` (chosen).** TypeScript in the renderer (reusing `curves.ts`, `spotlight.ts`, `calloutGeometry`, `icons.ts`, `numbering.ts`, and `lngLatToWorldPx`) resolves every drawing and marker into explicit comp-pixel AE layer descriptors (Bezier shapes, parametric rects/ellipses, SVG icon paths converted to cubic Beziers, text layers, and saved photo/logo PNGs). `build.jsx` stays small and generic (~8 ES3 layer/effect builders). Everything geometric is unit-testable in Vitest and stays 1:1 with Map Maker.
+- **Raw `MarkerSettings` in `map-data.jsxinc` → 12 layout builders in ExtendScript (rejected):** would duplicate all 12 marker layouts, SVG path parsing, and Bezier math in untestable ES3, take longer to build, and drift visually from Map Maker.
+- **Anchored crisp PNG per designed marker (rejected by user):** pixel-identical, but text, callout leaders, pulse rings, and colors wouldn't be editable/animatable inside AE.
+
 ## Design
 
 ### User-facing flow
@@ -81,6 +87,8 @@ Roads:    ● One layer per street
           ○ One layer per road type
 Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
 ```
+- **Format & Satellite imagery only (our call):** the dialog flattens `Mode` (`Flat`/`Layered`) + `Container` (`PSD`/`PNG folder`) into a single 4-way `Format` (`PNG`, `PSD`, `PNG folder`, `After Effects`). The PSD/PNG-folder "Drawings in folder" radio hides when `After Effects` is chosen. `Satellite imagery only` stays available for AE: when checked, it exports the satellite imagery plate plus native AE drawings/markers and disables the vector map `Include` checkboxes (`Roads`, `Borders`, `Rivers`, `Rail`, `Place names as text`).
+- **Settings persistence (our call):** AE options are remembered in `useExportStore` for the app session (matching all other export settings today; no disk/`localStorage` persistence).
 - When the dialog opens, the renderer asks main for AE detection through a new IPC call. The result is cached for the app session.
 - **Naming:** the usual **save-file prompt** (default name `map`) supplies the location and `<Name>`, and Map Maker writes the folder `<Name> (After Effects)/` there.
   - *Decision:* if that folder exists, add a number (`<Name> (After Effects 2)/`) rather than overwrite, so links in older AE projects stay intact.
@@ -95,11 +103,12 @@ Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
 
 ```
 <Name> (After Effects)/
-  <Name>.aep            (New project only, saved by AE)
-  images/<NN> <Layer>.png
-  map-data.jsxinc       (var MAP_MAKER_DATA = {...})
-  build.jsx             (static template; loads map-data.jsxinc from its own folder)
-  result.json           (written by the script: ok / error, layer counts, timings)
+  <Name>.aep                 (New project only, saved by AE)
+  images/<NN> <Layer>.png    (map picture passes)
+  images/markers/<file>.png  (decoded marker photos, logos, and emoji glyph PNGs when present)
+  map-data.jsxinc            (var MAP_MAKER_DATA = {...})
+  build.jsx                  (static template; loads map-data.jsxinc from its own folder)
+  result.json                (written by the script: ok / error, layer counts, timings)
 ```
 - The footage is linked, not embedded, so the folder must stay together. The success message says so.
 
@@ -109,9 +118,9 @@ Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
   - Named `<Name>`, at the export's actual pixel width and height.
   - 30 fps, 10 s, pixel aspect 1.
   - Background color is the style's background color.
-- **Layer stack:** the same order as the layered PSD (`exportGroups` order, labels above geometry). The road geometry picture is replaced by the road shape layers. In the Project panel the shape layers sit in a folder `Roads`, and the footage sits in `Images`.
+- **Layer stack & Project panel (our call):** the same order as the layered PSD (`exportGroups` order, labels above geometry). Because AE shape and text layers live only in a comp timeline (not Project panel folders), road/feature shape layers and place-name text layers sit directly in the `<Name> Map` timeline in exact stacking order (grouped visually via AE label colors for one-click "Select Label Group"). Project panel folders hold only valid project items: `Images`, `Images/Markers`, and `Markers` (for marker precomps).
 - **Picture layers:** one per layered pass, from the existing layered pipeline (PNG-folder container).
-  - The road geometry pass is replaced by a **"Road (other)"** pass that renders only the road category's **non-line** layers (for example pedestrian-area fills). Nothing the map shows goes missing. If the pass is empty, it's skipped.
+  - When **Roads** is checked, the road geometry pass is replaced by a **"Road (other)"** pass that renders only the road category's **non-line** layers (for example pedestrian-area fills). Nothing the map shows goes missing. If the pass is empty, it's skipped. When **Roads** is unchecked, roads stay in their normal raster `Road` picture pass (our call), the Roads grouping radio is disabled, and road controls are omitted from `Map Controls`.
   - The road labels picture is kept.
 - **Attribution:** follows the existing attribution option. When it's on, it's its own top picture layer.
 - **Road shape layers:**
@@ -120,7 +129,7 @@ Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
     - Unnamed segments go into one layer per `(category, level)`.
     - Hidden road categories are left out (hidden means the category's geometry visibility is off).
   - **Stacking:** all tunnel layers at the bottom of the road stack, then surface, then bridges on top, so bridges cover the roads they cross, as on the map. Within each level, categories keep the style's order.
-  - **Tunnel and bridge styling:** use the matching `tunnel_*` or `bridge_*` layers' color and width. If a category has no such layer, fall back to its surface style.
+  - **Tunnel and bridge styling (our call):** use the matching `tunnel_*` or `bridge_*` layers' base width, dashes, and opacity (falling back to surface if missing), while sharing the category's `Map Controls` color, outline, and `width %` controls so recoloring a road type updates surface, bridges, and tunnels together.
   - **Name format:** `<Category label> – <name>[ (tunnel)| (bridge)]`, with unnamed layers as `<Category label> – unnamed[ (tunnel)| (bridge)]`.
     - `<name>` is built like the map's road labels: `name:latin + " " + name:nonlatin` when a non-Latin name exists, otherwise `name_en`, otherwise `name`. Example: `Arterial – Tahrir Street شارع التحرير (bridge)`.
     - *Our call:* the user hasn't picked a naming option; this matches the map.
@@ -147,11 +156,12 @@ Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
   - Trim Paths sits above all strokes, so dashed lines still draw on.
   - Map Controls get no dash controls; artists edit Dashes directly.
 
-- **Colors and widths:**
-  - Evaluated from the current style for the category's **surface** line layers (not `tunnel_*` or `bridge_*`).
+- **Colors and widths (our call, resolving surface vs tunnel/bridge):**
+  - Surface road colors and widths are evaluated from the category's **surface** line layers (`not tunnel_* or bridge_*`).
+  - Tunnel and bridge shape layers evaluate their own matching `tunnel_*` or `bridge_*` base widths (falling back to the category's surface width if no `tunnel_*`/`bridge_*` layer exists), so tunnels and bridges keep accurate widths and stack below/above surface roads while sharing one color/outline/width-% control per road category on `Map Controls`.
   - Evaluated at the zoom the chunk map renders at (`plan.zoom − log2(factor)`), then multiplied by the export/view factor that the chunk renderer applies as `pixelRatio`, so strokes match the pictures. *(Builder note: `scaleStyleForExport` is no longer on the export path.)*
   - Width-scale metadata (`map-maker:width-scale`) is already baked into `line-width`.
-  - When a category's surface layers disagree (several layers, or a data-driven expression), use the first visible surface layer's value.
+  - When a category's layers for a level disagree (several layers, or a data-driven expression), use the first visible matching layer's value.
   - Builder's call: a small evaluator for literals, `interpolate`/`step` on `["zoom"]`, and color strings. Anything else falls back to the first literal output found, or a neutral grey and 1 px.
 
 ### Artist features
@@ -160,7 +170,7 @@ Size:     [4K ▾]   (same crop, size, ratio and attribution options as today)
 ```
 Delivery: [1920 × 1080 ▾]   (1080p, 4K UHD, Vertical 1080 × 1920, Vertical 2160 × 3840, Same as map, Custom)
 Include:  ☑ Roads   ☐ Borders   ☐ Rivers   ☐ Rail
-          ☑ Place names as text   ☑ Location markers
+          ☑ Place names as text   ☑ Location markers   ☑ Drawings
 ```
 
 **1. Main comp and Map precomp**
@@ -176,7 +186,7 @@ Include:  ☑ Roads   ☐ Borders   ☐ Rivers   ☐ Rail
 
 **2. Map Controls**
 - A null named `Map Controls` at the top of the Map precomp, carrying Effect Controls:
-  - **Per road category and level present:** `<Type> color`, `<Type> outline` (Color Controls) and `<Type> width %` (Slider, 100).
+  - **Per road category present (our call):** `<Category> color`, `<Category> outline` (Color Controls) and `<Category> width %` (Slider, 100) — shared across surface, bridge, and tunnel layers of that category (keeping `Map Controls` compact at ~21 road controls max instead of ~63, while each level keeps its own baked base width).
   - **The same for each enabled extra line feature.**
   - **`Draw-on %`:** a slider, default 100.
   - **`Stagger %`:** a slider, default 0 (feature 7).
@@ -206,7 +216,7 @@ Include:  ☑ Roads   ☐ Borders   ☐ Rivers   ☐ Rail
 - **Position:** the label's anchor point.
 - **Styling:** font size, color, and halo (shown as a stroke behind the fill), from the style at the render zoom × export factor.
 - **Font:** the style's first font mapped to an installed font, `Noto Sans` → `Arial` as the fallback. This is the builder's call; the `result.json` lists missing fonts.
-- **Arrangement:** one text layer per label, in a project folder `Labels`.
+- **Arrangement:** one text layer per label directly in the `<Name> Map` timeline at the label stack position (our call: AE text layers live in comps, not Project panel folders).
 - **No duplicates:** on the converted layers only the **text** is hidden in the label picture passes (the existing per-property text and icon visibility in `styleMap.ts`). Icons such as capital dots stay in the picture, and names don't appear twice.
 
 **5. Borders, rivers and rail (optional)**
@@ -221,20 +231,66 @@ Include:  ☑ Roads   ☐ Borders   ☐ Rivers   ☐ Rail
 **6. Location markers**
 - **Where:** null layers in the **main comp**, each parented to the Map precomp layer and placed at its point. They follow the map when the artist moves or scales it, and can parent pins and callouts or serve as a camera target.
 - **Which:**
-  - `Origin – <place>`: the searched place, when it's in the crop.
+  - `Origin – <place>`: the searched place, when it's in the crop. *(Requires storing the last picked `PlaceResult` in store from `PlaceSearch.tsx`.)*
   - One marker per text label from feature 4, named after the label.
+  - One marker per visible user pin/marker drawing (when both Drawings and Location markers are checked), named after the drawing's display name.
   - Markers are shy, so the timeline stays readable until the artist reveals them.
 
 **7. Stagger:** the `Stagger %` control above. At 0 everything draws together; at 100 the farthest streets start only once the nearest ones are drawn.
 
-### Room for drawings (next project)
+### Drawings and markers (Milestone 2)
 
-- `MAP_MAKER_DATA` gets an `overlays` array, which is empty for now.
-- `build.jsx` keeps its shape-group, stroke, fill and text builders as reusable functions, so drawn lines, shapes, polygons and text can become AE layers later without restructuring.
-- The picture-pass pipeline keeps a hook for an "Overlays" picture layer.
-- **The user-approved Route tool** belongs to the drawing project:
-  - Click A → B (→ C…), and Map Maker finds a path along the roads with no outside service, using a road graph built from the same collected and joined road data as this export. Keep that code reusable: a graph of segments with snapped nodes.
-  - In AE a route is one shape layer ordered exactly A → B, with its own Trim Paths.
+When **Drawings** is checked and visible drawings exist:
+- **Unchecking Drawings (our call):** omits user drawings from the AE export completely (so artists can export a clean map without hiding drawings in the UI). Unchecking map features (`Roads`, `Borders`, `Rivers`, `Rail`, `Place names`) keeps them as raster PNG picture layers instead.
+- **No duplicates:** drawing layers are **excluded** from all map picture passes (just as road lines are excluded).
+- **Stacking:** placed in the **Map precomp** above all map picture/vector/text layers, in the exact bottom→top order of Map Maker's Drawings list (so the first drawing in the UI list is the topmost layer in AE).
+- **Scale:** every stroke width, font size, dash length, shadow offset/blur, and marker logical pixel is multiplied by the export's `drawingScale` (`sizeScale * factor`, matching preview/PNG/PSD exports). Coordinates use `lngLatToWorldPx(lng, lat, plan.zoom)` minus the crop's top-left world pixel.
+- **Independent styling (our call):** drawings and routes keep their own baked colors, widths, opacities, and Trim Paths — they are **not** linked to the road `Map Controls` layer, so animating map roads doesn't hijack a hero route or callout.
+- **Drawings outside the crop:** drawings whose bounds (including reach margin) don't intersect the crop are skipped.
+
+#### The 8 drawing kinds
+
+1. **`line`:** AE Shape layer (position `[0, 0]`) with an open Bezier path directly from `points` + `curves` (`inTangents`/`outTangents` relative to each vertex in comp px — no flattening). Round cap & join, `color`, `width`, `opacity`, AE stroke Dashes for `dashed` (`[2, 2] * width`) and `dotted` (`[0.1, 2] * width`), and **Trim Paths** (Start 0% / End 100%). When `arrow` is true, an arrowhead triangle shape group sits at the end point rotated to the final tangent bearing.
+2. **`route`:** AE Shape layer ordered strictly A → B with **Trim Paths** (Start 0% / End 100%, Trim Multiple Shapes = Simultaneously). Routed legs (`leg.routed === true`) use the main stroke style; unrouted gap legs (`leg.routed === false`) sit in a dashed stroke group (`[2, 2] * width`), matching Map Maker. Optional arrowhead at the final stop.
+3. **`polygon`:** AE Shape layer with a closed Bezier path from `points` + `curves`, AE Fill (`fillColor`, `fillOpacity`), and AE Stroke (`strokeColor`, `strokeWidth`, dashes when `strokeWidth > 0`).
+4. **`rectangle`:** AE Shape layer positioned at the rectangle's comp-pixel center, rotated by `rotation ?? 0` degrees clockwise, with a parametric `ADBE Vector Shape - Rect` (`width`, `height`), Fill, and Stroke.
+5. **`circle`:** AE Shape layer positioned at `center` in comp pixels, rotated by `rotation ?? 0` degrees clockwise, with a parametric `ADBE Vector Shape - Ellipse` (`[2 * rxPx, 2 * ryPx]`), Fill, and Stroke.
+6. **`text`:** AE Text layer at `at` (comp px), rotated by `rotation`, with font mapped from `regular`/`bold`/`italic` (`Noto Sans` → `Arial` fallback), `size`, `color`, `uppercase` applied, `tracking` from `letterSpacing`, `opacity`, and halo via AE text stroke (`applyStroke`, `strokeOverFill = false`, `strokeWidth = 2 * haloWidth`). Optional `shadow` adds an AE `ADBE Drop Shadow` effect. Optional `background` (`box` or `tape`) adds a linked shape layer directly beneath the text layer sized to the text bounds (parametric rounded/rect fill in `backgroundColor`, slightly tilted for `tape` matching Map Maker).
+7. **`curvedText`:** AE Text layer with an open Bezier Mask (`Mask 1`) built from `points` + `curves` (reversed if drawn right-to-left, matching `curvedText.ts:65`) and AE Text **Path Options** (`Path = Mask 1`, `Perpendicular To Path = true`, centered alignment), plus the same text styling/halo/shadow as `text`.
+8. **`pin` (Classic & 12 designed markers):**
+   - **Project organization:** each marker precomp is stored in a Project panel folder `Markers` (inside `Map Maker – <Name>` when adding to an open project). User photos/logos and emoji fallback PNGs are written to `images/markers/<id>-<role>.png` and imported into `Images/Markers`.
+   - **Placement:** every marker except `spotlight` becomes an **AE precomp** sized to its layout bounds (with safe padding for shadows/glows), placed in the **Map precomp** at its exact map pixel `[x, y]`, with its precomp layer `anchorPoint = [anchorX, anchorY]` (the exact pin/dot spot) and **`collapseTransformation = true`** so vector shapes stay sharp on push-ins. Layer opacity = `style.opacity * 100`.
+   - **Lucide SVG icons (`icons.ts`):** parsed in TypeScript (`M/L/H/V/C/S/Q/A/Z`, converting elliptical arcs `A` to cubic Beziers) into exact AE `Shape` sub-paths (`vertices`, `inTangents`, `outTangents`, `closed`) with round cap/join and scaled stroke width `2 * iconScale`.
+   - **Marker text:** native AE Text layers inside the precomp using `MARKER_FONTS` mapped to installed Windows fonts (all 7 `MARKER_FONTS` — Segoe UI, Bahnschrift, Arial, Georgia, Trebuchet MS, Impact, Consolas — are standard Windows fonts), with `uppercase`, `tracking`, and RTL base direction noted where applicable.
+   - **Photos & logos:** decoded from `photo.src` data URLs in the export pipeline and written as PNGs under `images/markers/`. Placed as footage layers inside the marker precomp, scaled/panned to match `photo.zoom`, `photo.x`, `photo.y` (`cover` for photos, `contain` for `logoBadge`), and clipped with a Track Matte or Mask matching the marker's frame shape.
+   - **Per-design layer breakdown:**
+     - **Classic (`marker: null`):** vector shape layer for `pin` / `dot` / `ring` / `square` / `star` (`style.color`) + optional editable AE text layer (`right` or `above`).
+     - **`photoCircle`:** masked photo footage (or placeholder shape) + circular ring shape (`style.color`, `ringWidth`) + optional Drop Shadow + optional editable AE text layer (`below` or `right`).
+     - **`pulseCallout`:** dot & ring shape layers (optional glow via `ADBE Glo2` / blurred duplicate ring) + leader line shape layer (`elbow` or `straight`) with **Trim Paths** (and optional arrowhead) + parametric rounded-rect card shape (`style.color`, `radius`) + editable AE text layer.
+     - **`iconBadge`:** badge shape (`circle` / `rounded` / `hexagon`, `style.color`, border stroke, optional Drop Shadow) + Lucide SVG vector icon layer (`iconColor`).
+     - **`iconPill`:** parametric pill/box/tag shape (plus tail path if `tail`, `style.color`, outline stroke) + optional Lucide icon vector layer + editable AE text layer.
+     - **`photoPin`:** optional blurred ground-shadow ellipse + teardrop pin vector shape (`style.color`) + masked photo footage or Lucide icon vector layer + optional editable AE text layer.
+     - **`numberedStop`:** badge shape (`circle` / `rounded` / `hexagon`, `style.color`) + editable AE text layer for the number/letter (computed via `stopTexts(drawings)` so auto-numbers match Map Maker) + optional editable label AE text layer with Drop Shadow.
+     - **`glassChip`:** parametric rounded-rect backdrop (`tint`, `tintOpacity`) + optional glow + colored dot & halo shapes (`style.color`) + editable title & subtitle AE text layers.
+     - **`infoCard`:** parametric card rounded-rect + tail (light/dark theme fill + `style.color` accent border) + optional masked photo footage header + anchor dot shape (`style.color`) + editable title & detail AE text layers.
+     - **`flag`:** pole line shape with **Trim Paths** + swallowtail/straight banner shape (`style.color`) + editable AE text layer.
+     - **`logoBadge`:** tile shape (`circle` / `rounded` / `square`, `style.color`, optional tail) + linked logo footage fitted with `contain`; when no image is set and `emoji` is non-empty, render the single emoji glyph to a crisp PNG (`images/markers/<id>-emoji.png`) at export scale and import it as a centered footage layer (our call: AE's Windows text engine does not render color emoji reliably).
+     - **`pulseDot`:** center dot shape + 1–3 concentric ring shape layers (each on its own layer for easy radial pulse animation) + optional glow.
+     - **`spotlight` (placed directly in the Map precomp, not a tiny precomp):** (1) full-comp solid/rect shape in black at `dim * 100%` opacity with a circular Subtract mask centered at `at` with radius `radiusPx`, (2) circular ring shape layer (`style.color`, `ringWidth`, dashed when `ring === 'dashed'`, with **Trim Paths**), (3) optional editable AE text layer at the spot.
+
+#### `MAP_MAKER_DATA.overlays` & thin ES3 `build.jsx`
+
+`MAP_MAKER_DATA` carries an `overlays` array of pre-resolved comp-pixel layer/precomp descriptors built in TypeScript (`src/renderer/src/lib/ae/overlayExport.ts`), using a small set of generic AE primitives executed by `build.jsx`:
+- `shape` (one or more Bezier paths or parametric rects/ellipses, fills, strokes, dashes, optional Trim Paths, optional Drop Shadow / Glow / Gaussian Blur, optional masks)
+- `text` (plain or mask-path curved text, font, size, color, stroke halo, tracking, justification, optional Drop Shadow)
+- `footage` (file relative to export folder, position, scale, anchor, opacity, optional clip mask)
+- `precomp` (comp name, width, height, anchor, position, opacity, `collapseTransformation: true`, child layers using the same primitives)
+
+### Delivery phasing
+
+The design is built in two sequential milestones on the AE export feature so each milestone ships a working, verifiable result:
+1. **Milestone 1 — Core Map AE Export:** AE detection/runner, Cairo road-joining & closed-AE launch checks (Risks 1–2), vector roads/borders/rivers/rail, non-line picture masking, `Map Controls`, Main comp + Map precomp, place-name text layers, shy location nulls, ExportDialog UI.
+2. **Milestone 2 — Drawings & 12 Native Marker Precomps:** SVG path → AE Bezier converter, all 8 drawing kinds, Classic pin + all 12 designed markers (precomps + `spotlight` + photo/logo/emoji PNGs), `Drawings` checkbox & shy marker nulls, verified live in After Effects.
 
 ### Collecting roads (renderer)
 
@@ -279,6 +335,7 @@ Include:  ☑ Roads   ☐ Borders   ☐ Rivers   ☐ Rail
 2. **Launching AE from closed with `-s`:** untested. If it fails, fall back to starting AE, waiting for its process window, then sending `-s`. Test early on this machine.
 3. **Layer count (per-street mode only):** a 16K crop of a dense city could produce thousands of named roads. Measure build time on the Cairo crop. If it goes past about 60 s, the builder may merge named roads shorter than 20 px into their category's unnamed layer, and must say so in the dialog.
 4. **Expression load:** thousands of expression-driven strokes may make AE preview sluggish. Measure on the Cairo crop. If it's too slow, the builder may bake values when the user turns off a new dialog option, "Link styles to Map Controls" (default on).
+5. **RTL text & fonts in AE:** After Effects uses the South Asian & Middle Eastern text engine for Arabic/Hebrew (default in AE 2027, though user prefs can override it); ExtendScript `TextDocument` writes UTF-8 strings directly, and font PostScript names must map cleanly from CSS family + weight (e.g. `Segoe UI` bold → `SegoeUI-Bold`, fallback `ArialMT` / `Arial-BoldMT`) with missing fonts reported in `result.json`. Color emoji in `logoBadge` avoids AE's text engine via a crisp PNG glyph file.
 
 ## Left to the builder
 
