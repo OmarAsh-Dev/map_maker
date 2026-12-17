@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import '@testing-library/jest-dom/vitest'
+
+const { shrinkImageMock } = vi.hoisted(() => ({
+  shrinkImageMock: vi.fn(async () => 'data:image/png;base64,AA'),
+}))
+vi.mock('../../lib/markers/photo', () => ({ shrinkImage: shrinkImageMock }))
+
+import DrawingStylePanel from './DrawingStylePanel'
+import { useDrawingStore } from '../../stores/drawingStore'
+import { DEFAULT_PIN_STYLE, type PinDrawing } from '../../lib/drawings/model'
+import { pinDrawing } from '../../lib/drawings/testFactories'
+import { MARKER_DEFAULTS } from '../../lib/markers/model'
+
+const s = () => useDrawingStore.getState()
+
+beforeEach(() => {
+  useDrawingStore.setState(useDrawingStore.getInitialState(), true)
+  shrinkImageMock.mockReset().mockResolvedValue('data:image/png;base64,AA')
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+function selectPin(marker: NonNullable<PinDrawing['style']['marker']>, extra: Partial<PinDrawing> = {}) {
+  const pin = pinDrawing({
+    id: 'm1',
+    label: 'Najm',
+    ...extra,
+    style: { ...DEFAULT_PIN_STYLE, ...(extra.style ?? {}), marker },
+  })
+  s().add(pin)
+  s().select('m1')
+  return pin
+}
+
+describe('MarkerFields', () => {
+  it('shows pulse callout fields and sets cardSide to ne when North-east is picked', async () => {
+    const user = userEvent.setup()
+    selectPin({ ...MARKER_DEFAULTS.pulseCallout, cardSide: 's' })
+    render(<DrawingStylePanel />)
+
+    for (const label of ['Leader', 'Card side', 'Card color', 'Corner radius', 'Glow', 'Arrow', 'Font', 'Size', 'Opacity']) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument()
+    }
+
+    await user.selectOptions(screen.getByLabelText('Card side'), 'North-east')
+    const updated = (s().drawings[0] as PinDrawing).style.marker
+    expect(updated?.design === 'pulseCallout' && updated.cardSide).toBe('ne')
+  })
+
+  it('filters the icon picker by query and updates the icon when clicked', async () => {
+    const user = userEvent.setup()
+    selectPin(MARKER_DEFAULTS.iconBadge)
+    render(<DrawingStylePanel />)
+
+    const search = screen.getByRole('searchbox', { name: 'Search icons' })
+    await user.type(search, 'caf')
+    const cafeBtn = screen.getByRole('button', { name: 'Café' })
+    expect(cafeBtn).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Hotel' })).toBeNull()
+
+    await user.click(cafeBtn)
+    const updated = (s().drawings[0] as PinDrawing).style.marker
+    expect(updated?.design === 'iconBadge' && updated.icon).toBe('cafe')
+  })
+
+  it('chooses and shrinks a photo in one undo step', async () => {
+    const user = userEvent.setup()
+    const chooseMarkerImage = vi.fn(async () => ({ name: 'photo.png', mime: 'image/png', base64: 'RAW' }))
+    ;(window as unknown as { api: unknown }).api = { chooseMarkerImage }
+    selectPin(MARKER_DEFAULTS.photoCircle)
+    const pastBefore = s().past.length
+    render(<DrawingStylePanel />)
+
+    await user.click(screen.getByRole('button', { name: 'Choose image…' }))
+    await waitFor(() => {
+      const m = (s().drawings[0] as PinDrawing).style.marker
+      expect(m?.design === 'photoCircle' && m.photo?.src).toBe('data:image/png;base64,AA')
+    })
+    expect(chooseMarkerImage).toHaveBeenCalledTimes(1)
+    expect(shrinkImageMock).toHaveBeenCalledWith({ name: 'photo.png', mime: 'image/png', base64: 'RAW' })
+    expect(s().past).toHaveLength(pastBefore + 1)
+
+    s().undo()
+    const undone = (s().drawings[0] as PinDrawing).style.marker
+    expect(undone?.design === 'photoCircle' && undone.photo).toBeNull()
+  })
+
+  it('switches a numbered stop from Automatic to a custom value', async () => {
+    const user = userEvent.setup()
+    selectPin(MARKER_DEFAULTS.numberedStop)
+    render(<DrawingStylePanel />)
+
+    await user.click(screen.getByLabelText('Automatic'))
+    const valueInput = screen.getByLabelText('Stop value')
+    await user.clear(valueInput)
+    await user.type(valueInput, '7')
+    const updated = (s().drawings[0] as PinDrawing).style.marker
+    expect(updated?.design === 'numberedStop' && updated.number).toEqual({ auto: false, value: '7' })
+  })
+})

@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import { useDrawingStore } from '../../stores/drawingStore'
 import type { AreaStyle, Dash, Drawing, FontWeight, LabelPosition, PinShape, StrokeStyle, TextBackground, TextStyle } from '../../lib/drawings/model'
 import { CITY_PRESET, DEFAULT_SHADOW, TEXT_PRESETS } from '../../lib/drawings/presets'
+import MarkerFields from './MarkerFields'
+import MarkerGallery from './MarkerGallery'
 
 /**
  * One undo step per gesture: the first change after focus or pointer-down
@@ -28,7 +30,7 @@ export function useGesture() {
   return { apply, applyMany, gestureProps: { onPointerDown: end, onPointerUp: end, onFocus: end, onBlur: end } }
 }
 
-function Row({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {
+export function Row({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-2">
       <label htmlFor={htmlFor} className="text-sm text-ui-ink">{label}</label>
@@ -37,17 +39,18 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor: string; chi
   )
 }
 
-function fieldId(label: string): string {
+export function fieldId(label: string): string {
   return `drawing-${label.toLowerCase().replace(/\s+/g, '-')}`
 }
 
 interface ColorProps { label: string; value: string; onChange: (value: string) => void }
-function ColorInput({ label, value, onChange }: ColorProps) {
+export function ColorInput({ label, value, onChange }: ColorProps) {
   const gesture = useGesture()
   const id = fieldId(label)
+  const hex6 = value.startsWith('#') && value.length > 7 ? value.slice(0, 7) : value
   return (
     <Row label={label} htmlFor={id}>
-      <input id={id} type="color" value={value} {...gesture.gestureProps}
+      <input id={id} type="color" value={hex6} {...gesture.gestureProps}
         onChange={(event) => onChange(event.target.value)}
         className="h-6 w-9 cursor-pointer rounded border border-ui-edge bg-ui-field p-0.5" />
     </Row>
@@ -77,7 +80,7 @@ function RangeInput({ label, value, min, max, step, format, onChange, gesturePro
 }
 
 interface SelectProps<T extends string> { label: string; value: T; options: [T, string][]; onChange: (value: T) => void }
-function SelectInput<T extends string>({ label, value, options, onChange }: SelectProps<T>) {
+export function SelectInput<T extends string>({ label, value, options, onChange }: SelectProps<T>) {
   const id = fieldId(label)
   return (
     <Row label={label} htmlFor={id}>
@@ -101,7 +104,7 @@ const POSITION_OPTIONS: [LabelPosition, string][] = [['right', 'Right'], ['above
 const em = (value: number) => `${value} em`
 const degrees = (value: number) => `${value}°`
 
-function Checkbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+export function Checkbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
     <Row label={label} htmlFor={fieldId(label)}>
       <input id={fieldId(label)} type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
@@ -124,7 +127,7 @@ function Presets({ names, onPick }: { names: string[]; onPick: (name: string) =>
 }
 
 /** A slider bound to one numeric style key, with its own undo gesture. */
-function Slider(props: Omit<RangeProps, 'gestureProps' | 'onChange'> & { onValue: (apply: (patch: Partial<Drawing>) => void, value: number) => void; id: string }) {
+export function Slider(props: Omit<RangeProps, 'gestureProps' | 'onChange'> & { onValue: (apply: (patch: Partial<Drawing>) => void, value: number) => void; id: string }) {
   const gesture = useGesture()
   const { onValue, id, ...range } = props
   return <RangeInput {...range} gestureProps={gesture.gestureProps}
@@ -238,7 +241,7 @@ function AreaFields({ drawing, style }: { drawing: Drawing; style: AreaStyle }) 
   )
 }
 
-function TextContent({ drawing, field, label }: { drawing: Drawing; field: 'text' | 'label'; label: string }) {
+export function TextContent({ drawing, field, label }: { drawing: Drawing; field: 'text' | 'label'; label: string }) {
   const gesture = useGesture()
   const id = fieldId(label)
   const value = (drawing as unknown as Record<string, string>)[field]
@@ -294,18 +297,25 @@ export default function DrawingStylePanel() {
       const { style } = drawing
       fields = (
         <>
-          <Presets names={['City']} onPick={() => setStyle(CITY_PRESET)} />
-          <SelectInput label="Shape" value={style.shape} options={SHAPE_OPTIONS}
-            onChange={(shape) => setStyle({ ...style, shape })} />
-          <ColorInput label="Color" value={style.color}
-            onChange={(color) => setStyle({ ...style, color }, (patch) => pinColor.apply(drawing.id, patch))} />
-          <Slider id={drawing.id} label="Size" value={style.size} min={0.5} max={4} step={0.1} format={times}
-            onValue={(apply, size) => setStyle({ ...style, size }, apply)} />
-          <TextContent drawing={drawing} field="label" label="Label" />
-          <SelectInput label="Label position" value={style.labelPosition} options={POSITION_OPTIONS}
-            onChange={(labelPosition) => setStyle({ ...style, labelPosition })} />
-          <TextStyleFields id={drawing.id} style={style.label} prefix="Label"
-            setStyle={(label, apply) => setStyle({ ...style, label }, apply)} />
+          <MarkerGallery drawing={drawing} />
+          {style.marker === null ? (
+            <>
+              <Presets names={['City']} onPick={() => setStyle(CITY_PRESET)} />
+              <SelectInput label="Shape" value={style.shape} options={SHAPE_OPTIONS}
+                onChange={(shape) => setStyle({ ...style, shape })} />
+              <ColorInput label="Color" value={style.color}
+                onChange={(color) => setStyle({ ...style, color }, (patch) => pinColor.apply(drawing.id, patch))} />
+              <Slider id={drawing.id} label="Size" value={style.size} min={0.5} max={4} step={0.1} format={times}
+                onValue={(apply, size) => setStyle({ ...style, size }, apply)} />
+              <TextContent drawing={drawing} field="label" label="Label" />
+              <SelectInput label="Label position" value={style.labelPosition} options={POSITION_OPTIONS}
+                onChange={(labelPosition) => setStyle({ ...style, labelPosition })} />
+              <TextStyleFields id={drawing.id} style={style.label} prefix="Label"
+                setStyle={(label, apply) => setStyle({ ...style, label }, apply)} />
+            </>
+          ) : (
+            <MarkerFields drawing={drawing} />
+          )}
         </>
       )
       break
