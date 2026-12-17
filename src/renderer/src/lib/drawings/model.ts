@@ -293,3 +293,12 @@ export function normalizeDrawings(value: unknown): Drawing[] {
   }
   return (value as Drawing[]).map(withDefaults)
 }
+
+/** Bezier handles of one point, as absolute positions. */
+export interface CurveHandles {
+  in: LngLat
+  out: LngLat
+}
+
+/** Parallel to a path's points; null means a corner (no handles). */
+export type PointCurves = (CurveHandles | null)[]
