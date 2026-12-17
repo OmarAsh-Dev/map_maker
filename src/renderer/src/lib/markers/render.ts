@@ -104,17 +104,25 @@ export function formatText(raw: string, text: MarkerText): string {
   return text.uppercase ? raw.toLocaleUpperCase() : raw
 }
 
+let graphemeSegmenter: Intl.Segmenter | null = null
+
+function splitGraphemes(text: string): string[] {
+  if (typeof Intl === 'undefined' || typeof Intl.Segmenter !== 'function') return Array.from(text)
+  graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  return Array.from(graphemeSegmenter.segment(text), (s) => s.segment)
+}
+
 export function fitText(ctx: MarkerContext, text: string, maxPx: number): string {
   if (!text || ctx.measureText(text).width <= maxPx) return text
-  const chars = Array.from(text)
+  const clusters = splitGraphemes(text)
   let lo = 0
-  let hi = chars.length
+  let hi = clusters.length
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2)
-    if (ctx.measureText(chars.slice(0, mid).join('') + '…').width <= maxPx) lo = mid
+    if (ctx.measureText(clusters.slice(0, mid).join('') + '…').width <= maxPx) lo = mid
     else hi = mid - 1
   }
-  const cut = chars.slice(0, lo).join('').trimEnd() + '…'
+  const cut = clusters.slice(0, lo).join('').trimEnd() + '…'
   return ctx.measureText(cut).width <= maxPx ? cut : ''
 }
 

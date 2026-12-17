@@ -31,6 +31,27 @@ describe('marker renderer', () => {
     expect(fitText(ctx, 'short', MAX_TEXT_PX)).toBe('short')
   })
 
+  it('cuts long Arabic text with harakat on grapheme boundaries and never leaves a split cluster', () => {
+    const ctx = recordingContext()
+    const arabic = 'فُنْدُقُ الدَّهْرَةِ السَّاحِلِيَّةِ '.repeat(8)
+    const fitted = fitText(ctx, arabic, MAX_TEXT_PX)
+    expect(fitted.endsWith('…')).toBe(true)
+    expect(ctx.measureText(fitted).width).toBeLessThanOrEqual(MAX_TEXT_PX)
+
+    for (let maxPx = 40; maxPx <= 200; maxPx += 4) {
+      const cut = fitText(ctx, arabic, maxPx)
+      expect(cut.endsWith('…')).toBe(true)
+      expect(ctx.measureText(cut).width).toBeLessThanOrEqual(maxPx)
+      const body = cut.slice(0, -1)
+      expect(arabic.startsWith(body)).toBe(true)
+      // Must never cut right before a combining mark (splitting base + haraka or shadda + fatha)
+      const nextChar = arabic.slice(body.length)
+      expect(/^\p{M}/u.test(nextChar)).toBe(false)
+      // Must never end in a lone combining mark
+      expect(/(?:^|\s)\p{M}+$/u.test(body)).toBe(false)
+    }
+  })
+
   it('formats cssFont for bold and regular weights at any scale', () => {
     expect(cssFont(MARKER_DEFAULTS.iconPill.text, 1)).toBe('bold 14px "Segoe UI"')
     expect(cssFont({ ...MARKER_DEFAULTS.iconPill.text, weight: 'regular', font: 'Georgia', size: 12 }, 2)).toBe('24px "Georgia"')
