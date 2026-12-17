@@ -238,13 +238,16 @@ function openStylePanel() {
 const stop = (event: SyntheticEvent) => event.stopPropagation()
 
 /**
- * A floating bar of the most used style settings, above the selected drawings (Select tool only).
+ * A floating bar of the most used style settings, above the selected drawings (Select tool only; hidden
+ * while dragging, in crop mode and while text is typed on the map).
  * detailScale: how much the map container is enlarged for the preview detail level (2 ** level).
  */
 export default function StyleBar({ detailScale = 1 }: { detailScale?: number }) {
   const map = useExportStore((state) => state.mapInstance) as MaplibreMap | null
+  const cropMode = useExportStore((state) => state.cropMode)
   const tool = useDrawingStore((state) => state.tool)
   const dragging = useDrawingStore((state) => state.dragging)
+  const editingText = useDrawingStore((state) => state.editingTextId !== null)
   const drawings = useDrawingStore((state) => state.drawings)
   const selectedIds = useDrawingStore((state) => state.selectedIds)
   const [, rerender] = useReducer((n: number) => n + 1, 0)
@@ -268,7 +271,8 @@ export default function StyleBar({ detailScale = 1 }: { detailScale?: number }) 
   })
 
   const selected = drawings.filter((d) => selectedIds.includes(d.id))
-  if (!map || tool !== 'select' || dragging || selected.length === 0) return null
+  // Never over the crop rectangle or the words being typed.
+  if (!map || tool !== 'select' || dragging || cropMode || editingText || selected.length === 0) return null
 
   const rect = unionScreenRect(map, selected)
   const top = rect.y / detailScale

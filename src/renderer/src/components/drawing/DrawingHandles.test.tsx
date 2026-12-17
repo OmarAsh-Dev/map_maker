@@ -119,6 +119,29 @@ describe('multi-select', () => {
     expect(s().drawings[1]).toMatchObject({ at: [31.02, 30] })
   })
 
+  it('a click with a little jitter selects without moving, adding an undo step or changing the file', () => {
+    s().replaceAll([pinDrawing({ id: 'a', at: [31, 30] }), pinDrawing({ id: 'b', at: [31.02, 30] })])
+    s().select('a')
+    const past = s().past.length
+    render(<DrawingHandles detailScale={2} />)
+    hitDrawing('b')
+    act(() => {
+      map.fire('mousedown', 0, 0)
+      map.fire('mousemove', 2, 1)
+      map.fire('mousemove', 5, 0)
+      map.fire('mouseup', 5, 0)
+      map.fire('click', 5, 0)
+    })
+    expect(s().selectedIds).toEqual(['b'])
+    expect(s().drawings[1]).toMatchObject({ at: [31.02, 30] })
+    expect(s().past).toHaveLength(past)
+    expect(s().isDirty()).toBe(false)
+    // Past 3 screen px (6 map px at detail scale 2) the press becomes a move, from the press point.
+    act(() => { map.fire('mousedown', 0, 0); map.fire('mousemove', 7, 0); map.fire('mouseup', 7, 0) })
+    expect((s().drawings[1] as { at: number[] }).at[0]).toBeCloseTo(31.0207, 9)
+    expect(s().past).toHaveLength(past + 1)
+  })
+
   it('Shift-pressing an unselected drawing adds it and moves the whole selection', () => {
     s().replaceAll([pinDrawing({ id: 'a', at: [31, 30] }), pinDrawing({ id: 'b', at: [31.02, 30] })])
     s().select('a')
@@ -336,6 +359,18 @@ describe('moving and reshaping', () => {
     expect(s().drawings[0]).toMatchObject({ points: [[31, 30], [31.01, 29.99]] })
     s().undo()
     expect(s().drawings[0]).toMatchObject({ points: [[31, 30], [31.01, 30]] })
+  })
+
+  it('resets the dragging flag when the dragged drawing goes away mid-drag', () => {
+    s().replaceAll([lineDrawing({ id: 'l', points: [[31, 30], [31.01, 30]] })])
+    s().select('l')
+    render(<DrawingHandles />)
+    const point = screen.getByLabelText('Point 2')
+    fireEvent.pointerDown(point, { clientX: 0, clientY: 0, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(point, { clientX: 50, clientY: 50, pointerId: 1 })
+    expect(s().dragging).toBe(true)
+    act(() => s().removeMany(['l']))
+    expect(s().dragging).toBe(false)
   })
 
   it('drags a curved text point', () => {

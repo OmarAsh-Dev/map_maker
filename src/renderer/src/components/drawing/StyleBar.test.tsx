@@ -170,13 +170,21 @@ describe('StyleBar', () => {
     panel.remove()
   })
 
-  it('hides while dragging, with another tool, or without a selection', () => {
+  it('hides while dragging, in crop mode, while editing text, with another tool, or without a selection', () => {
     load([lineDrawing({ id: 'l', points: [at(100, 200), at(300, 250)] })])
     render(<StyleBar />)
     expect(screen.queryByRole('toolbar')).toBeTruthy()
     act(() => s().setDragging(true))
     expect(screen.queryByRole('toolbar')).toBeNull()
     act(() => s().setDragging(false))
+    expect(screen.queryByRole('toolbar')).toBeTruthy()
+    act(() => useExportStore.setState({ cropMode: true }))
+    expect(screen.queryByRole('toolbar')).toBeNull()
+    act(() => useExportStore.setState({ cropMode: false }))
+    expect(screen.queryByRole('toolbar')).toBeTruthy()
+    act(() => s().editText('l'))
+    expect(screen.queryByRole('toolbar')).toBeNull()
+    act(() => s().editText(null))
     expect(screen.queryByRole('toolbar')).toBeTruthy()
     act(() => s().setTool('line'))
     expect(screen.queryByRole('toolbar')).toBeNull()
@@ -194,23 +202,29 @@ describe('StyleBar', () => {
 })
 
 describe('dragging flag', () => {
-  it('is set while a handle or the selection is dragged', () => {
+  it('is set once a handle or the selection is actually dragged, not on a press', () => {
     load([lineDrawing({ id: 'l', points: [at(100, 200), at(300, 250)] })])
     render(<DrawingHandles />)
     const point = screen.getByLabelText('Point 1')
     fireEvent.pointerDown(point, { clientX: 0, clientY: 0, button: 0, pointerId: 1 })
+    expect(s().dragging).toBe(false)
+    fireEvent.pointerMove(point, { clientX: 10, clientY: 0, pointerId: 1 })
     expect(s().dragging).toBe(true)
     fireEvent.pointerUp(point, { pointerId: 1 })
     expect(s().dragging).toBe(false)
 
     map.queryRenderedFeatures.mockReturnValue([{ layer: { id: 'map-maker-drawing:l:line' } }])
     act(() => map.fire('mousedown', 150, 220))
+    expect(s().dragging).toBe(false)
+    act(() => map.fire('mousemove', 160, 220))
     expect(s().dragging).toBe(true)
     act(() => map.fire('mouseup', 160, 220))
     expect(s().dragging).toBe(false)
 
     map.queryRenderedFeatures.mockReturnValue([])
     act(() => map.fire('mousedown', 500, 500))
+    expect(s().dragging).toBe(false)
+    act(() => map.fire('mousemove', 520, 520))
     expect(s().dragging).toBe(true)
     act(() => { window.dispatchEvent(new MouseEvent('mouseup')) })
     expect(s().dragging).toBe(false)

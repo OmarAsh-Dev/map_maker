@@ -22,6 +22,8 @@ const HANDLE_DIRS: HandleDir[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 /** The rotate handle sits this many screen px above the frame's top center (text: above its anchor). */
 const ROTATE_HANDLE_PX = 24
 const ROTATE_SNAP_DEG = 15
+/** A press on the map becomes a move or a selection box only once the pointer has gone this many screen px. */
+const DRAG_THRESHOLD_PX = 3
 
 interface MapPointerEvent {
   point: Point
@@ -139,9 +141,10 @@ type HandleDrag =
   | { kind: 'resize'; dir: HandleDir }
   | { kind: 'rotate' }
 
+/** press: where the press was (map points); nothing happens until the pointer is past the drag threshold. */
 type MapGesture =
-  | { kind: 'move'; start: LngLat; originals: Drawing[]; started: boolean }
-  | { kind: 'box'; start: Point; end: Point | null; additive: boolean }
+  | { kind: 'move'; press: Point; start: LngLat; originals: Drawing[]; started: boolean }
+  | { kind: 'box'; press: Point; start: Point; end: Point | null; additive: boolean; started: boolean }
 
 /** Selection, moving and reshaping with the Select tool, panning, plus Delete and undo keys. */
 export default function DrawingHandles({ detailScale = 1 }: { detailScale?: number }) {
@@ -163,6 +166,14 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
   useEditKeys(map, detailScale)
 
   useEffect(() => { setSelectedPoint(null) }, [selectedId])
+
+  // A handle drag whose drawing goes away (Delete or undo mid-drag) never gets its pointerup.
+  useEffect(() => () => {
+    if (!dragRef.current) return
+    dragRef.current = null
+    setRotating(false)
+    useDrawingStore.getState().setDragging(false)
+  }, [selectedId])
 
   // Delete or Backspace removes the selected point. Capture phase, so it runs before useEditKeys,
   // which skips the prevented event and so keeps the drawing. Pressing the map drops the point selection.
@@ -233,9 +244,8 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
       const { shiftKey, ctrlKey, metaKey } = event.originalEvent
       const additive = Boolean(shiftKey || ctrlKey || metaKey)
       addedByPress = null
-      store.setDragging(true)
       if (!id) {
-        gesture = { kind: 'box', start: event.point, end: null, additive }
+        gesture = { kind: 'box', press: event.point, start: event.point, end: null, additive, started: false }
         return
       }
       // Pressing an unselected drawing selects it (Shift or Ctrl: adds it), so the drag moves it.
@@ -245,19 +255,23 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
       }
       const moving = useDrawingStore.getState().selectedIds
       const originals = store.drawings.filter((d) => moving.includes(d.id))
-      gesture = { kind: 'move', start: [event.lngLat.lng, event.lngLat.lat], originals, started: false }
+      gesture = { kind: 'move', press: event.point, start: [event.lngLat.lng, event.lngLat.lat], originals, started: false }
     }
     function onMouseMove(event: MapPointerEvent) {
       if (!gesture) return
+      const store = useDrawingStore.getState()
+      if (!gesture.started) {
+        // A click with a little jitter only selects: no move, no undo step, no selection box.
+        const { press } = gesture
+        if (Math.hypot(event.point.x - press.x, event.point.y - press.y) <= DRAG_THRESHOLD_PX * detailScale) return
+        gesture.started = true
+        store.setDragging(true)
+        if (gesture.kind === 'move') store.checkpoint()
+      }
       if (gesture.kind === 'box') {
         gesture.end = event.point
         setSelectionBox(cornerBox(gesture.start, event.point))
         return
-      }
-      const store = useDrawingStore.getState()
-      if (!gesture.started) {
-        store.checkpoint()
-        gesture.started = true
       }
       // The pointer's delta in north-up map pixels, so a rotated view doesn't skew the move.
       const zoom = map!.getZoom()
@@ -288,7 +302,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
       if (gesture) useDrawingStore.getState().setDragging(false)
       setSelectionBox(null)
     }
-  }, [map, tool])
+  }, [map, tool, detailScale])
 
   // Hovering a drawing shows the move cursor (checked at most once per frame).
   useEffect(() => {
@@ -360,7 +374,6 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     event.preventDefault()
     ;(event.currentTarget as Element).setPointerCapture?.(event.pointerId)
     dragRef.current = { drag, original: selected!, started: false }
-    useDrawingStore.getState().setDragging(true)
     if (drag.kind === 'rotate') setRotating(true)
   }
 
@@ -370,6 +383,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     const store = useDrawingStore.getState()
     if (!state.started) {
       store.checkpoint()
+      store.setDragging(true)
       state.started = true
     }
     const { drag, original } = state
