@@ -45,6 +45,7 @@ export function fakeInteractionMap() {
     queryRenderedFeatures: vi.fn(() => [] as unknown[]),
     dragPan: { enable: vi.fn(), disable: vi.fn(), isEnabled: () => true },
     doubleClickZoom: { enable: vi.fn(), disable: vi.fn(), isEnabled: () => true },
+    boxZoom: { enable: vi.fn(), disable: vi.fn(), isEnabled: () => true },
     fire(type: string, x = 0, y = 0, extra: Record<string, unknown> = {}) {
       const event = {
         type,

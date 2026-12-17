@@ -36,6 +36,24 @@ describe('DrawingsPanel', () => {
     expect(screen.getAllByRole('option')[1].getAttribute('aria-selected')).toBe('true')
   })
 
+  it('shift-click in the list adds to the selection', async () => {
+    const user = userEvent.setup()
+    s().replaceAll([pinDrawing({ id: 'a', name: 'A' }), pinDrawing({ id: 'b', name: 'B' }), pinDrawing({ id: 'c', name: 'C' })])
+    render(<DrawingsPanel />)
+    await user.click(screen.getByText('A'))
+    await user.keyboard('{Shift>}')
+    await user.click(screen.getByText('C'))
+    await user.keyboard('{/Shift}')
+    expect(s().selectedIds).toEqual(['a', 'c'])
+    expect(screen.getAllByRole('option').map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'true'])
+    await user.keyboard('{Control>}')
+    await user.click(screen.getByText('A'))
+    await user.keyboard('{/Control}')
+    expect(s().selectedIds).toEqual(['c'])
+    await user.click(screen.getByText('B'))
+    expect(s().selectedIds).toEqual(['b'])
+  })
+
   it('renames on double-click and hides with the eye', async () => {
     const user = userEvent.setup()
     s().replaceAll([pinDrawing({ id: 'p', name: 'Pin 1' })])

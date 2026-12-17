@@ -53,7 +53,7 @@ describe('DrawingInteraction', () => {
     expect(line.curves?.[0]?.in[0]).toBeCloseTo(30.998, 9)
     expect(line.curves?.[0]?.in[1]).toBeCloseTo(30, 9)
     expect(s().past).toHaveLength(1)
-    expect(map.dragPan.disable).toHaveBeenCalled()
+    expect(map.dragPan.disable).not.toHaveBeenCalled()
   })
 
   it('preserves the incoming handle when Alt breaks symmetry on curved text', async () => {
@@ -338,7 +338,7 @@ describe('DrawingInteraction', () => {
 
   it('drags a rectangle, with Shift making a square', () => {
     setup('rectangle')
-    expect(map.dragPan.disable).toHaveBeenCalled()
+    expect(map.dragPan.disable).not.toHaveBeenCalled()
     act(() => {
       map.fire('mousedown', 0, 0)
       map.fire('mousemove', 100, 50, { shiftKey: true })

@@ -1,17 +1,19 @@
-import { useEffect, useReducer, useRef } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { Map as MaplibreMap } from 'maplibre-gl'
 import { computeDragRect } from '../../lib/cropGeometry'
 import type { HandleDir, Point, ScreenRect } from '../../lib/cropGeometry'
 import { rectToCircle, rectToCorners } from '../../lib/drawings/drafts'
-import { insertVertex, moveVertex, removeVertex, translateDrawing, vertexList } from '../../lib/drawings/edit'
+import { insertVertex, moveVertex, removeVertex, vertexList } from '../../lib/drawings/edit'
 import { metresPerDegree } from '../../lib/drawings/geometry'
 import { isTypingTarget } from '../../lib/drawings/keys'
 import { DRAWING_PREFIX } from '../../lib/drawings/layers'
+import { boxUnion, drawingBox, fromMapPx, toMapPx, translateByPx } from '../../lib/drawings/mapSpace'
 import type { Drawing, LngLat } from '../../lib/drawings/model'
 import { collectRoadLines, rerouteChanged } from '../../lib/drawings/routing'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
+import { isSpacePanning, usePanControls } from './usePanControls'
 
 const HIT_PADDING_PX = 6
 const HANDLE_DIRS: HandleDir[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
@@ -19,8 +21,10 @@ const HANDLE_DIRS: HandleDir[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 interface MapPointerEvent {
   point: Point
   lngLat: { lng: number; lat: number }
-  originalEvent: { button?: number }
+  originalEvent: { button?: number; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }
 }
+
+type MapBox = [[number, number], [number, number]]
 
 function drawingIdOfLayer(layerId: string): string | null {
   if (!layerId.startsWith(DRAWING_PREFIX)) return null
@@ -29,19 +33,37 @@ function drawingIdOfLayer(layerId: string): string | null {
   return cut > 0 ? rest.slice(0, cut) : null
 }
 
+/** The drawings rendered inside a box of map points, topmost first. */
+function drawingsIn(map: MaplibreMap, box: MapBox): string[] {
+  const layers = (map.getStyle()?.layers ?? []).map((layer) => layer.id).filter((id) => id.startsWith(DRAWING_PREFIX))
+  const hits = map.queryRenderedFeatures(box, layers.length > 0 ? { layers } : undefined)
+  const ids = hits.map((hit) => drawingIdOfLayer(hit.layer?.id ?? '')).filter((id): id is string => id !== null)
+  return [...new Set(ids)]
+}
+
 /** The topmost drawing within a few pixels of a map point. */
 function drawingAt(map: MaplibreMap, point: Point): string | null {
-  const layers = (map.getStyle()?.layers ?? []).map((layer) => layer.id).filter((id) => id.startsWith(DRAWING_PREFIX))
-  const box: [[number, number], [number, number]] = [
+  return drawingsIn(map, [
     [point.x - HIT_PADDING_PX, point.y - HIT_PADDING_PX],
     [point.x + HIT_PADDING_PX, point.y + HIT_PADDING_PX],
-  ]
-  const hits = map.queryRenderedFeatures(box, layers.length > 0 ? { layers } : undefined)
-  for (const hit of hits) {
-    const id = drawingIdOfLayer(hit.layer?.id ?? '')
-    if (id) return id
-  }
-  return null
+  ])[0] ?? null
+}
+
+function cornerBox(a: Point, b: Point): MapBox {
+  return [[Math.min(a.x, b.x), Math.min(a.y, b.y)], [Math.max(a.x, b.x), Math.max(a.y, b.y)]]
+}
+
+/** The screen rectangle around several drawings: their union box in map pixels, projected. */
+function unionScreenRect(map: MaplibreMap, drawings: Drawing[]): ScreenRect {
+  const zoom = map.getZoom()
+  const { x, y, width, height } = boxUnion(drawings.map((d) => drawingBox(d, zoom)))
+  const corners = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]]
+    .map(([cx, cy]) => map.project(fromMapPx({ x: cx, y: cy }, zoom)))
+  const xs = corners.map((p) => p.x)
+  const ys = corners.map((p) => p.y)
+  const left = Math.min(...xs)
+  const top = Math.min(...ys)
+  return { x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top }
 }
 
 function shapeScreenRect(map: MaplibreMap, drawing: Drawing): ScreenRect | null {
@@ -84,13 +106,23 @@ type HandleDrag =
   | { kind: 'insert'; afterIndex: number; inserted: boolean }
   | { kind: 'resize'; dir: HandleDir; initialRect: ScreenRect }
 
-/** Selection, moving and reshaping with the Select tool, plus Delete and undo keys. */
+type MapGesture =
+  | { kind: 'move'; start: LngLat; originals: Drawing[]; started: boolean }
+  | { kind: 'box'; start: Point; end: Point | null; additive: boolean }
+
+/** Selection, moving and reshaping with the Select tool, panning, plus Delete and undo keys. */
 export default function DrawingHandles({ detailScale = 1 }: { detailScale?: number }) {
   const map = useExportStore((state) => state.mapInstance) as MaplibreMap | null
+  const cropMode = useExportStore((state) => state.cropMode)
   const tool = useDrawingStore((state) => state.tool)
+  const drawings = useDrawingStore((state) => state.drawings)
+  const selectedIds = useDrawingStore((state) => state.selectedIds)
   const selected = useDrawingStore((state) => state.drawings.find((d) => d.id === state.selectedId) ?? null)
   const [, rerender] = useReducer((n: number) => n + 1, 0)
+  const [selectionBox, setSelectionBox] = useState<MapBox | null>(null)
   const dragRef = useRef<{ drag: HandleDrag; original: Drawing; started: boolean } | null>(null)
+
+  usePanControls(map, !cropMode, detailScale)
 
   // Handles follow the map.
   useEffect(() => {
@@ -99,14 +131,22 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     return () => { map.off('move', rerender) }
   }, [map])
 
-  // Click to select, drag the selected drawing to move it.
+  // Click to select (Shift or Ctrl toggles), drag the selection to move it, drag elsewhere for a selection box.
   useEffect(() => {
     if (!map || tool !== 'select') return
-    let move: { start: LngLat; original: Drawing; started: boolean } | null = null
+    let gesture: MapGesture | null = null
+    // Shift+drag draws an adding selection box, not MapLibre's zoom box.
+    map.boxZoom.disable()
 
     function onClick(event: MapPointerEvent) {
       if (useExportStore.getState().cropMode) return
-      useDrawingStore.getState().select(drawingAt(map!, event.point))
+      const id = drawingAt(map!, event.point)
+      const { shiftKey, ctrlKey, metaKey } = event.originalEvent
+      if (shiftKey || ctrlKey || metaKey) {
+        if (id) useDrawingStore.getState().toggleSelected(id)
+      } else {
+        useDrawingStore.getState().select(id)
+      }
     }
     // Double-clicking text types into it on the map, instead of zooming in.
     function onDoubleClick(event: MapPointerEvent & { preventDefault(): void }) {
@@ -118,28 +158,44 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
       useDrawingStore.getState().editText(drawing.id)
     }
     function onMouseDown(event: MapPointerEvent) {
-      if ((event.originalEvent.button ?? 0) !== 0 || useExportStore.getState().cropMode) return
-      const { selectedId, drawings } = useDrawingStore.getState()
-      if (!selectedId || drawingAt(map!, event.point) !== selectedId) return
-      const original = drawings.find((d) => d.id === selectedId)
-      if (!original) return
-      move = { start: [event.lngLat.lng, event.lngLat.lat], original, started: false }
-      map!.dragPan.disable()
+      if ((event.originalEvent.button ?? 0) !== 0 || useExportStore.getState().cropMode || isSpacePanning()) return
+      const { selectedIds, drawings } = useDrawingStore.getState()
+      const id = drawingAt(map!, event.point)
+      if (id && selectedIds.includes(id)) {
+        const originals = drawings.filter((d) => selectedIds.includes(d.id))
+        gesture = { kind: 'move', start: [event.lngLat.lng, event.lngLat.lat], originals, started: false }
+      } else {
+        const { shiftKey, ctrlKey, metaKey } = event.originalEvent
+        gesture = { kind: 'box', start: event.point, end: null, additive: Boolean(shiftKey || ctrlKey || metaKey) }
+      }
     }
     function onMouseMove(event: MapPointerEvent) {
-      if (!move) return
-      const store = useDrawingStore.getState()
-      if (!move.started) {
-        store.checkpoint()
-        move.started = true
+      if (!gesture) return
+      if (gesture.kind === 'box') {
+        gesture.end = event.point
+        setSelectionBox(cornerBox(gesture.start, event.point))
+        return
       }
-      const moved = translateDrawing(move.original, event.lngLat.lng - move.start[0], event.lngLat.lat - move.start[1])
-      store.update(move.original.id, moved, { transient: true })
+      const store = useDrawingStore.getState()
+      if (!gesture.started) {
+        store.checkpoint()
+        gesture.started = true
+      }
+      // The pointer's delta in north-up map pixels, so a rotated view doesn't skew the move.
+      const zoom = map!.getZoom()
+      const from = toMapPx(gesture.start, zoom)
+      const to = toMapPx([event.lngLat.lng, event.lngLat.lat], zoom)
+      const moved = gesture.originals.map((d) => translateByPx(d, to.x - from.x, to.y - from.y, zoom))
+      store.updateMany(moved, { transient: true })
     }
     function onMouseUp() {
-      if (!move) return
-      move = null
-      map!.dragPan.enable()
+      const ended = gesture
+      gesture = null
+      if (ended?.kind !== 'box' || !ended.end) return
+      setSelectionBox(null)
+      const store = useDrawingStore.getState()
+      const ids = drawingsIn(map!, cornerBox(ended.start, ended.end))
+      store.selectMany(ended.additive ? [...store.selectedIds, ...ids] : ids)
     }
     const handlers = [
       ['click', onClick], ['dblclick', onDoubleClick], ['mousedown', onMouseDown], ['mousemove', onMouseMove], ['mouseup', onMouseUp],
@@ -150,7 +206,8 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     return () => {
       for (const [type, fn] of handlers) map.off(type, fn as never)
       window.removeEventListener('mouseup', onMouseUp)
-      if (move) map.dragPan.enable()
+      map.boxZoom.enable()
+      setSelectionBox(null)
     }
   }, [map, tool])
 
@@ -204,7 +261,32 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  if (!map || !selected || tool !== 'select') return null
+  if (!map || tool !== 'select') return null
+
+  const boxOverlay = selectionBox && (
+    <div aria-label="Selection box"
+      style={{
+        left: selectionBox[0][0] / detailScale, top: selectionBox[0][1] / detailScale,
+        width: (selectionBox[1][0] - selectionBox[0][0]) / detailScale, height: (selectionBox[1][1] - selectionBox[0][1]) / detailScale,
+      }}
+      className="absolute border border-dashed border-sky-300 bg-sky-300/10" />
+  )
+
+  if (!selected) {
+    const several = selectedIds.length > 1 ? drawings.filter((d) => selectedIds.includes(d.id)) : []
+    const union = several.length > 1 ? unionScreenRect(map, several) : null
+    if (!boxOverlay && !union) return null
+    return (
+      <div className="pointer-events-none absolute inset-0 z-20">
+        {union && (
+          <div aria-label="Selected drawings"
+            style={{ left: union.x / detailScale, top: union.y / detailScale, width: union.width / detailScale, height: union.height / detailScale }}
+            className="absolute border border-dashed border-sky-600" />
+        )}
+        {boxOverlay}
+      </div>
+    )
+  }
 
   const toScreen = (p: LngLat): Point => {
     const projected = map.project(p)
@@ -287,6 +369,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20">
+      {boxOverlay}
       {screenVertices.map((p, i) => (
         <div key={`v${i}`} role="button" aria-label={`Point ${i + 1}`} {...handleProps}
           onPointerDown={(event) => onVertexDown(event, i)}

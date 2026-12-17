@@ -55,8 +55,8 @@ function RenameInput({ drawing, onDone }: { drawing: Drawing; onDone: () => void
 
 export default function DrawingsPanel() {
   const drawings = useDrawingStore((state) => state.drawings)
-  const selectedId = useDrawingStore((state) => state.selectedId)
-  const { select, update, move } = useDrawingStore.getState()
+  const selectedIds = useDrawingStore((state) => state.selectedIds)
+  const { select, toggleSelected, update, move } = useDrawingStore.getState()
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
 
@@ -71,7 +71,7 @@ export default function DrawingsPanel() {
         {drawings.map((drawing, index) => {
           const name = displayName(drawing)
           const warning = drawing.kind === 'route' ? unroutedMessage(drawing.legs) : null
-          const selected = drawing.id === selectedId
+          const selected = selectedIds.includes(drawing.id)
           return (
             <div
               key={drawing.id}
@@ -93,7 +93,10 @@ export default function DrawingsPanel() {
                 if (id && id !== drawing.id) move(id, index)
                 setDragId(null)
               }}
-              onClick={() => select(drawing.id)}
+              onClick={(event) => {
+                if (event.shiftKey || event.ctrlKey || event.metaKey) toggleSelected(drawing.id)
+                else select(drawing.id)
+              }}
               onDoubleClick={() => setRenamingId(drawing.id)}
               className={`flex items-center gap-2 rounded px-2 py-1 text-sm text-ui-ink ${
                 selected ? 'bg-ui-hover outline outline-1 outline-ui-primary' : 'hover:bg-ui-hover'

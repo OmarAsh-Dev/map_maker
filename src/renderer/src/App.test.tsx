@@ -49,6 +49,9 @@ const { mapInstances, FakeMap } = vi.hoisted(() => {
     removeLayer = vi.fn()
     removeSource = vi.fn()
     moveLayer = vi.fn()
+    dragPan = { enable: vi.fn(), disable: vi.fn(), isEnabled: vi.fn(() => true) }
+    boxZoom = { enable: vi.fn(), disable: vi.fn(), isEnabled: vi.fn(() => true) }
+    panBy = vi.fn()
     getContainer() {
       return this.container
     }
@@ -338,6 +341,17 @@ describe('crop mode toggle', () => {
     expect(screen.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Select area' })).toBeVisible()
     expect(screen.queryByText('Drag on the map to select the export area')).not.toBeInTheDocument()
+  })
+
+  it('pans with a left-drag only in crop mode', () => {
+    useMapStore.getState().styleLoaded(STYLE_A, {})
+    render(<App />)
+    act(() => mapInstances[0].load())
+    const { dragPan } = mapInstances[0]
+    expect(dragPan.disable).toHaveBeenCalled()
+    expect(dragPan.enable).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Select area' }))
+    expect(dragPan.enable).toHaveBeenCalledTimes(1)
   })
 
   it('toggles crop mode off via the Done selecting button', () => {

@@ -26,6 +26,7 @@ import { collectRoadLines, routeStops } from '../../lib/drawings/routing'
 import { useDrawingStore } from '../../stores/drawingStore'
 import type { Tool } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
+import { isSpacePanning } from './usePanControls'
 
 interface MapPointerEvent {
   point: Point
@@ -257,10 +258,7 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
 
     const shapeTool = tool === 'rectangle' || tool === 'circle'
     const penTool = PEN_KINDS.find((kind) => kind === tool)
-    if (tool !== 'select') {
-      map.doubleClickZoom.disable()
-      map.dragPan.disable()
-    }
+    if (tool !== 'select') map.doubleClickZoom.disable()
 
     function snap(event: MapPointerEvent, first?: LngLat): LngLat | null {
       let target: LngLat | null = null
@@ -392,7 +390,7 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
     }
 
     function onMouseDown(event: MapPointerEvent): void {
-      if ((event.originalEvent.button ?? 0) !== 0) return
+      if ((event.originalEvent.button ?? 0) !== 0 || isSpacePanning()) return
       if (shapeTool) dragStartRef.current = shapePoint(event)
       else if (penTool) placePoint(event, penTool)
     }
@@ -455,10 +453,7 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
       setTextAt(null)
       if (useDrawingStore.getState().editingTextId) useDrawingStore.getState().editText(null)
       setDrawingPoints(false)
-      if (tool !== 'select') {
-        map.doubleClickZoom.enable()
-        map.dragPan.enable()
-      }
+      if (tool !== 'select') map.doubleClickZoom.enable()
     }
   }, [map, tool, detailScale])
 
