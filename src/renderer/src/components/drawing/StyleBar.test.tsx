@@ -10,7 +10,7 @@ import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
 import { toMapPx } from '../../lib/drawings/mapSpace'
 import type { Drawing } from '../../lib/drawings/model'
-import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, routeDrawing, textDrawing } from '../../lib/drawings/testFactories'
+import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, textDrawing } from '../../lib/drawings/testFactories'
 
 const s = () => useDrawingStore.getState()
 let map: FakeInteractionMap
@@ -56,6 +56,13 @@ describe('StyleBar', () => {
     expect(s().drawings[0]).toMatchObject({ style: { color: '#0000ff' } })
     act(() => s().undo())
     expect(s().drawings[0]).toMatchObject({ style: { color: '#e11d48' } })
+  })
+
+  it('leaves room above a lone rectangle for its rotate handle', () => {
+    load([rectangleDrawing({ id: 'r', corners: [at(100, 200), at(300, 300)] })])
+    render(<StyleBar />)
+    // The rotate handle sits 24 px above the shape's top (y 200); the bar must clear it.
+    expect(parseFloat(bar().style.top)).toBeLessThan(200 - 24 - 12 - 12 + 0.01)
   })
 
   it('sits below the selection when it is near the top of the map', () => {

@@ -20,7 +20,7 @@ import { isSpacePanning, usePanControls } from './usePanControls'
 const HIT_PADDING_PX = 6
 const HANDLE_DIRS: HandleDir[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 /** The rotate handle sits this many screen px above the frame's top center (text: above its anchor). */
-const ROTATE_HANDLE_PX = 24
+export const ROTATE_HANDLE_PX = 24
 const ROTATE_SNAP_DEG = 15
 /** A press on the map becomes a move or a selection box only once the pointer has gone this many screen px. */
 const DRAG_THRESHOLD_PX = 3

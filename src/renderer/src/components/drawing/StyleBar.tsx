@@ -13,8 +13,9 @@ import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
 import { DASH_OPTIONS, DRAWING_STYLE_ID, FONT_OPTIONS, SHAPE_OPTIONS, useGesture } from './DrawingStylePanel'
 import { COPY_OFFSET_PX } from './useEditKeys'
+import { ROTATE_HANDLE_PX } from './DrawingHandles'
 
-/** The bar sits this far above the selection, or below it when the selection's top is nearer the map top than FLIP_PX. */
+/** The bar sits this far above the selection, or below it when that would put it within FLIP_PX - GAP_PX of the map top. */
 const GAP_PX = 12
 const FLIP_PX = 56
 
@@ -279,7 +280,12 @@ export default function StyleBar({ detailScale = 1 }: { detailScale?: number }) 
   const bottom = (rect.y + rect.height) / detailScale
   const centerX = (rect.x + rect.width / 2) / detailScale
   let left = centerX - barSize.width / 2
-  let y = top < FLIP_PX ? bottom + GAP_PX : top - GAP_PX - barSize.height
+  // A lone rectangle, circle or text shows a rotate handle beyond its box; keep the bar clear of it.
+  const rotates = selected.length === 1 && ['rectangle', 'circle', 'text'].includes(selected[0].kind)
+  const gap = GAP_PX + (rotates ? ROTATE_HANDLE_PX + 12 : 0)
+  // Below the selection when above would crowd the map's top buttons (Select area, Export).
+  const above = top - gap - barSize.height
+  let y = above < FLIP_PX - GAP_PX ? bottom + gap : above
   const area = areaRef.current
   if (area && area.clientWidth > 0) {
     left = Math.min(Math.max(0, area.clientWidth - barSize.width), Math.max(0, left))
