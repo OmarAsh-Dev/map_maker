@@ -6,13 +6,13 @@ import type { HandleDir, Point, ScreenRect } from '../../lib/cropGeometry'
 import { rectToCircle, rectToCorners } from '../../lib/drawings/drafts'
 import { insertVertex, moveVertex, removeVertex, vertexList } from '../../lib/drawings/edit'
 import { metresPerDegree } from '../../lib/drawings/geometry'
-import { isTypingTarget } from '../../lib/drawings/keys'
 import { DRAWING_PREFIX } from '../../lib/drawings/layers'
 import { boxUnion, drawingBox, fromMapPx, toMapPx, translateByPx } from '../../lib/drawings/mapSpace'
 import type { Drawing, LngLat } from '../../lib/drawings/model'
 import { collectRoadLines, rerouteChanged } from '../../lib/drawings/routing'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
+import { useEditKeys } from './useEditKeys'
 import { isSpacePanning, usePanControls } from './usePanControls'
 
 const HIT_PADDING_PX = 6
@@ -123,6 +123,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
   const dragRef = useRef<{ drag: HandleDrag; original: Drawing; started: boolean } | null>(null)
 
   usePanControls(map, !cropMode, detailScale)
+  useEditKeys(map)
 
   // Handles follow the map.
   useEffect(() => {
@@ -243,32 +244,6 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
       canvas.style.cursor = ''
     }
   }, [map, tool])
-
-  // Delete and undo keys.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || isTypingTarget(event.target)) return
-      const store = useDrawingStore.getState()
-      const key = event.key.toLowerCase()
-      if (event.ctrlKey || event.metaKey) {
-        if (key === 'z' && !event.shiftKey) {
-          event.preventDefault()
-          store.undo()
-        } else if (key === 'y' || (key === 'z' && event.shiftKey)) {
-          event.preventDefault()
-          store.redo()
-        }
-        return
-      }
-      const deleteKey = event.key === 'Delete' || (event.key === 'Backspace' && store.tool === 'select')
-      if (deleteKey && store.selectedId) {
-        event.preventDefault()
-        store.remove(store.selectedId)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
 
   if (!map || tool !== 'select') return null
 
