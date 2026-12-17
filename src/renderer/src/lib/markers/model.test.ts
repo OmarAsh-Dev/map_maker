@@ -26,4 +26,13 @@ describe('marker model', () => {
     expect(() => checkMarker(missing)).toThrow('Invalid drawing data.')
     expect(() => checkMarker({ ...MARKER_DEFAULTS.photoCircle, photo: { src: 'data:x', zoom: 0.5, x: 0, y: 0 } })).toThrow()
   })
+  it('validates marker icon names against the Lucide icon set', () => {
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.iconBadge, icon: 'cafe' })).not.toThrow()
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.iconBadge, icon: 'not-an-icon' })).toThrow('Invalid drawing data.')
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.iconBadge, icon: null })).toThrow('Invalid drawing data.')
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.iconPill, icon: null })).not.toThrow()
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.iconPill, icon: 'not-an-icon' })).toThrow('Invalid drawing data.')
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.photoPin, icon: null })).not.toThrow()
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.photoPin, icon: 'not-an-icon' })).toThrow('Invalid drawing data.')
+  })
 })

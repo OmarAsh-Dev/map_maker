@@ -1,5 +1,8 @@
 import type { PinDrawing } from '../drawings/model'
 import { fail, isColor as isAnyColor, isNum, isRecord } from '../drawings/validate'
+import { isIconName, type IconName } from './icons'
+
+export type { IconName }
 
 export const MARKER_FONTS = ['Segoe UI', 'Bahnschrift', 'Arial', 'Georgia', 'Trebuchet MS', 'Impact', 'Consolas'] as const
 export type MarkerFont = (typeof MARKER_FONTS)[number]
@@ -14,8 +17,6 @@ export interface MarkerText {
 }
 /** zoom >= 1; x and y in -1..1 pan the picture inside its frame. */
 export interface MarkerPhoto { src: string; zoom: number; x: number; y: number }
-/** Task 2 replaces this with the union of the icon names. */
-export type IconName = string
 export interface Shadow { on: boolean; color: string; blur: number; offsetY: number }
 export type CardSide = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw'
 
@@ -92,8 +93,7 @@ const isPhoto = (v: unknown): boolean => v === null || (isRecord(v) && str(v.src
   range(-1, 1)(v.x) && range(-1, 1)(v.y))
 const isShadow = (v: unknown): boolean => isRecord(v) && bool(v.on) && isColor(v.color) && isNum(v.blur) && isNum(v.offsetY)
 const isStroke = (v: unknown): boolean => isRecord(v) && isNum(v.width) && isColor(v.color)
-const isIcon = (v: unknown): boolean => str(v) && v.length > 0
-const isOptionalIcon = (v: unknown): boolean => v === null || isIcon(v)
+const isOptionalIcon = (v: unknown): boolean => v === null || isIconName(v)
 const isNumber = (v: unknown): boolean =>
   isRecord(v) && (v.auto === true || (v.auto === false && str(v.value)))
 
@@ -104,7 +104,7 @@ type Field = (v: unknown) => boolean
 const FIELDS: { [D in MarkerSettings['design']]: Record<Exclude<keyof Extract<MarkerSettings, { design: D }>, 'design'>, Field> } = {
   photoCircle: { photo: isPhoto, ringColor: isColor, ringWidth: isNum, shadow: isShadow, labelSide: oneOf('below', 'right'), text: isTextSettings },
   pulseCallout: { dotColor: isColor, ringColor: isColor, leader: oneOf('elbow', 'straight', 'none'), cardSide: CARD_SIDES, cardColor: isColor, radius: isNum, glow: bool, arrow: bool, text: isTextSettings },
-  iconBadge: { icon: isIcon, shape: BADGE_SHAPES, iconColor: isColor, border: isStroke, shadow: isShadow },
+  iconBadge: { icon: isIconName, shape: BADGE_SHAPES, iconColor: isColor, border: isStroke, shadow: isShadow },
   iconPill: { icon: isOptionalIcon, shape: oneOf('pill', 'box', 'tag'), outline: isStroke, tail: bool, text: isTextSettings },
   photoPin: { photo: isPhoto, icon: isOptionalIcon, groundShadow: bool, text: isTextSettings },
   numberedStop: { number: isNumber, letters: bool, shape: BADGE_SHAPES, numberColor: isColor, text: isTextSettings },
