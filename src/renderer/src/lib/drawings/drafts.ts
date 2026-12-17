@@ -1,8 +1,9 @@
 import type { Point, ScreenRect } from '../cropGeometry'
 import { haversineM } from './geometry'
-import type { LngLat } from './model'
+import type { CurveHandles, LngLat, PointCurves } from './model'
 
-export type PointDraft = { kind: 'line' | 'polygon' | 'route' | 'curvedText'; points: LngLat[] }
+export const PEN_KINDS = ['line', 'polygon', 'curvedText'] as const
+export type PointDraft = { kind: typeof PEN_KINDS[number] | 'route'; points: LngLat[]; curves: PointCurves }
 export type ShapeDraft = { kind: 'rectangle' | 'circle'; rect: ScreenRect }
 export type Draft = PointDraft | ShapeDraft
 
@@ -14,12 +15,12 @@ export type Unproject = (point: Point) => LngLat
 
 const CLOSE_DISTANCE_PX = 8
 
-export function addPoint(draft: PointDraft, point: LngLat): PointDraft {
-  return { ...draft, points: [...draft.points, point] }
+export function addPoint(draft: PointDraft, point: LngLat, curve: CurveHandles | null = null): PointDraft {
+  return { ...draft, points: [...draft.points, point], curves: [...draft.curves, curve] }
 }
 
 export function removeLastPoint(draft: PointDraft): PointDraft {
-  return { ...draft, points: draft.points.slice(0, -1) }
+  return { ...draft, points: draft.points.slice(0, -1), curves: draft.curves.slice(0, -1) }
 }
 
 export function canFinish(draft: PointDraft): boolean {
@@ -27,9 +28,9 @@ export function canFinish(draft: PointDraft): boolean {
 }
 
 /** A click within 8 px of the first point closes a polygon of three or more points. */
-export function closesPolygon(draft: PointDraft, clicked: Point, first: Point): boolean {
+export function closesPolygon(draft: PointDraft, clicked: Point, first: Point, detailScale = 1): boolean {
   if (draft.kind !== 'polygon' || draft.points.length < 3) return false
-  return Math.hypot(clicked.x - first.x, clicked.y - first.y) <= CLOSE_DISTANCE_PX
+  return Math.hypot(clicked.x - first.x, clicked.y - first.y) <= CLOSE_DISTANCE_PX * detailScale
 }
 
 export function rectToCorners(rect: ScreenRect, unproject: Unproject): [LngLat, LngLat] {

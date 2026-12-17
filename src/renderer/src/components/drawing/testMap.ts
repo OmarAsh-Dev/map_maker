@@ -21,6 +21,9 @@ export function fakeInteractionMap() {
     off: vi.fn((type: string, fn: Handler) => { handlers.get(type)?.delete(fn) }),
     project,
     unproject,
+    getZoom: () => 0,
+    getBearing: () => 0,
+    panBy: vi.fn(),
     getContainer: () => container,
     getCanvasContainer: () => canvas,
     // Tiles are always "loading": drawing code must not wait for isStyleLoaded().
