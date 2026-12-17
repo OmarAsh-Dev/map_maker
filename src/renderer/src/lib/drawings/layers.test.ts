@@ -87,8 +87,9 @@ describe('drawingLayers', () => {
       label: 'Site A',
       style: {
         ...DEFAULT_PIN_STYLE,
+        color: '#fbbf24',
         opacity: 0.8,
-        marker: { ...MARKER_DEFAULTS.spotlight, radiusM: 500, dim: 0.5, ring: 'dashed', ringColor: '#fbbf24', ringWidth: 2 },
+        marker: { ...MARKER_DEFAULTS.spotlight, radiusM: 500, dim: 0.5, ring: 'dashed', ringWidth: 2 },
       },
     })
     const data = drawingSourceData(dashed)

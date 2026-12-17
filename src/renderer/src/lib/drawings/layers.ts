@@ -272,7 +272,7 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
             filter: ['==', ['get', 'part'], 'ring'],
             layout: { 'line-join': 'round', 'line-cap': 'round' },
             paint: {
-              'line-color': style.marker.ringColor,
+              'line-color': style.color,
               'line-width': style.marker.ringWidth * sizeScale,
               'line-opacity': style.opacity,
               ...(style.marker.ring === 'dashed' ? { 'line-dasharray': [3, 2] } : {}),

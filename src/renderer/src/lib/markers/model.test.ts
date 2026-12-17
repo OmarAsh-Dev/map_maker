@@ -52,4 +52,26 @@ describe('marker model', () => {
     expect(() => checkMarker({ ...MARKER_DEFAULTS.spotlight, ringWidth: -0.5 })).toThrow('Invalid drawing data.')
     expect(() => checkMarker({ ...MARKER_DEFAULTS.spotlight, radiusM: -100 })).toThrow('Invalid drawing data.')
   })
+
+  it('switching a red Classic marker to each design keeps red and ignores legacy duplicate color keys', () => {
+    const redClassic = pinDrawing({ at: [31, 30], label: 'Red', style: { ...DEFAULT_PIN_STYLE, color: '#ef4444' } })
+    for (const { id } of MARKER_DESIGNS) {
+      if (id === 'classic') continue
+      const switched = switchDesign(redClassic, id)
+      expect(switched.style.color, `${id} keeps red`).toBe('#ef4444')
+      expect(switched.style.marker?.design).toBe(id)
+    }
+    expect('ringColor' in MARKER_DEFAULTS.photoCircle).toBe(false)
+    expect('cardColor' in MARKER_DEFAULTS.pulseCallout).toBe(false)
+    expect('dotColor' in MARKER_DEFAULTS.glassChip).toBe(false)
+    expect('ringColor' in MARKER_DEFAULTS.spotlight).toBe(false)
+    expect('tileColor' in MARKER_DEFAULTS.logoBadge).toBe(false)
+
+    // Old files carrying legacy duplicate keys still validate
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.photoCircle, ringColor: '#ffffff' })).not.toThrow()
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.pulseCallout, cardColor: '#0f172a' })).not.toThrow()
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.glassChip, dotColor: '#38bdf8' })).not.toThrow()
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.spotlight, ringColor: '#ffffff' })).not.toThrow()
+    expect(() => checkMarker({ ...MARKER_DEFAULTS.logoBadge, tileColor: '#ffffff' })).not.toThrow()
+  })
 })

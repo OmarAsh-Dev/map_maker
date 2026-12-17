@@ -285,7 +285,7 @@ export function drawPulseCallout(
       } else {
         ctx.lineTo(attachX, attachY)
       }
-      ctx.strokeStyle = s.cardColor
+      ctx.strokeStyle = input.color
       ctx.lineWidth = 2
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
@@ -333,7 +333,7 @@ export function drawPulseCallout(
   // 4. Card body
   applyShadow(ctx, CALLOUT_SHADOW, opts.scale)
   roundedRectPath(ctx, cx, cy, g.cardW, g.cardH, cardRadius)
-  ctx.fillStyle = s.cardColor
+  ctx.fillStyle = input.color
   ctx.fill()
   clearShadow(ctx)
 
@@ -465,16 +465,16 @@ export function drawGlassChip(
 
   // Glowing dot
   if (s.glow) {
-    drawGlow(ctx, ax, ay, CHIP_GLOW_R, s.dotColor, 0.6)
+    drawGlow(ctx, ax, ay, CHIP_GLOW_R, input.color, 0.6)
   }
   ctx.beginPath()
   ctx.arc(ax, ay, CHIP_HALO_R, 0, Math.PI * 2)
-  ctx.fillStyle = withAlpha(s.dotColor, 0.25)
+  ctx.fillStyle = withAlpha(input.color, 0.25)
   ctx.fill()
 
   ctx.beginPath()
   ctx.arc(ax, ay, CHIP_DOT_R, 0, Math.PI * 2)
-  ctx.fillStyle = s.dotColor
+  ctx.fillStyle = input.color
   ctx.fill()
 
   // Tinted glass chip (see-through tint, no backdrop blur)

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_PIN_STYLE } from '../drawings/model'
+import { drawingLayers } from '../drawings/layers'
+import { pinDrawing } from '../drawings/testFactories'
 import { ICONS } from './icons'
-import { MARKER_DEFAULTS, defaultCardOffset } from './model'
+import { MARKER_DEFAULTS, MARKER_DESIGNS, defaultCardOffset, type MarkerSettings } from './model'
 import {
   MAX_TEXT_PX,
   cssFont,
@@ -175,16 +178,15 @@ describe('marker renderer', () => {
     expect(emptySpot.height).toBeGreaterThan(0)
   })
 
-  it('places pulseCallout card at cardOffset (left & above dot) and draws leaders in cardColor to the card edge', () => {
+  it('places pulseCallout card at cardOffset (left & above dot) and draws leaders in style.color to the card edge', () => {
     // Elbow leader to a card dragged left of and above the dot
     const elbowCtx = recordingContext()
     const elbowSettings = {
       ...MARKER_DEFAULTS.pulseCallout,
       leader: 'elbow' as const,
-      cardColor: '#1e293b',
       cardOffset: { x: -120, y: -80 },
     }
-    const elbowInput = { settings: elbowSettings, color: '#0f172a', label: 'Hello', size: 1, opacity: 1 }
+    const elbowInput = { settings: elbowSettings, color: '#1e293b', label: 'Hello', size: 1, opacity: 1 }
     const elbowLayout = measureMarker(elbowCtx, elbowInput)
     expect(elbowLayout.anchorX).toBeGreaterThan(elbowLayout.width / 2)
     expect(elbowLayout.anchorY).toBeGreaterThan(elbowLayout.height / 2)
@@ -381,5 +383,40 @@ describe('photo marker designs', () => {
     drawMarker(iconCtx, iconInput, iconLayout, opts)
     expect(opts.paths).toEqual(ICONS.hotel.svg)
     expect(iconLayout.anchorY).toBeGreaterThan(iconLayout.height / 2)
+  })
+
+  it('uses style.color (input.color) in fillStyle or strokeStyle for every one of the 12 designs', () => {
+    const color = '#a1b2c3'
+    const designs = MARKER_DESIGNS.map((d) => d.id).filter(
+      (d): d is MarkerSettings['design'] => d !== 'classic',
+    )
+    expect(designs).toHaveLength(12)
+
+    for (const design of designs) {
+      const settings = MARKER_DEFAULTS[design]
+      if (design === 'spotlight') {
+        const pin = pinDrawing({
+          id: 'sp-color',
+          label: 'Site',
+          style: { ...DEFAULT_PIN_STYLE, color, marker: settings },
+        })
+        const ringLayer = drawingLayers(pin, 1).find((l) => l.id.endsWith(':ring')) as
+          | { paint?: Record<string, unknown> }
+          | undefined
+        expect(ringLayer?.paint?.['line-color'], `${design} ring color`).toBe(color)
+        continue
+      }
+
+      const ctx = recordingContext()
+      const input = { settings, color, label: 'Test', size: 1, opacity: 1, stopText: '1' }
+      const layout = measureMarker(ctx, input)
+      drawMarker(ctx, input, layout, testOpts())
+      const usedColor = ctx.calls.some(
+        (c) =>
+          (c.name === 'fill' && c.state.fillStyle === color) ||
+          (c.name === 'stroke' && c.state.strokeStyle === color),
+      )
+      expect(usedColor, `${design} should use style.color in fillStyle or strokeStyle`).toBe(true)
+    }
   })
 })

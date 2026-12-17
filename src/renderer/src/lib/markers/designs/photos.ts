@@ -192,7 +192,7 @@ export function drawPhotoCircle(
   if (s.ringWidth > 0) {
     ctx.beginPath()
     ctx.arc(cx, cy, CIRCLE_R, 0, Math.PI * 2)
-    ctx.strokeStyle = s.ringColor
+    ctx.strokeStyle = input.color
     ctx.lineWidth = s.ringWidth
     ctx.stroke()
   }
@@ -498,11 +498,10 @@ export function drawInfoCard(
   const cx = ax + m.cardX
   const cy = ay + m.cardY
   const bg = s.theme === 'dark' ? CARD_DARK_BG : CARD_LIGHT_BG
-  const border = s.theme === 'dark' ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.12)'
 
   ctx.save()
 
-  // Card bubble with pointer tail
+  // Card bubble with pointer tail and accent border
   applyShadow(ctx, CARD_SHADOW, opts.scale)
   cardBubblePath(ctx, cx, cy, m.cardW, m.cardH, CARD_RADIUS, s.tailSide)
   ctx.fillStyle = bg
@@ -510,17 +509,17 @@ export function drawInfoCard(
   clearShadow(ctx)
 
   cardBubblePath(ctx, cx, cy, m.cardW, m.cardH, CARD_RADIUS, s.tailSide)
-  ctx.strokeStyle = border
-  ctx.lineWidth = 1
+  ctx.strokeStyle = input.color
+  ctx.lineWidth = 1.5
   ctx.stroke()
 
-  // Anchor dot at marked spot
+  // Anchor dot at marked spot (filled with accent colour)
   ctx.beginPath()
   ctx.arc(ax, ay, CARD_DOT_R, 0, Math.PI * 2)
-  ctx.fillStyle = s.theme === 'dark' ? CARD_DARK_BG : CARD_LIGHT_BG
+  ctx.fillStyle = input.color
   ctx.fill()
   ctx.strokeStyle = s.theme === 'dark' ? '#ffffff' : '#0f172a'
-  ctx.lineWidth = 2.5
+  ctx.lineWidth = 2
   ctx.stroke()
 
   // Optional thumbnail
@@ -621,7 +620,7 @@ export function drawLogoBadge(
 
   applyShadow(ctx, LOGO_SHADOW, opts.scale)
   logoTilePath(ctx, tileX, tileY, LOGO_TILE_SIZE, s.tile)
-  ctx.fillStyle = s.tileColor
+  ctx.fillStyle = input.color
   ctx.fill()
 
   if (s.tail) {
@@ -630,14 +629,14 @@ export function drawLogoBadge(
     ctx.lineTo(cx, tileY + LOGO_TILE_SIZE + LOGO_TAIL_H)
     ctx.lineTo(cx + LOGO_TAIL_HALF, tileY + LOGO_TILE_SIZE - 2)
     ctx.closePath()
-    ctx.fillStyle = s.tileColor
+    ctx.fillStyle = input.color
     ctx.fill()
   }
 
   clearShadow(ctx)
   if (s.tail) {
     logoTilePath(ctx, tileX, tileY, LOGO_TILE_SIZE, s.tile)
-    ctx.fillStyle = s.tileColor
+    ctx.fillStyle = input.color
     ctx.fill()
   }
 

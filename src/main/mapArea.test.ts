@@ -98,7 +98,6 @@ describe('Map Maker area files', () => {
             marker: {
               design: 'photoCircle' as const,
               photo: { src: bigPhoto, zoom: 1, x: 0, y: 0 },
-              ringColor: '#ffffff',
               ringWidth: 4,
               shadow: { on: true, color: '#00000066', blur: 6, offsetY: 2 },
               labelSide: 'below' as const,

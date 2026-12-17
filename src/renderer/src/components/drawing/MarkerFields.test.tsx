@@ -10,6 +10,7 @@ const { shrinkImageMock } = vi.hoisted(() => ({
 vi.mock('../../lib/markers/photo', () => ({ shrinkImage: shrinkImageMock }))
 
 import DrawingStylePanel from './DrawingStylePanel'
+import { MARKER_FIELDS } from './MarkerFields'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { DEFAULT_PIN_STYLE, type PinDrawing } from '../../lib/drawings/model'
 import { pinDrawing } from '../../lib/drawings/testFactories'
@@ -130,11 +131,12 @@ describe('MarkerFields', () => {
     fireEvent.blur(cardInput)
 
     s().undo()
-    const afterUndo = (s().drawings[0] as PinDrawing).style.marker
+    const afterUndoPin = s().drawings[0] as PinDrawing
+    const afterUndo = afterUndoPin.style.marker
     expect(afterUndo?.design).toBe('pulseCallout')
     if (afterUndo?.design === 'pulseCallout') {
       expect(afterUndo.dotColor).toBe('#112233')
-      expect(afterUndo.cardColor).toBe(MARKER_DEFAULTS.pulseCallout.cardColor)
+      expect(afterUndoPin.style.color).toBe(DEFAULT_PIN_STYLE.color)
     }
 
     // A second gesture on the same field is also its own undo step
@@ -179,5 +181,16 @@ describe('MarkerFields', () => {
     const undone = (s().drawings[0] as PinDrawing).style.marker
     expect(undone?.design === 'infoCard' && undone.theme).toBe('light')
     expect(undone?.design === 'infoCard' && undone.text.color).toBe('#0f172a')
+  })
+
+  it('exposes the mainColor control for every one of the 12 designs', () => {
+    const designs = Object.keys(MARKER_DEFAULTS) as (keyof typeof MARKER_DEFAULTS)[]
+    expect(designs).toHaveLength(12)
+    for (const design of designs) {
+      expect(
+        MARKER_FIELDS[design].some((f) => f.kind === 'mainColor'),
+        `${design} should expose mainColor`,
+      ).toBe(true)
+    }
   })
 })

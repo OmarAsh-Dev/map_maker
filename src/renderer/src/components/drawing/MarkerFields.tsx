@@ -114,7 +114,7 @@ const WEIGHT_OPTIONS: ['regular' | 'bold', string][] = [
 export const MARKER_FIELDS: Record<DesignId, FieldSpec[]> = {
   photoCircle: [
     { kind: 'photo', key: 'photo', label: 'Photo' },
-    { kind: 'color', key: 'ringColor', label: 'Ring color' },
+    { kind: 'mainColor', label: 'Ring color' },
     { kind: 'range', key: 'ringWidth', label: 'Ring width', min: 0, max: 12, step: 0.5, format: px },
     { kind: 'shadow', key: 'shadow', label: 'Shadow' },
     { kind: 'label', label: 'Label' },
@@ -125,7 +125,7 @@ export const MARKER_FIELDS: Record<DesignId, FieldSpec[]> = {
     { kind: 'color', key: 'ringColor', label: 'Ring color' },
     { kind: 'select', key: 'leader', label: 'Leader', options: LEADER_OPTIONS },
     { kind: 'select', key: 'cardSide', label: 'Card side', options: CARD_SIDES },
-    { kind: 'color', key: 'cardColor', label: 'Card color' },
+    { kind: 'mainColor', label: 'Card color' },
     { kind: 'range', key: 'radius', label: 'Corner radius', min: 0, max: 24, step: 1, format: px },
     { kind: 'bool', key: 'glow', label: 'Glow' },
     { kind: 'label', label: 'Label' },
@@ -162,7 +162,7 @@ export const MARKER_FIELDS: Record<DesignId, FieldSpec[]> = {
     { kind: 'label', label: 'Label' },
   ],
   glassChip: [
-    { kind: 'color', key: 'dotColor', label: 'Dot color' },
+    { kind: 'mainColor', label: 'Dot color' },
     { kind: 'bool', key: 'glow', label: 'Glow' },
     { kind: 'color', key: 'tint', label: 'Tint color' },
     { kind: 'range', key: 'tintOpacity', label: 'Tint opacity', min: 0, max: 1, step: 0.05, format: percent },
@@ -174,6 +174,7 @@ export const MARKER_FIELDS: Record<DesignId, FieldSpec[]> = {
     { kind: 'label', label: 'Title' },
     { kind: 'string', key: 'detail', label: 'Detail' },
     { kind: 'select', key: 'theme', label: 'Card theme', options: CARD_THEMES },
+    { kind: 'mainColor', label: 'Accent color' },
     { kind: 'select', key: 'tailSide', label: 'Tail side', options: TAIL_SIDES },
   ],
   flag: [
@@ -186,7 +187,7 @@ export const MARKER_FIELDS: Record<DesignId, FieldSpec[]> = {
     { kind: 'range', key: 'radiusM', label: 'Radius', min: 10, max: 10000, step: 10, format: metres },
     { kind: 'range', key: 'dim', label: 'Dim', min: 0, max: 1, step: 0.05, format: percent },
     { kind: 'select', key: 'ring', label: 'Ring style', options: RING_STYLES },
-    { kind: 'color', key: 'ringColor', label: 'Ring color' },
+    { kind: 'mainColor', label: 'Ring color' },
     { kind: 'range', key: 'ringWidth', label: 'Ring width', min: 1, max: 12, step: 0.5, format: px },
     { kind: 'label', label: 'Label' },
   ],
@@ -194,7 +195,7 @@ export const MARKER_FIELDS: Record<DesignId, FieldSpec[]> = {
     { kind: 'photo', key: 'image', label: 'Image' },
     { kind: 'string', key: 'emoji', label: 'Emoji', maxLength: 4 },
     { kind: 'select', key: 'tile', label: 'Tile shape', options: TILE_SHAPES },
-    { kind: 'color', key: 'tileColor', label: 'Tile color' },
+    { kind: 'mainColor', label: 'Tile color' },
     { kind: 'bool', key: 'tail', label: 'Pointer tail' },
   ],
   pulseDot: [
