@@ -7,6 +7,7 @@ import type { MeasureChar } from './curvedText'
 import { ARROW_IMAGE_ID, BACKGROUND_IMAGE_IDS, PIN_IMAGE_IDS } from './images'
 import { markerImageId, markerLayout } from '../markers/images'
 import { stopTexts } from '../markers/numbering'
+import { spotlightDim, spotlightRing } from '../markers/spotlight'
 
 export const DRAWING_META = 'map-maker:drawing'
 export const DRAWING_PREFIX = 'map-maker-drawing:'
@@ -102,7 +103,16 @@ export function drawingSourceData(drawing: Drawing, layout?: LetterLayout): Feat
       features.push(feature({ type: 'Point', coordinates: drawing.at }, { role: 'main', text: drawing.text }))
       break
     case 'pin':
-      features.push(feature({ type: 'Point', coordinates: drawing.at }, { role: 'main', label: drawing.label }))
+      if (drawing.style.marker?.design === 'spotlight') {
+        const { radiusM } = drawing.style.marker
+        features.push(
+          feature(spotlightDim(drawing.at, radiusM), { part: 'dim' }),
+          feature({ type: 'LineString', coordinates: spotlightRing(drawing.at, radiusM) }, { part: 'ring' }),
+          feature({ type: 'Point', coordinates: drawing.at }, { part: 'spot', role: 'main', label: drawing.label }),
+        )
+      } else {
+        features.push(feature({ type: 'Point', coordinates: drawing.at }, { role: 'main', label: drawing.label }))
+      }
       break
     case 'line':
       features.push(feature({ type: 'LineString', coordinates: drawnPoints(drawing) }, { role: 'main' }))
@@ -246,6 +256,44 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
       const { style } = drawing
       if (style.marker !== null) {
         const layout = markerLayout(drawing, sizeScale, stopText)
+        if (style.marker.design === 'spotlight') {
+          add({
+            id: `${source}:dim`,
+            type: 'fill',
+            filter: ['==', ['get', 'part'], 'dim'],
+            paint: {
+              'fill-color': '#000000',
+              'fill-opacity': style.marker.dim * style.opacity,
+            },
+          })
+          add({
+            id: `${source}:ring`,
+            type: 'line',
+            filter: ['==', ['get', 'part'], 'ring'],
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: {
+              'line-color': style.marker.ringColor,
+              'line-width': style.marker.ringWidth * sizeScale,
+              'line-opacity': style.opacity,
+              ...(style.marker.ring === 'dashed' ? { 'line-dasharray': [3, 2] } : {}),
+            },
+          })
+          add({
+            id: `${source}:marker`,
+            type: 'symbol',
+            filter: ['==', ['get', 'part'], 'spot'],
+            layout: {
+              'icon-image': markerImageId(drawing, sizeScale, stopText),
+              'icon-size': 1,
+              'icon-anchor': 'top-left',
+              'icon-offset': [-layout.anchorX, -layout.anchorY],
+              'icon-allow-overlap': true,
+              'icon-ignore-placement': true,
+            },
+            paint: {},
+          })
+          break
+        }
         add({
           id: `${source}:marker`,
           type: 'symbol',

@@ -11,8 +11,10 @@ import { useExportStore } from '../../stores/exportStore'
 import { mirrorHandle, smoothCurves } from '../../lib/drawings/curves'
 import { areaRing } from '../../lib/drawings/geometry'
 import { fromMapPx, toMapPx } from '../../lib/drawings/mapSpace'
-import type { CurveHandles, LngLat } from '../../lib/drawings/model'
+import type { CurveHandles, LngLat, PinDrawing } from '../../lib/drawings/model'
+import { DEFAULT_PIN_STYLE } from '../../lib/drawings/model'
 import { circleDrawing, lineDrawing, pinDrawing, polygonDrawing, rectangleDrawing, routeDrawing, curvedTextDrawing, textDrawing } from '../../lib/drawings/testFactories'
+import { MARKER_DEFAULTS } from '../../lib/markers/model'
 
 const s = () => useDrawingStore.getState()
 let map: FakeInteractionMap
@@ -819,5 +821,48 @@ describe('hover cursor', () => {
     act(() => s().setTool('line'))
     expect(map.getCanvas().style.cursor).toBe('')
     vi.unstubAllGlobals()
+  })
+})
+
+describe('spotlight radius handle', () => {
+  it('drags the east radius handle to resize radiusM in one undo step, clamped to >= 10 m', () => {
+    const spot = pinDrawing({
+      id: 'sp',
+      at: [31, 30],
+      style: { ...DEFAULT_PIN_STYLE, marker: { ...MARKER_DEFAULTS.spotlight, radiusM: 500 } },
+    })
+    s().replaceAll([spot])
+    s().select('sp')
+    const past = s().past.length
+    render(<DrawingHandles />)
+
+    const handle = screen.getByRole('button', { name: 'Spotlight radius' })
+    const startX = parseFloat((handle as HTMLElement).style.left)
+    expect(startX).toBeGreaterThan(0)
+
+    // Drag 50 px east from the east ring point.
+    fireEvent.pointerDown(handle, { clientX: startX, clientY: 0, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: startX + 25, clientY: 0, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: startX + 50, clientY: 0, pointerId: 1 })
+    fireEvent.pointerUp(handle, { clientX: startX + 50, clientY: 0, pointerId: 1 })
+
+    const updated = (s().drawings[0] as PinDrawing).style.marker
+    expect(updated?.design).toBe('spotlight')
+    if (updated?.design === 'spotlight') {
+      expect(updated.radiusM).toBeGreaterThan(900)
+    }
+    expect(s().past).toHaveLength(past + 1)
+
+    // One undo restores the original 500 m radius.
+    act(() => s().undo())
+    const restored = (s().drawings[0] as PinDrawing).style.marker
+    expect(restored?.design === 'spotlight' && restored.radiusM).toBe(500)
+
+    // Dragging onto the center clamps to at least 10 m.
+    fireEvent.pointerDown(handle, { clientX: startX, clientY: 0, button: 0, pointerId: 2 })
+    fireEvent.pointerMove(handle, { clientX: 0, clientY: 0, pointerId: 2 })
+    fireEvent.pointerUp(handle, { clientX: 0, clientY: 0, pointerId: 2 })
+    const clamped = (s().drawings[0] as PinDrawing).style.marker
+    expect(clamped?.design === 'spotlight' && clamped.radiusM).toBe(10)
   })
 })

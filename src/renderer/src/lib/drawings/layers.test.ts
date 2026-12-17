@@ -81,6 +81,53 @@ describe('drawingLayers', () => {
     expect(layer.paint?.['icon-color']).toBeUndefined()
   })
 
+  it('builds dim, ring and marker layers filtered by part for spotlight pins', () => {
+    const dashed = pinDrawing({
+      id: 'sp',
+      label: 'Site A',
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        opacity: 0.8,
+        marker: { ...MARKER_DEFAULTS.spotlight, radiusM: 500, dim: 0.5, ring: 'dashed', ringColor: '#fbbf24', ringWidth: 2 },
+      },
+    })
+    const data = drawingSourceData(dashed)
+    expect(data.features.map((f) => f.properties?.part)).toEqual(['dim', 'ring', 'spot'])
+
+    const layers = drawingLayers(dashed, 2) as unknown as {
+      id: string
+      type: string
+      filter?: unknown
+      paint?: Record<string, unknown>
+    }[]
+    expect(layers.map((l) => l.id)).toEqual([
+      'map-maker-drawing:sp:dim',
+      'map-maker-drawing:sp:ring',
+      'map-maker-drawing:sp:marker',
+    ])
+    expect(layers[0]).toMatchObject({
+      type: 'fill',
+      filter: ['==', ['get', 'part'], 'dim'],
+      paint: { 'fill-color': '#000000', 'fill-opacity': 0.4 },
+    })
+    expect(layers[1]).toMatchObject({
+      type: 'line',
+      filter: ['==', ['get', 'part'], 'ring'],
+      paint: { 'line-color': '#fbbf24', 'line-width': 4, 'line-dasharray': [3, 2] },
+    })
+    expect(layers[2]).toMatchObject({
+      type: 'symbol',
+      filter: ['==', ['get', 'part'], 'spot'],
+    })
+
+    const solid = pinDrawing({
+      id: 'sp2',
+      style: { ...DEFAULT_PIN_STYLE, marker: { ...MARKER_DEFAULTS.spotlight, ring: 'solid' } },
+    })
+    const solidRing = drawingLayers(solid, 1)[1] as unknown as { paint?: Record<string, unknown> }
+    expect(solidRing.paint?.['line-dasharray']).toBeUndefined()
+  })
+
   it('adds an arrow layer only when the line has an arrowhead', () => {
     expect(drawingLayers(lineDrawing({ id: 'l' }), 1).map((layer) => layer.id)).toEqual(['map-maker-drawing:l:line'])
     expect(drawingLayers(lineDrawing({ id: 'l', style: { ...DEFAULT_STROKE_STYLE, arrow: true } }), 1).map((layer) => layer.id))

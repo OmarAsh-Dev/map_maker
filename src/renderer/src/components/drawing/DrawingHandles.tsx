@@ -6,7 +6,7 @@ import type { HandleDir, Point, ScreenRect } from '../../lib/cropGeometry'
 import { rectToCircle, rectToCorners } from '../../lib/drawings/drafts'
 import { mirrorHandle } from '../../lib/drawings/curves'
 import { insertOnSegment, moveVertex, removeVertex, setPointCurve, toggleCorner, vertexList } from '../../lib/drawings/edit'
-import { metresPerDegree } from '../../lib/drawings/geometry'
+import { haversineM, metresPerDegree } from '../../lib/drawings/geometry'
 import { isTypingTarget } from '../../lib/drawings/keys'
 import { DRAWING_PREFIX } from '../../lib/drawings/layers'
 import { fromMapPx, toMapPx, translateByPx, unionScreenRect } from '../../lib/drawings/mapSpace'
@@ -42,7 +42,9 @@ function drawingIdOfLayer(layerId: string): string | null {
 
 /** The drawings rendered inside a box of map points, topmost first. */
 function drawingsIn(map: MaplibreMap, box: MapBox): string[] {
-  const layers = (map.getStyle()?.layers ?? []).map((layer) => layer.id).filter((id) => id.startsWith(DRAWING_PREFIX))
+  const layers = (map.getStyle()?.layers ?? [])
+    .map((layer) => layer.id)
+    .filter((id) => id.startsWith(DRAWING_PREFIX) && !id.endsWith(':dim'))
   const hits = map.queryRenderedFeatures(box, layers.length > 0 ? { layers } : undefined)
   const ids = hits.map((hit) => drawingIdOfLayer(hit.layer?.id ?? '')).filter((id): id is string => id !== null)
   return [...new Set(ids)]
@@ -140,6 +142,7 @@ type HandleDrag =
   | { kind: 'insert'; afterIndex: number; inserted: boolean }
   | { kind: 'resize'; dir: HandleDir }
   | { kind: 'rotate' }
+  | { kind: 'radius' }
 
 /** press: where the press was (map points); nothing happens until the pointer is past the drag threshold. */
 type MapGesture =
@@ -400,6 +403,13 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     } else if (drag.kind === 'insert') {
       // Split the segment where its curve is (keeping the shape), then drag the new point.
       next = moveVertex(insertOnSegment(original, drag.afterIndex), drag.afterIndex + 1, lngLatOf(event))
+    } else if (drag.kind === 'radius') {
+      if (original.kind !== 'pin' || original.style.marker?.design !== 'spotlight') return
+      const radiusM = Math.max(10, Math.round(haversineM(original.at, lngLatOf(event))))
+      next = {
+        ...original,
+        style: { ...original.style, marker: { ...original.style.marker, radiusM } },
+      }
     } else {
       // Angles and sizes in north-up map px, so a rotated view doesn't skew them.
       const zoom = map!.getZoom()
@@ -488,6 +498,13 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     }
   })()
   const resizable = selected.kind === 'rectangle' || selected.kind === 'circle'
+  const spotlightHandle =
+    selectedIds.length === 1 && selected.kind === 'pin' && selected.style.marker?.design === 'spotlight'
+      ? (() => {
+          const [mx] = metresPerDegree(selected.at[1])
+          return toScreen([selected.at[0] + selected.style.marker.radiusM / mx, selected.at[1]])
+        })()
+      : null
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20">
@@ -520,6 +537,12 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
           onPointerDown={(event) => begin(event, { kind: 'insert', afterIndex, inserted: false })}
           style={{ left: x, top: y }} className={`${handleClass} cursor-copy rounded-full opacity-60`} />
       ))}
+      {spotlightHandle && (
+        <div role="button" aria-label="Spotlight radius" {...handleProps}
+          onPointerDown={(event) => begin(event, { kind: 'radius' })}
+          style={{ left: spotlightHandle.x, top: spotlightHandle.y }}
+          className={`${handleClass} cursor-ew-resize rounded-full`} />
+      )}
       {screenFrame && (
         <div aria-label="Selection frame"
           style={{
