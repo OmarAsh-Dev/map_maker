@@ -467,7 +467,11 @@ describe('photo marker designs', () => {
     }
     const imgLayout = measureMarker(imgCtx, imgInput)
     drawMarker(imgCtx, imgInput, imgLayout, testOpts({ photos: new Map([[src, fakeImage]]) }))
-    expect(imgCtx.calls.filter((c) => c.name === 'drawImage')).toHaveLength(1)
+    const logoDraws = imgCtx.calls.filter((c) => c.name === 'drawImage')
+    expect(logoDraws).toHaveLength(1)
+    // M4: 200x100 logo inside 40x40 inner tile uses "contain" (40x20 centered), not "cover" (80x40 cropped)
+    expect(logoDraws[0].args[3]).toBeCloseTo(40, 5)
+    expect(logoDraws[0].args[4]).toBeCloseTo(20, 5)
     expect(imgCtx.calls.some((c) => c.name === 'fillText' && c.args[0] === '🏨')).toBe(false)
   })
 

@@ -193,4 +193,74 @@ describe('MarkerFields', () => {
       ).toBe(true)
     }
   })
+
+  it('shows an editable Detail text block for glassChip and infoCard subtext (M3)', async () => {
+    const user = userEvent.setup()
+    for (const design of ['glassChip', 'infoCard'] as const) {
+      cleanup()
+      useDrawingStore.setState(useDrawingStore.getInitialState(), true)
+      selectPin(MARKER_DEFAULTS[design])
+      render(<DrawingStylePanel />)
+
+      expect(screen.getByText('Detail text')).toBeInTheDocument()
+      await user.selectOptions(screen.getByLabelText('Detail font'), 'Georgia')
+      await user.selectOptions(screen.getByLabelText('Detail weight'), 'Bold')
+      await user.click(screen.getByLabelText('Detail uppercase'))
+      const colorInput = screen.getByLabelText('Detail color')
+      fireEvent.focus(colorInput)
+      fireEvent.change(colorInput, { target: { value: '#ffaa00' } })
+      fireEvent.blur(colorInput)
+      const sizeInput = screen.getByLabelText('Detail size')
+      fireEvent.pointerDown(sizeInput)
+      fireEvent.change(sizeInput, { target: { value: '18' } })
+      fireEvent.pointerUp(sizeInput)
+
+      const updated = (s().drawings[0] as PinDrawing).style.marker
+      expect(updated?.design).toBe(design)
+      if (updated?.design === design) {
+        expect(updated.subtext).toMatchObject({
+          font: 'Georgia',
+          weight: 'bold',
+          uppercase: true,
+          color: '#ffaa00',
+          size: 18,
+        })
+      }
+    }
+  })
+
+  it('limits Emoji by 1 grapheme (Intl.Segmenter) so ZWJ family emoji stays intact (M8)', () => {
+    selectPin(MARKER_DEFAULTS.logoBadge)
+    render(<DrawingStylePanel />)
+
+    const emojiInput = screen.getByLabelText('Emoji') as HTMLInputElement
+    expect(emojiInput.getAttribute('maxlength')).toBeNull()
+    const family = '👨‍👩‍👧‍👦'
+    fireEvent.focus(emojiInput)
+    fireEvent.change(emojiInput, { target: { value: `${family}⭐` } })
+    fireEvent.blur(emojiInput)
+
+    const updated = (s().drawings[0] as PinDrawing).style.marker
+    expect(updated?.design === 'logoBadge' && updated.emoji).toBe(family)
+  })
+
+  it('shows Custom in Card side select when cardOffset differs from the side default, and resets on pick (M9)', async () => {
+    const user = userEvent.setup()
+    selectPin({ ...MARKER_DEFAULTS.pulseCallout, cardSide: 'ne', cardOffset: { x: 123, y: -45 } })
+    render(<DrawingStylePanel />)
+
+    const select = screen.getByLabelText('Card side') as HTMLSelectElement
+    expect(select.value).toBe('custom')
+    expect(screen.getByRole('option', { name: 'Custom' })).toBeInTheDocument()
+
+    await user.selectOptions(select, 'East')
+    const updated = (s().drawings[0] as PinDrawing).style.marker
+    expect(updated?.design).toBe('pulseCallout')
+    if (updated?.design === 'pulseCallout') {
+      expect(updated.cardSide).toBe('e')
+      expect(updated.cardOffset.x).toBeGreaterThan(0)
+      expect(updated.cardOffset.y).toBe(0)
+    }
+    expect(screen.queryByRole('option', { name: 'Custom' })).toBeNull()
+  })
 })

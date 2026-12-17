@@ -47,15 +47,14 @@ interface ColorProps {
   label: string
   value: string
   onChange: (value: string) => void
-  gestureProps?: ReturnType<typeof useGesture>['gestureProps']
+  gestureProps: ReturnType<typeof useGesture>['gestureProps']
 }
 export function ColorInput({ label, value, onChange, gestureProps }: ColorProps) {
-  const gesture = useGesture()
   const id = fieldId(label)
   const hex6 = value.startsWith('#') && value.length > 7 ? value.slice(0, 7) : value
   return (
     <Row label={label} htmlFor={id}>
-      <input id={id} type="color" value={hex6} {...(gestureProps ?? gesture.gestureProps)}
+      <input id={id} type="color" value={hex6} {...gestureProps}
         onChange={(event) => onChange(event.target.value)}
         className="h-6 w-9 cursor-pointer rounded border border-ui-edge bg-ui-field p-0.5" />
     </Row>
@@ -159,9 +158,9 @@ function TextStyleFields({ id, style, prefix, setStyle, rotatable = false }: {
         onChange={(font) => setStyle({ ...style, font })} />
       <Slider id={id} label={label('Size')} value={style.size} min={8} max={200} step={1} format={px}
         onValue={(apply, size) => setStyle({ ...style, size }, apply)} />
-      <ColorInput label={label('Color')} value={style.color}
+      <ColorInput label={label('Color')} value={style.color} gestureProps={gestureColor.gestureProps}
         onChange={(color) => setStyle({ ...style, color }, (patch) => gestureColor.apply(id, patch))} />
-      <ColorInput label={label('Halo color')} value={style.haloColor}
+      <ColorInput label={label('Halo color')} value={style.haloColor} gestureProps={gestureHalo.gestureProps}
         onChange={(haloColor) => setStyle({ ...style, haloColor }, (patch) => gestureHalo.apply(id, patch))} />
       <Slider id={id} label={label('Halo width')} value={style.haloWidth} min={0} max={10} step={0.5} format={px}
         onValue={(apply, haloWidth) => setStyle({ ...style, haloWidth }, apply)} />
@@ -179,7 +178,7 @@ function TextStyleFields({ id, style, prefix, setStyle, rotatable = false }: {
         onChange={(on) => setStyle({ ...style, shadow: on ? DEFAULT_SHADOW : null })} />
       {shadow && (
         <>
-          <ColorInput label={label('Shadow color')} value={shadow.color}
+          <ColorInput label={label('Shadow color')} value={shadow.color} gestureProps={gestureShadow.gestureProps}
             onChange={(color) => setStyle({ ...style, shadow: { ...shadow, color } }, (patch) => gestureShadow.apply(id, patch))} />
           <Slider id={id} label={label('Shadow opacity')} value={shadow.opacity} min={0} max={1} step={0.01} format={percent}
             onValue={(apply, opacity) => setStyle({ ...style, shadow: { ...shadow, opacity } }, apply)} />
@@ -196,7 +195,7 @@ function TextStyleFields({ id, style, prefix, setStyle, rotatable = false }: {
           onChange={(background) => setStyle({ ...style, background })} />
       )}
       {rotatable && style.background !== 'none' && (
-        <ColorInput label={label('Background color')} value={style.backgroundColor}
+        <ColorInput label={label('Background color')} value={style.backgroundColor} gestureProps={gestureBackground.gestureProps}
           onChange={(backgroundColor) => setStyle({ ...style, backgroundColor }, (patch) => gestureBackground.apply(id, patch))} />
       )}
     </>
@@ -210,7 +209,7 @@ function StrokeFields({ drawing, style }: { drawing: Drawing; style: StrokeStyle
     (apply ?? ((patch) => update(drawing.id, patch)))({ style: next } as Partial<Drawing>)
   return (
     <>
-      <ColorInput label="Color" value={style.color}
+      <ColorInput label="Color" value={style.color} gestureProps={color.gestureProps}
         onChange={(value) => set({ ...style, color: value }, (patch) => color.apply(drawing.id, patch))} />
       <Slider id={drawing.id} label="Width" value={style.width} min={0.5} max={40} step={0.5} format={px}
         onValue={(apply, width) => set({ ...style, width }, apply)} />
@@ -233,11 +232,11 @@ function AreaFields({ drawing, style }: { drawing: Drawing; style: AreaStyle }) 
     (apply ?? ((patch) => update(drawing.id, patch)))({ style: next } as Partial<Drawing>)
   return (
     <>
-      <ColorInput label="Fill color" value={style.fillColor}
+      <ColorInput label="Fill color" value={style.fillColor} gestureProps={fill.gestureProps}
         onChange={(value) => set({ ...style, fillColor: value }, (patch) => fill.apply(drawing.id, patch))} />
       <Slider id={drawing.id} label="Fill opacity" value={style.fillOpacity} min={0} max={1} step={0.01} format={percent}
         onValue={(apply, fillOpacity) => set({ ...style, fillOpacity }, apply)} />
-      <ColorInput label="Stroke color" value={style.strokeColor}
+      <ColorInput label="Stroke color" value={style.strokeColor} gestureProps={stroke.gestureProps}
         onChange={(value) => set({ ...style, strokeColor: value }, (patch) => stroke.apply(drawing.id, patch))} />
       <Slider id={drawing.id} label="Stroke width" value={style.strokeWidth} min={0} max={40} step={0.5} format={px}
         onValue={(apply, strokeWidth) => set({ ...style, strokeWidth }, apply)} />
@@ -308,7 +307,7 @@ export default function DrawingStylePanel() {
               <Presets names={['City']} onPick={() => setStyle(CITY_PRESET)} />
               <SelectInput label="Shape" value={style.shape} options={SHAPE_OPTIONS}
                 onChange={(shape) => setStyle({ ...style, shape })} />
-              <ColorInput label="Color" value={style.color}
+              <ColorInput label="Color" value={style.color} gestureProps={pinColor.gestureProps}
                 onChange={(color) => setStyle({ ...style, color }, (patch) => pinColor.apply(drawing.id, patch))} />
               <Slider id={drawing.id} label="Size" value={style.size} min={0.5} max={4} step={0.1} format={times}
                 onValue={(apply, size) => setStyle({ ...style, size }, apply)} />

@@ -35,7 +35,7 @@ type FieldSpec =
   | { kind: 'range'; key: string; label: string; min: number; max: number; step: number; format: (v: number) => string }
   | { kind: 'select'; key: string; label: string; options: [string, string][] }
   | { kind: 'bool'; key: string; label: string }
-  | { kind: 'string'; key: string; label: string; maxLength?: number }
+  | { kind: 'string'; key: string; label: string; maxLength?: number; maxGraphemes?: number }
   | { kind: 'photo'; key: 'photo' | 'image'; label: string }
   | { kind: 'icon'; key: 'icon'; label: string; allowNone: boolean }
   | { kind: 'stroke'; key: 'border' | 'outline'; widthLabel: string; colorLabel: string; max: number }
@@ -193,7 +193,7 @@ export const MARKER_FIELDS: Record<DesignId, FieldSpec[]> = {
   ],
   logoBadge: [
     { kind: 'photo', key: 'image', label: 'Image' },
-    { kind: 'string', key: 'emoji', label: 'Emoji', maxLength: 4 },
+    { kind: 'string', key: 'emoji', label: 'Emoji', maxGraphemes: 1 },
     { kind: 'select', key: 'tile', label: 'Tile shape', options: TILE_SHAPES },
     { kind: 'mainColor', label: 'Tile color' },
     { kind: 'bool', key: 'tail', label: 'Pointer tail' },
@@ -303,17 +303,36 @@ function PhotoField({
   )
 }
 
+let graphemeSegmenter: Intl.Segmenter | null = null
+
+function limitGraphemes(value: string, max: number): string {
+  if (typeof Intl === 'undefined' || typeof Intl.Segmenter !== 'function') {
+    return Array.from(value).slice(0, max).join('')
+  }
+  graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  let out = ''
+  let count = 0
+  for (const { segment } of graphemeSegmenter.segment(value)) {
+    if (count >= max) break
+    out += segment
+    count++
+  }
+  return out
+}
+
 function StringField({
   drawingId,
   label,
   value,
   maxLength,
+  maxGraphemes,
   onValue,
 }: {
   drawingId: string
   label: string
   value: string
   maxLength?: number
+  maxGraphemes?: number
   onValue: (apply: (patch: Partial<Drawing>) => void, next: string) => void
 }) {
   const gesture = useGesture()
@@ -324,10 +343,14 @@ function StringField({
         id={id}
         type="text"
         value={value}
-        maxLength={maxLength}
+        maxLength={maxGraphemes === undefined ? maxLength : undefined}
         onFocus={gesture.gestureProps.onFocus}
         onBlur={gesture.gestureProps.onBlur}
-        onChange={(event) => onValue((patch) => gesture.apply(drawingId, patch), event.target.value)}
+        onChange={(event) => {
+          const next =
+            maxGraphemes !== undefined ? limitGraphemes(event.target.value, maxGraphemes) : event.target.value
+          onValue((patch) => gesture.apply(drawingId, patch), next)
+        }}
         className="w-32 rounded border border-ui-edge bg-ui-field px-2 py-0.5 text-sm text-ui-ink"
       />
     </Row>
@@ -359,29 +382,35 @@ function ColorField({
 function MarkerTextBlock({
   drawingId,
   text,
+  heading,
+  prefix = '',
   onChange,
 }: {
   drawingId: string
   text: MarkerText
+  heading?: string
+  prefix?: string
   onChange: (next: MarkerText, apply?: (patch: Partial<Drawing>) => void) => void
 }) {
+  const label = (name: string) => (prefix ? `${prefix} ${name.charAt(0).toLowerCase()}${name.slice(1)}` : name)
   return (
     <div className="space-y-2 border-t border-ui-line pt-2">
+      {heading && <p className="text-xs font-medium text-ui-muted">{heading}</p>}
       <SelectInput
-        label="Font"
+        label={label('Font')}
         value={text.font}
         options={MARKER_FONT_OPTIONS}
         onChange={(font) => onChange({ ...text, font })}
       />
       <SelectInput
-        label="Weight"
+        label={label('Weight')}
         value={text.weight}
         options={WEIGHT_OPTIONS}
         onChange={(weight) => onChange({ ...text, weight })}
       />
       <Slider
         id={drawingId}
-        label="Text size"
+        label={prefix ? label('Size') : 'Text size'}
         value={text.size}
         min={8}
         max={72}
@@ -391,18 +420,18 @@ function MarkerTextBlock({
       />
       <ColorField
         drawingId={drawingId}
-        label="Text color"
+        label={prefix ? label('Color') : 'Text color'}
         value={text.color}
         onValue={(apply, color) => onChange({ ...text, color }, apply)}
       />
       <Checkbox
-        label="Uppercase"
+        label={label('Uppercase')}
         checked={text.uppercase}
         onChange={(uppercase) => onChange({ ...text, uppercase })}
       />
       <Slider
         id={drawingId}
-        label="Letter spacing"
+        label={label('Letter spacing')}
         value={text.letterSpacing}
         min={0}
         max={12}
@@ -473,15 +502,26 @@ export default function MarkerFields({ drawing }: { drawing: PinDrawing }) {
                 onValue={(apply, val) => patchMarker({ [spec.key]: val }, apply)}
               />
             )
-          case 'select':
+          case 'select': {
+            let value = record[spec.key] as string
+            let options = spec.options
+            if (marker.design === 'pulseCallout' && spec.key === 'cardSide') {
+              const def = defaultCardOffset(marker.cardSide)
+              const off = marker.cardOffset ?? def
+              if (off.x !== def.x || off.y !== def.y) {
+                value = 'custom'
+                options = [['custom', 'Custom'], ...spec.options]
+              }
+            }
             return (
               <SelectInput
                 key={key}
                 label={spec.label}
-                value={record[spec.key] as string}
-                options={spec.options}
+                value={value}
+                options={options}
                 onChange={(val) => {
                   if (marker.design === 'pulseCallout' && spec.key === 'cardSide') {
+                    if (val === 'custom') return
                     patchMarker({ cardSide: val, cardOffset: defaultCardOffset(val as CardSide) })
                   } else if (marker.design === 'infoCard' && spec.key === 'theme') {
                     const colors = INFO_CARD_THEME_COLORS[val as 'light' | 'dark']
@@ -496,6 +536,7 @@ export default function MarkerFields({ drawing }: { drawing: PinDrawing }) {
                 }}
               />
             )
+          }
           case 'bool':
             return (
               <Checkbox
@@ -513,6 +554,7 @@ export default function MarkerFields({ drawing }: { drawing: PinDrawing }) {
                 label={spec.label}
                 value={record[spec.key] as string}
                 maxLength={spec.maxLength}
+                maxGraphemes={spec.maxGraphemes}
                 onValue={(apply, val) => patchMarker({ [spec.key]: val }, apply)}
               />
             )
@@ -668,6 +710,16 @@ export default function MarkerFields({ drawing }: { drawing: PinDrawing }) {
           drawingId={drawing.id}
           text={marker.text}
           onChange={(text, apply) => patchMarker({ text }, apply)}
+        />
+      )}
+
+      {'subtext' in marker && (
+        <MarkerTextBlock
+          drawingId={drawing.id}
+          text={marker.subtext}
+          heading="Detail text"
+          prefix="Detail"
+          onChange={(subtext, apply) => patchMarker({ subtext }, apply)}
         />
       )}
     </div>

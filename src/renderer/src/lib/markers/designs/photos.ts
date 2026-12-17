@@ -59,19 +59,21 @@ function drawPhotoOrPlaceholder(
   frameW: number,
   frameH: number,
   opts: DrawOptions,
+  fit: 'cover' | 'contain' = 'cover',
 ): void {
   const img = photo ? opts.photos.get(photo.src) : undefined
   if (photo && img && img !== 'failed') {
     const { width: srcW, height: srcH } = imageDimensions(img)
     if (srcW > 0 && srcH > 0) {
       const zoom = Math.max(1, photo.zoom)
-      const baseScale = Math.max(frameW / srcW, frameH / srcH)
+      const baseScale =
+        fit === 'contain' ? Math.min(frameW / srcW, frameH / srcH) : Math.max(frameW / srcW, frameH / srcH)
       const drawW = srcW * baseScale * zoom
       const drawH = srcH * baseScale * zoom
       const spareW = Math.max(0, drawW - frameW)
       const spareH = Math.max(0, drawH - frameH)
-      const drawX = frameX - spareW / 2 + (clamp(photo.x, -1, 1) * spareW) / 2
-      const drawY = frameY - spareH / 2 + (clamp(photo.y, -1, 1) * spareH) / 2
+      const drawX = frameX + (frameW - drawW) / 2 + (clamp(photo.x, -1, 1) * spareW) / 2
+      const drawY = frameY + (frameH - drawH) / 2 + (clamp(photo.y, -1, 1) * spareH) / 2
       ctx.drawImage(img, drawX, drawY, drawW, drawH)
       return
     }
@@ -649,7 +651,7 @@ export function drawLogoBadge(
     ctx.save()
     logoTilePath(ctx, ix, iy, innerSize, s.tile)
     ctx.clip()
-    drawPhotoOrPlaceholder(ctx, s.image, ix, iy, innerSize, innerSize, opts)
+    drawPhotoOrPlaceholder(ctx, s.image, ix, iy, innerSize, innerSize, opts, 'contain')
     ctx.restore()
   } else if (s.emoji) {
     ctx.font = '24px "Segoe UI Emoji", "Segoe UI"'

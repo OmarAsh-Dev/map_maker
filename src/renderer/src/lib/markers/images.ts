@@ -318,41 +318,45 @@ export async function prepareMarkerImages(
   }
 
   for (const drawing of visibleMarkers) {
-    const stopText = stops.get(drawing.id)
-    const id = markerImageId(drawing, sizeScale, stopText)
-    const layout = markerLayout(drawing, sizeScale, stopText)
-    const rawW = Math.max(1, Math.ceil(layout.width * pixelRatio))
-    const rawH = Math.max(1, Math.ceil(layout.height * pixelRatio))
+    try {
+      const stopText = stops.get(drawing.id)
+      const id = markerImageId(drawing, sizeScale, stopText)
+      const layout = markerLayout(drawing, sizeScale, stopText)
+      const rawW = Math.max(1, Math.ceil(layout.width * pixelRatio))
+      const rawH = Math.max(1, Math.ceil(layout.height * pixelRatio))
 
-    let actualRatio = pixelRatio
-    if (rawW > MAX_PICTURE_PX || rawH > MAX_PICTURE_PX) {
-      const maxDim = Math.max(layout.width, layout.height)
-      actualRatio = maxDim > 0 ? Math.floor((MAX_PICTURE_PX / maxDim) * 1e6) / 1e6 : pixelRatio
-      warnings.push(
-        `${drawing.name} is drawn at reduced detail (its picture would be wider than 4096 px).`,
-      )
+      let actualRatio = pixelRatio
+      if (rawW > MAX_PICTURE_PX || rawH > MAX_PICTURE_PX) {
+        const maxDim = Math.max(layout.width, layout.height)
+        actualRatio = maxDim > 0 ? Math.floor((MAX_PICTURE_PX / maxDim) * 1e6) / 1e6 : pixelRatio
+        warnings.push(
+          `${drawing.name} is drawn at reduced detail (its picture would be wider than 4096 px).`,
+        )
+      }
+
+      const key = cacheKey(id, pixelRatio)
+      if (touchCache(key)) continue
+
+      const width = Math.max(1, Math.min(MAX_PICTURE_PX, Math.ceil(layout.width * actualRatio)))
+      const height = Math.max(1, Math.min(MAX_PICTURE_PX, Math.ceil(layout.height * actualRatio)))
+      const canvas = canvasFactory(width, height)
+      const ctx = canvas.getContext('2d')
+      if (!ctx) continue
+
+      drawMarker(ctx, markerInput(drawing, sizeScale, stopText), layout, {
+        scale: actualRatio,
+        photos: photoCache,
+        drawPath: defaultDrawPath,
+      })
+
+      putCache(key, {
+        image: readPixels(ctx, width, height),
+        pixelRatio: actualRatio,
+      })
+      options?.trackAdded?.add(key)
+    } catch {
+      warnings.push(`${drawing.name} could not be drawn and was skipped.`)
     }
-
-    const key = cacheKey(id, pixelRatio)
-    if (touchCache(key)) continue
-
-    const width = Math.max(1, Math.min(MAX_PICTURE_PX, Math.ceil(layout.width * actualRatio)))
-    const height = Math.max(1, Math.min(MAX_PICTURE_PX, Math.ceil(layout.height * actualRatio)))
-    const canvas = canvasFactory(width, height)
-    const ctx = canvas.getContext('2d')
-    if (!ctx) continue
-
-    drawMarker(ctx, markerInput(drawing, sizeScale, stopText), layout, {
-      scale: actualRatio,
-      photos: photoCache,
-      drawPath: defaultDrawPath,
-    })
-
-    putCache(key, {
-      image: readPixels(ctx, width, height),
-      pixelRatio: actualRatio,
-    })
-    options?.trackAdded?.add(key)
   }
 
   return warnings

@@ -864,6 +864,12 @@ describe('spotlight radius handle', () => {
     fireEvent.pointerUp(handle, { clientX: 0, clientY: 0, pointerId: 2 })
     const clamped = (s().drawings[0] as PinDrawing).style.marker
     expect(clamped?.design === 'spotlight' && clamped.radiusM).toBe(10)
+
+    // M7: dragging past the Radius slider max (10,000 m) clamps to 10,000 m
+    const farEast = map.project([31.5, 30]) // ~48 km east
+    drag(screen.getByRole('button', { name: 'Spotlight radius' }), farEast)
+    const maxClamped = (s().drawings[0] as PinDrawing).style.marker
+    expect(maxClamped?.design === 'spotlight' && maxClamped.radiusM).toBe(10000)
   })
 })
 

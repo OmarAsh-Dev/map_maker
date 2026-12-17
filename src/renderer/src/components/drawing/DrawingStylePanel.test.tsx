@@ -153,4 +153,22 @@ describe('DrawingStylePanel', () => {
     expect(screen.getByRole('button', { name: 'Country' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Banner' })).toBeNull()
   })
+
+  it('gives two separate edits of the same Classic line colour their own undo steps', () => {
+    addAndSelect(lineDrawing({ id: 'l' }))
+    render(<DrawingStylePanel />)
+    const color = screen.getByLabelText('Color')
+
+    fireEvent.focus(color)
+    fireEvent.change(color, { target: { value: '#112233' } })
+    fireEvent.blur(color)
+
+    fireEvent.focus(color)
+    fireEvent.change(color, { target: { value: '#445566' } })
+    fireEvent.blur(color)
+
+    expect(s().drawings[0]).toMatchObject({ style: { color: '#445566' } })
+    s().undo()
+    expect(s().drawings[0]).toMatchObject({ style: { color: '#112233' } })
+  })
 })

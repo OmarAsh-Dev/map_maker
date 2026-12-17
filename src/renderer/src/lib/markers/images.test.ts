@@ -234,4 +234,21 @@ describe('marker images', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it('skips a marker whose render throws, adds a warning naming it, and still prepares the rest (M1)', async () => {
+    let calls = 0
+    setCanvasFactory((w, h) => {
+      calls++
+      if (calls === 2) throw new Error('canvas OOM') // call 1 is getMeasureContext(1,1), call 2 is first marker
+      return { width: w, height: h, getContext: () => recordingContext() } as never
+    })
+    const bad = pinDrawing({ id: 'bad', name: 'Broken Marker', label: 'Bad', style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.iconPill } })
+    const good = pinDrawing({ id: 'good', name: 'Good Marker', label: 'Good', style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.pulseDot } })
+
+    const warnings = await prepareMarkerImages([bad, good], 1, 1)
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('Broken Marker')
+    expect(cachedMarkerImage(markerImageId(bad, 1), 1)).toBeNull()
+    expect(cachedMarkerImage(markerImageId(good, 1), 1)).not.toBeNull()
+  })
 })

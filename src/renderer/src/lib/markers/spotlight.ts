@@ -17,10 +17,10 @@ export function spotlightRing(center: LngLat, radiusM: number): LngLat[] {
   return circleRing(center, [radiusM, radiusM], SPOTLIGHT_SEGMENTS)
 }
 
-/** World polygon with a circular hole at the spotlight ring. */
+/** World polygon with a circular hole at the spotlight ring (RFC 7946: CCW outer, CW hole). */
 export function spotlightDim(center: LngLat, radiusM: number): Polygon {
   return {
     type: 'Polygon',
-    coordinates: [WORLD_RING, spotlightRing(center, radiusM)],
+    coordinates: [WORLD_RING, spotlightRing(center, radiusM).reverse()],
   }
 }

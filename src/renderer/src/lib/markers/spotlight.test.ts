@@ -25,7 +25,14 @@ describe('spotlight geometry', () => {
     expect(geometry.circleRing).toHaveBeenCalledWith(center, [1000, 1000], 128)
   })
 
-  it('builds a world dim polygon whose hole equals spotlightRing', () => {
+  it('builds a world dim polygon whose hole winds opposite to the outer ring (RFC 7946)', () => {
+    const signedArea = (ring: [number, number][]) => {
+      let sum = 0
+      for (let i = 0; i < ring.length - 1; i++) {
+        sum += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1]
+      }
+      return sum / 2
+    }
     const center: [number, number] = [31, 30]
     const dim = spotlightDim(center, 1000)
     expect(dim.type).toBe('Polygon')
@@ -37,7 +44,9 @@ describe('spotlight geometry', () => {
       [-180, 85.0511],
       [-180, -85.0511],
     ])
-    expect(dim.coordinates[1]).toEqual(spotlightRing(center, 1000))
+    expect(signedArea(dim.coordinates[0] as [number, number][])).toBeGreaterThan(0) // outer CCW
+    expect(signedArea(dim.coordinates[1] as [number, number][])).toBeLessThan(0) // hole CW
+    expect(dim.coordinates[1]).toEqual([...spotlightRing(center, 1000)].reverse())
   })
 
   it('computes drawingBounds of a spotlight from its ring, not the world dim area', () => {

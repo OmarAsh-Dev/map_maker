@@ -407,7 +407,7 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
       next = moveVertex(insertOnSegment(original, drag.afterIndex), drag.afterIndex + 1, lngLatOf(event))
     } else if (drag.kind === 'radius') {
       if (original.kind !== 'pin' || original.style.marker?.design !== 'spotlight') return
-      const radiusM = Math.max(10, Math.round(haversineM(original.at, lngLatOf(event))))
+      const radiusM = Math.min(10_000, Math.max(10, Math.round(haversineM(original.at, lngLatOf(event)))))
       next = {
         ...original,
         style: { ...original.style, marker: { ...original.style.marker, radiusM } },
