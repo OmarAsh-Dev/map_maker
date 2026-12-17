@@ -103,10 +103,22 @@ function markerInput(drawing: PinDrawing, sizeScale: number, stopText?: string):
   }
 }
 
+const settingsHashCache = new WeakMap<MarkerSettings, string>()
+
+function settingsHash(marker: MarkerSettings | null): string {
+  if (!marker) return 'classic'
+  let cached = settingsHashCache.get(marker)
+  if (cached === undefined) {
+    cached = hashString(canonicalJson(marker))
+    settingsHashCache.set(marker, cached)
+  }
+  return cached
+}
+
 export function markerImageId(drawing: PinDrawing, sizeScale: number, stopText?: string): string {
   const payload = canonicalJson({
     design: drawing.style.marker?.design ?? 'classic',
-    settings: drawing.style.marker,
+    settings: settingsHash(drawing.style.marker),
     color: drawing.style.color,
     label: drawing.label,
     size: drawing.style.size,

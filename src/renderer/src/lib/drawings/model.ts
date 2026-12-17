@@ -245,8 +245,9 @@ function checkDrawing(value: unknown): void {
       checkLngLat(value.at)
       if (typeof value.label !== 'string') fail()
       const style = value.style
-      if (!isRecord(style) || !SHAPES.includes(style.shape) || !isColor(style.color) || !isNum(style.size) ||
-          !optional(style.labelPosition, (v) => POSITIONS.includes(v)) || !optional(style.opacity, isNum)) fail()
+      if (!isRecord(style) || !SHAPES.includes(style.shape) || !isColor(style.color) || !isNum(style.size) || style.size < 0 ||
+          !optional(style.labelPosition, (v) => POSITIONS.includes(v)) ||
+          !optional(style.opacity, (v) => isNum(v) && v >= 0 && v <= 1)) fail()
       if (style.marker !== undefined && style.marker !== null) checkMarker(style.marker)
       checkText(style.label)
       return

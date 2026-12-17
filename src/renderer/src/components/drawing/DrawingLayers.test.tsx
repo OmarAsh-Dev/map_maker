@@ -120,4 +120,30 @@ describe('DrawingLayers', () => {
     await act(async () => { resolveSecond() })
     expect(syncDrawings).toHaveBeenCalledTimes(3)
   })
+
+  it('logs with console.warn and does not resync when prepareMarkerImages rejects', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const boom = new Error('decode boom')
+    prepareMarkerImages.mockRejectedValueOnce(boom)
+    try {
+      const map = { ...fakeMap(), getPixelRatio: () => 1 }
+      useExportStore.setState({ mapInstance: map as never })
+      render(<DrawingLayers sizeScale={1} />)
+      syncDrawings.mockClear()
+
+      const pin = pinDrawing({ id: 'm1', style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.pulseDot } })
+      act(() => useDrawingStore.getState().add(pin))
+      expect(syncDrawings).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect(warn).toHaveBeenCalledWith(expect.any(String), boom)
+      expect(syncDrawings).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })

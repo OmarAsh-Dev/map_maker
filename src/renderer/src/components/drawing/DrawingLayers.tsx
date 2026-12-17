@@ -21,10 +21,14 @@ export default function DrawingLayers({ sizeScale }: { sizeScale: number }) {
     const seq = ++prepareSeq.current
     if (!hasVisibleDesignedMarkers(list)) return
     const pixelRatio = target.getPixelRatio?.() ?? 1
-    void prepareMarkerImages(list, sizeScale, pixelRatio).then(() => {
-      if (prepareSeq.current !== seq) return
-      syncDrawings(target, useDrawingStore.getState().drawings, sizeScale)
-    })
+    void prepareMarkerImages(list, sizeScale, pixelRatio)
+      .then(() => {
+        if (prepareSeq.current !== seq) return
+        syncDrawings(target, useDrawingStore.getState().drawings, sizeScale)
+      })
+      .catch((error) => {
+        console.warn('Failed to prepare marker images:', error)
+      })
   }
 
   useEffect(() => {

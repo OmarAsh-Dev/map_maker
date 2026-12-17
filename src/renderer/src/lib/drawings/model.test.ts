@@ -113,4 +113,10 @@ describe('pins saved before markers', () => {
       expect(loaded.style.marker.cardOffset.y).toBeGreaterThan(0)
     }
   })
+  it('rejects a pin with out-of-range opacity or negative size', () => {
+    const pin = pinDrawing({ id: 'p' })
+    expect(() => normalizeDrawings([{ ...pin, style: { ...pin.style, opacity: -0.1 } }])).toThrow('Invalid drawing data.')
+    expect(() => normalizeDrawings([{ ...pin, style: { ...pin.style, opacity: 1.5 } }])).toThrow('Invalid drawing data.')
+    expect(() => normalizeDrawings([{ ...pin, style: { ...pin.style, size: -1 } }])).toThrow('Invalid drawing data.')
+  })
 })

@@ -126,4 +126,31 @@ describe('marker images', () => {
     expect(cachedMarkerImage(markerImageId(pins[5], 1), 1)).not.toBeNull()
     expect(cachedMarkerImage(markerImageId(pins[304], 1), 1)).not.toBeNull()
   })
+
+  it('memoises markerImageId hashing per marker settings object and matches cloned equal settings', () => {
+    let photoReads = 0
+    const settings = { ...MARKER_DEFAULTS.photoCircle }
+    const photo = { src: 'data:image/png;base64,AAAA', zoom: 1, x: 0, y: 0 }
+    Object.defineProperty(settings, 'photo', {
+      enumerable: true,
+      get() {
+        photoReads++
+        return photo
+      },
+    })
+    const pin = pinDrawing({ id: 'p1', label: 'Photo', style: { ...DEFAULT_PIN_STYLE, marker: settings } })
+    const cloned = pinDrawing({
+      id: 'p2',
+      label: 'Photo',
+      style: { ...DEFAULT_PIN_STYLE, marker: { ...MARKER_DEFAULTS.photoCircle, photo: { ...photo } } },
+    })
+
+    const id1 = markerImageId(pin, 1)
+    const id2 = markerImageId(pin, 1)
+    const idScaled = markerImageId(pin, 2)
+    expect(id1).toBe(id2)
+    expect(idScaled).not.toBe(id1)
+    expect(photoReads).toBe(1)
+    expect(markerImageId(cloned, 1)).toBe(id1)
+  })
 })

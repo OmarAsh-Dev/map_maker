@@ -107,6 +107,7 @@ const bool = (v: unknown): v is boolean => typeof v === 'boolean'
 const str = (v: unknown): v is string => typeof v === 'string'
 const oneOf = (...values: readonly unknown[]) => (v: unknown): boolean => values.includes(v)
 const range = (min: number, max: number) => (v: unknown): boolean => isNum(v) && v >= min && v <= max
+const nonNeg = (v: unknown): boolean => isNum(v) && v >= 0
 
 const isTextSettings = (v: unknown): boolean =>
   isRecord(v) && oneOf(...MARKER_FONTS)(v.font) && oneOf('regular', 'bold')(v.weight) && range(1, 200)(v.size) &&
@@ -114,8 +115,8 @@ const isTextSettings = (v: unknown): boolean =>
 
 const isPhoto = (v: unknown): boolean => v === null || (isRecord(v) && str(v.src) && isNum(v.zoom) && v.zoom >= 1 &&
   range(-1, 1)(v.x) && range(-1, 1)(v.y))
-const isShadow = (v: unknown): boolean => isRecord(v) && bool(v.on) && isColor(v.color) && isNum(v.blur) && isNum(v.offsetY)
-const isStroke = (v: unknown): boolean => isRecord(v) && isNum(v.width) && isColor(v.color)
+const isShadow = (v: unknown): boolean => isRecord(v) && bool(v.on) && isColor(v.color) && nonNeg(v.blur) && isNum(v.offsetY)
+const isStroke = (v: unknown): boolean => isRecord(v) && nonNeg(v.width) && isColor(v.color)
 const isOptionalIcon = (v: unknown): boolean => v === null || isIconName(v)
 const isNumber = (v: unknown): boolean =>
   isRecord(v) && (v.auto === true || (v.auto === false && str(v.value)))
@@ -125,16 +126,16 @@ const BADGE_SHAPES = oneOf('circle', 'rounded', 'hexagon')
 
 type Field = (v: unknown) => boolean
 const FIELDS: { [D in MarkerSettings['design']]: Record<Exclude<keyof Extract<MarkerSettings, { design: D }>, 'design'>, Field> } = {
-  photoCircle: { photo: isPhoto, ringColor: isColor, ringWidth: isNum, shadow: isShadow, labelSide: oneOf('below', 'right'), text: isTextSettings },
-  pulseCallout: { dotColor: isColor, ringColor: isColor, leader: oneOf('elbow', 'straight', 'none'), cardSide: CARD_SIDES, cardOffset: (v) => v === undefined || (isRecord(v) && isNum(v.x) && isNum(v.y)), cardColor: isColor, radius: isNum, glow: bool, arrow: bool, text: isTextSettings },
+  photoCircle: { photo: isPhoto, ringColor: isColor, ringWidth: nonNeg, shadow: isShadow, labelSide: oneOf('below', 'right'), text: isTextSettings },
+  pulseCallout: { dotColor: isColor, ringColor: isColor, leader: oneOf('elbow', 'straight', 'none'), cardSide: CARD_SIDES, cardOffset: (v) => v === undefined || (isRecord(v) && isNum(v.x) && isNum(v.y)), cardColor: isColor, radius: nonNeg, glow: bool, arrow: bool, text: isTextSettings },
   iconBadge: { icon: isIconName, shape: BADGE_SHAPES, iconColor: isColor, border: isStroke, shadow: isShadow },
   iconPill: { icon: isOptionalIcon, shape: oneOf('pill', 'box', 'tag'), outline: isStroke, tail: bool, text: isTextSettings },
   photoPin: { photo: isPhoto, icon: isOptionalIcon, groundShadow: bool, text: isTextSettings },
   numberedStop: { number: isNumber, letters: bool, shape: BADGE_SHAPES, numberColor: isColor, text: isTextSettings },
   glassChip: { dotColor: isColor, glow: bool, tint: isColor, tintOpacity: range(0, 1), subtitle: str, text: isTextSettings, subtext: isTextSettings },
   infoCard: { photo: isPhoto, detail: str, theme: oneOf('light', 'dark'), tailSide: oneOf('bottom', 'left', 'right', 'top'), text: isTextSettings, subtext: isTextSettings },
-  flag: { flagShape: oneOf('swallowtail', 'straight'), poleHeight: isNum, text: isTextSettings },
-  spotlight: { radiusM: (v) => isNum(v) && v > 0, dim: range(0, 1), ring: oneOf('solid', 'dashed'), ringColor: isColor, ringWidth: isNum, text: isTextSettings },
+  flag: { flagShape: oneOf('swallowtail', 'straight'), poleHeight: nonNeg, text: isTextSettings },
+  spotlight: { radiusM: (v) => isNum(v) && v > 0, dim: range(0, 1), ring: oneOf('solid', 'dashed'), ringColor: isColor, ringWidth: nonNeg, text: isTextSettings },
   logoBadge: { image: isPhoto, emoji: str, tile: oneOf('circle', 'rounded', 'square'), tileColor: isColor, tail: bool },
   pulseDot: { rings: oneOf(1, 2, 3), glow: bool },
 }
