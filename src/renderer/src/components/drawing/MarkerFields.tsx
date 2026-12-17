@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Drawing, PinDrawing } from '../../lib/drawings/model'
 import type { IconName } from '../../lib/markers/icons'
 import {
+  INFO_CARD_THEME_COLORS,
   MARKER_FONTS,
   defaultCardOffset,
   type CardSide,
@@ -481,6 +482,13 @@ export default function MarkerFields({ drawing }: { drawing: PinDrawing }) {
                 onChange={(val) => {
                   if (marker.design === 'pulseCallout' && spec.key === 'cardSide') {
                     patchMarker({ cardSide: val, cardOffset: defaultCardOffset(val as CardSide) })
+                  } else if (marker.design === 'infoCard' && spec.key === 'theme') {
+                    const colors = INFO_CARD_THEME_COLORS[val as 'light' | 'dark']
+                    patchMarker({
+                      theme: val,
+                      text: { ...marker.text, color: colors.text },
+                      subtext: { ...marker.subtext, color: colors.subtext },
+                    })
                   } else {
                     patchMarker({ [spec.key]: val })
                   }

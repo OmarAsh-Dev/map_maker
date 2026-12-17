@@ -146,4 +146,38 @@ describe('MarkerFields', () => {
     const afterSecondUndo = (s().drawings[0] as PinDrawing).style.marker
     expect(afterSecondUndo?.design === 'pulseCallout' && afterSecondUndo.dotColor).toBe('#112233')
   })
+
+  it('switches info card text and subtext colours with its theme in one undo step', async () => {
+    const user = userEvent.setup()
+    selectPin(MARKER_DEFAULTS.infoCard)
+    render(<DrawingStylePanel />)
+
+    const themeSelect = screen.getByLabelText('Card theme')
+    const pastBefore = s().past.length
+
+    await user.selectOptions(themeSelect, 'Light')
+    const light = (s().drawings[0] as PinDrawing).style.marker
+    expect(light?.design).toBe('infoCard')
+    if (light?.design === 'infoCard') {
+      expect(light.theme).toBe('light')
+      expect(light.text.color).toBe('#0f172a')
+      expect(light.subtext.color).toBe('#475569')
+    }
+    expect(s().past).toHaveLength(pastBefore + 1)
+
+    await user.selectOptions(themeSelect, 'Dark')
+    const dark = (s().drawings[0] as PinDrawing).style.marker
+    expect(dark?.design).toBe('infoCard')
+    if (dark?.design === 'infoCard') {
+      expect(dark.theme).toBe('dark')
+      expect(dark.text.color).toBe('#ffffff')
+      expect(dark.subtext.color).toBe('#cbd5e1')
+    }
+    expect(s().past).toHaveLength(pastBefore + 2)
+
+    s().undo()
+    const undone = (s().drawings[0] as PinDrawing).style.marker
+    expect(undone?.design === 'infoCard' && undone.theme).toBe('light')
+    expect(undone?.design === 'infoCard' && undone.text.color).toBe('#0f172a')
+  })
 })

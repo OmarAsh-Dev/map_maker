@@ -75,6 +75,11 @@ export const MARKER_DESIGNS: { id: MarkerDesign; name: string }[] = [
 const INK = '#0f172a'
 const WHITE = '#ffffff'
 
+export const INFO_CARD_THEME_COLORS = {
+  dark: { text: WHITE, subtext: '#cbd5e1' },
+  light: { text: INK, subtext: '#475569' },
+} as const
+
 const text = (over: Partial<MarkerText> = {}): MarkerText =>
   ({ font: 'Segoe UI', weight: 'bold', size: 14, color: INK, uppercase: false, letterSpacing: 0, ...over })
 const shadow = (on = true): Shadow => ({ on, color: '#00000066', blur: 6, offsetY: 2 })
@@ -87,7 +92,7 @@ export const MARKER_DEFAULTS: { [D in MarkerSettings['design']]: Extract<MarkerS
   photoPin: { design: 'photoPin', photo: null, icon: 'star', groundShadow: true, text: text() },
   numberedStop: { design: 'numberedStop', number: { auto: true }, letters: false, shape: 'circle', numberColor: WHITE, text: text() },
   glassChip: { design: 'glassChip', dotColor: '#38bdf8', glow: true, tint: INK, tintOpacity: 0.7, subtitle: '', text: text({ color: WHITE }), subtext: text({ weight: 'regular', size: 11, color: '#cbd5e1' }) },
-  infoCard: { design: 'infoCard', photo: null, detail: '', theme: 'dark', tailSide: 'bottom', text: text({ color: WHITE }), subtext: text({ weight: 'regular', size: 11, color: '#cbd5e1' }) },
+  infoCard: { design: 'infoCard', photo: null, detail: '', theme: 'dark', tailSide: 'bottom', text: text({ color: INFO_CARD_THEME_COLORS.dark.text }), subtext: text({ weight: 'regular', size: 11, color: INFO_CARD_THEME_COLORS.dark.subtext }) },
   flag: { design: 'flag', flagShape: 'swallowtail', poleHeight: 40, text: text({ color: WHITE }) },
   spotlight: { design: 'spotlight', radiusM: 500, dim: 0.35, ring: 'solid', ringColor: WHITE, ringWidth: 3, text: text() },
   logoBadge: { design: 'logoBadge', image: null, emoji: '⭐', tile: 'rounded', tileColor: WHITE, tail: true },
