@@ -45,6 +45,8 @@ export interface DrawingStore {
   updateMany(next: Drawing[], opts?: { transient?: boolean }): void
   /** Records the current drawings as one undo step, before a gesture of transient updates. */
   checkpoint(): void
+  /** Goes back to the last checkpoint and forgets it, leaving nothing to redo (a cancelled gesture). */
+  dropCheckpoint(): void
   remove(id: string): void
   removeMany(ids: string[]): void
   move(id: string, toIndex: number): void
@@ -155,6 +157,18 @@ export const useDrawingStore: UseBoundStore<StoreApi<DrawingStore>> = create<Dra
       else commit(drawings)
     },
     checkpoint: () => set(checkpoint()),
+    dropCheckpoint: () => {
+      const { past, pastSelections, revision } = get()
+      if (past.length === 0) return
+      const previous = past[past.length - 1]
+      set({
+        drawings: previous,
+        ...restoreSelection(previous, pastSelections[past.length - 1]),
+        past: past.slice(0, -1),
+        pastSelections: pastSelections.slice(0, -1),
+        revision: revision + 1,
+      })
+    },
     remove: (id) => get().removeMany([id]),
     removeMany: (ids) => {
       const removed = new Set(ids)

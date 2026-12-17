@@ -309,6 +309,18 @@ describe('DrawingInteraction', () => {
     expect((s().drawings[0] as { points: unknown[] }).points).toHaveLength(3)
   })
 
+  it.each([['Alt', { altKey: true }], ['Shift', { shiftKey: true }]])('closes a polygon on its first point with %s held', (_, modifiers) => {
+    setup('polygon')
+    act(() => {
+      click(0, 0)
+      click(100, 0)
+      click(100, 100)
+      click(3, 2, modifiers)
+    })
+    expect(s().drawings[0]).toMatchObject({ kind: 'polygon' })
+    expect((s().drawings[0] as { points: unknown[] }).points).toHaveLength(3)
+  })
+
   it('places a pin with one click', () => {
     setup('pin')
     act(() => map.fire('click', 10, 20))
@@ -503,6 +515,21 @@ describe('typing text on the map', () => {
     expect(s().drawings).toHaveLength(0)
     expect(s().past).toHaveLength(1)
     s().undo()
+    expect(s().drawings[0]).toMatchObject({ text: 'Nile' })
+  })
+
+  it('cancelling a text edit with Esc restores the words and leaves nothing to redo', async () => {
+    const user = userEvent.setup()
+    s().replaceAll([textDrawing({ id: 't', text: 'Nile' })])
+    render(<DrawingInteraction />)
+    act(() => s().editText('t'))
+    await user.keyboard('Delta')
+    expect(s().drawings[0]).toMatchObject({ text: 'NileDelta' })
+    await user.keyboard('{Escape}')
+    expect(s().drawings[0]).toMatchObject({ text: 'Nile' })
+    expect(s().past).toHaveLength(0)
+    expect(s().future).toHaveLength(0)
+    act(() => s().redo())
     expect(s().drawings[0]).toMatchObject({ text: 'Nile' })
   })
 

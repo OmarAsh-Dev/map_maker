@@ -86,6 +86,11 @@ describe('label styles', () => {
     })
   })
 
+  it('lays upright text on the map too, so it turns with a rotated view as rotated text does', () => {
+    expect(textWith({})[0].layout['text-rotation-alignment']).toBe('map')
+    expect(textWith({ rotation: 20 })[0].layout['text-rotation-alignment']).toBe('map')
+  })
+
   it('never wraps labels', () => {
     expect(textWith({})[0].layout['text-max-width']).toBe(1000)
   })

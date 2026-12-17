@@ -118,6 +118,21 @@ describe('drawing store', () => {
     expect(s().drawings[0]).toMatchObject({ points: [[5, 0], [1, 1]] })
   })
 
+  it('drops a cancelled gesture back to its checkpoint, leaving nothing to redo', () => {
+    s().add(lineDrawing({ id: 'a', points: [[0, 0], [1, 1]] }))
+    s().select('a')
+    s().checkpoint()
+    s().update('a', { points: [[5, 0], [1, 1]] }, { transient: true })
+    s().select(null)
+    s().dropCheckpoint()
+    expect(s().drawings[0]).toMatchObject({ points: [[0, 0], [1, 1]] })
+    expect(s().selectedIds).toEqual(['a'])
+    expect(s().past).toHaveLength(1)
+    expect(s().future).toEqual([])
+    s().redo()
+    expect(s().drawings[0]).toMatchObject({ points: [[0, 0], [1, 1]] })
+  })
+
   it('records an undo step for a plain update', () => {
     s().add(lineDrawing({ id: 'a' }))
     s().update('a', { name: 'Main street', named: true })

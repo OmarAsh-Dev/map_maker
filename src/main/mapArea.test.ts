@@ -35,6 +35,7 @@ describe('Map Maker area files', () => {
 
   it('writes version 2 and opens versions 1 and 2', () => {
     expect(JSON.parse(serializeMapArea(AREA)).version).toBe(2)
+    expect(JSON.parse(serializeMapArea({ ...AREA, version: 1 })).version).toBe(2)
     expect(parseMapArea(JSON.stringify({ ...AREA, version: 1 })).bounds).toEqual(AREA.bounds)
     expect(() => parseMapArea(JSON.stringify({ ...AREA, version: 3 }))).toThrow('This map area file version is unsupported.')
   })

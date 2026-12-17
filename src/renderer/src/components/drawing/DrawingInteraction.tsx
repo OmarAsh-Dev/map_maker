@@ -334,8 +334,8 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
           finishPoints()
           return
         }
-        const first = current.points[0]
-        if (point[0] === first[0] && point[1] === first[1] && closesPolygon(current, event.point, map!.project(first), detailScale)) {
+        // Measured on the pointer itself, so it closes with snapping off (Alt) or the angle locked (Shift) too.
+        if (closesPolygon(current, event.point, map!.project(current.points[0]), detailScale)) {
           finishPoints()
           return
         }
@@ -547,10 +547,11 @@ function TextEntry({ at, scale, editing, onDone }: {
     if (!editing) {
       if (commit && text) addDrawing(fields(text))
     } else if (!commit || !changedRef.current || text === editing.original) {
-      if (changedRef.current) store.undo()
+      // Abandoned typing is dropped, not left for redo.
+      if (changedRef.current) store.dropCheckpoint()
     } else if (!text) {
       // Back to before the edit, then remove: one undo step brings the words back.
-      store.undo()
+      store.dropCheckpoint()
       store.remove(editing.id)
     } else if (text !== value) {
       store.update(editing.id, { text }, { transient: true })

@@ -143,10 +143,10 @@ function textLayout(style: TextStyle, field: string, scale: number, { rotatable 
     'text-allow-overlap': true,
     'text-ignore-placement': true,
   }
-  if (rotatable && style.rotation !== 0) {
-    layout['text-rotate'] = style.rotation
-    layout['text-rotation-alignment'] = 'map'
-  }
+  // Rotatable text always lies on the map, so upright text turns with a rotated view the way rotated
+  // text does (no jump when the rotation crosses 0). Exports render at bearing 0, where both look the same.
+  if (rotatable) layout['text-rotation-alignment'] = 'map'
+  if (rotatable && style.rotation !== 0) layout['text-rotate'] = style.rotation
   if (rotatable && style.background !== 'none') {
     const v = 0.3 * style.size * scale
     const h = 0.6 * style.size * scale
