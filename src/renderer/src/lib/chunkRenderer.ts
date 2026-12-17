@@ -29,6 +29,7 @@ export interface ChunkRendererOptions {
 
 const LOAD_TIMEOUT_MS = 60_000
 const EXPORT_TRANSITION = { duration: 0, delay: 0 }
+const MAX_OVERSCAN_CANVAS_PX = 8192
 
 class MapWaitTimeoutError extends Error {}
 
@@ -83,11 +84,16 @@ export class ChunkRenderer {
   constructor(opts: ChunkRendererOptions) {
     this.chunkPx = Math.max(1, Math.round(opts.chunkPx))
     this.pixelRatio = opts.pixelRatio ?? 1
-    this.overscanCssPx = Math.max(0, Math.ceil(opts.overscanCssPx ?? 0))
     this.mapWaitTimeoutMs = opts.mapWaitTimeoutMs ?? LOAD_TIMEOUT_MS
     // MapLibre rounds container dimensions to whole CSS pixels. Render enough
-    // pixels to cover a chunk plus any overscan border, then crop without resampling.
-    this.cssPx = Math.ceil(this.chunkPx / this.pixelRatio) + 2 * this.overscanCssPx
+    // pixels to cover a chunk plus any overscan border (bounded to 8192 px total
+    // so GPU texture limits are respected even at high export pixel ratios),
+    // then crop without resampling.
+    const baseCssPx = Math.ceil(this.chunkPx / this.pixelRatio)
+    const maxTotalCssPx = Math.floor(MAX_OVERSCAN_CANVAS_PX / this.pixelRatio)
+    const maxOverscanCssPx = Math.max(0, Math.floor((maxTotalCssPx - baseCssPx) / 2))
+    this.overscanCssPx = Math.min(Math.max(0, Math.ceil(opts.overscanCssPx ?? 0)), maxOverscanCssPx)
+    this.cssPx = baseCssPx + 2 * this.overscanCssPx
   }
 
   async ensureStyle(style: StyleSpecification, signal?: AbortSignal): Promise<void> {
@@ -120,6 +126,7 @@ export class ChunkRenderer {
     document.body.appendChild(container)
     this.container = container
 
+    const expectedPx = Math.round(this.cssPx * this.pixelRatio)
     const options = {
       container,
       style: { ...cloneStyle(style), transition: EXPORT_TRANSITION },
@@ -129,6 +136,8 @@ export class ChunkRenderer {
       renderWorldCopies: false,
       attributionControl: false as const,
       pixelRatio: this.pixelRatio,
+      // MapLibre defaults maxCanvasSize to [4096, 4096]; raise it when overscan expands the chunk canvas.
+      ...(expectedPx > 4096 && { maxCanvasSize: [expectedPx, expectedPx] as [number, number] }),
       interactive: false,
       trackResize: false,
       fadeDuration: 0,

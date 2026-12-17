@@ -177,6 +177,33 @@ describe('preview zoom export rendering', () => {
     }
   })
 
+  it('raises MapLibre maxCanvasSize for overscanned chunks over 4096 px and caps total canvas at 8192 px', async () => {
+    const plan = planChunks({ west: 0, east: 1, south: 0, north: 1 }, 4096)
+    const drawImage = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AQ==')
+
+    // factor 5, overscan 512 -> cssPx = ceil(2048/5) + 1024 = 1434 -> 7170 px (> MapLibre's 4096 default)
+    const mid = new ChunkRenderer({ chunkPx: plan.chunkPx, pixelRatio: 5, overscanCssPx: 512 })
+    // factor 16, overscan 512 -> would be 18432 px without cap; must stay <= 8192 px
+    const huge = new ChunkRenderer({ chunkPx: plan.chunkPx, pixelRatio: 16, overscanCssPx: 512 })
+    try {
+      await mid.renderChunk(plan, plan.chunks[0], { type: 'flat' }, {}, style)
+      const midPx = Math.round(parseFloat((maps[0].options.container as HTMLElement).style.width) * 5)
+      expect(midPx).toBeGreaterThan(4096)
+      expect(midPx).toBeLessThanOrEqual(8192)
+      expect(maps[0].options.maxCanvasSize).toEqual([midPx, midPx])
+
+      await huge.renderChunk(plan, plan.chunks[0], { type: 'flat' }, {}, style)
+      const hugePx = Math.round(parseFloat((maps[1].options.container as HTMLElement).style.width) * 16)
+      expect(hugePx).toBeLessThanOrEqual(8192)
+      expect(maps[1].options.maxCanvasSize).toEqual([hugePx, hugePx])
+    } finally {
+      mid.destroy()
+      huge.destroy()
+    }
+  })
+
   it.each(['load', 'idle'])('recreates the export map and retries a single %s timeout', async (event) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     let dropped = false
