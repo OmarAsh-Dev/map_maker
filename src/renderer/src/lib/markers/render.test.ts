@@ -148,3 +148,173 @@ describe('marker renderer', () => {
     expect(emptySpot.height).toBeGreaterThan(0)
   })
 })
+
+function hexLuminance(color: unknown): number {
+  if (typeof color !== 'string') return -1
+  const m = color.match(/^#([0-9a-f]{6})$/i)
+  if (!m) return -1
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(m[1].slice(i, i + 2), 16) / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+describe('photo marker designs', () => {
+  const fakeImage = { width: 200, height: 100 } as unknown as CanvasImageSource
+
+  it('photo circle with a decoded photo calls arc, then clip, then drawImage once', () => {
+    const ctx = recordingContext()
+    const src = 'data:image/png;base64,AAA'
+    const input = {
+      settings: { ...MARKER_DEFAULTS.photoCircle, photo: { src, zoom: 1.5, x: 0.5, y: -0.25 } },
+      color: '#111827',
+      label: 'Campus',
+      size: 1,
+      opacity: 1,
+    }
+    const layout = measureMarker(ctx, input)
+    drawMarker(ctx, input, layout, testOpts({ photos: new Map([[src, fakeImage]]) }))
+
+    const clipIdx = ctx.calls.findIndex((c) => c.name === 'clip')
+    const arcBeforeClipIdx = ctx.calls.slice(0, clipIdx).findLastIndex((c) => c.name === 'arc')
+    const drawImageCalls = ctx.calls
+      .map((c, idx) => ({ c, idx }))
+      .filter(({ c }) => c.name === 'drawImage')
+
+    expect(clipIdx).toBeGreaterThan(0)
+    expect(arcBeforeClipIdx).toBeGreaterThanOrEqual(0)
+    expect(arcBeforeClipIdx).toBeLessThan(clipIdx)
+    expect(drawImageCalls).toHaveLength(1)
+    expect(drawImageCalls[0].idx).toBeGreaterThan(clipIdx)
+    expect(drawImageCalls[0].c.args[0]).toBe(fakeImage)
+    // Zoom 1.5x over a 64x64 frame with a 200x100 image -> drawW = 192, drawH = 96
+    expect(drawImageCalls[0].c.args[3]).toBeCloseTo(192)
+    expect(drawImageCalls[0].c.args[4]).toBeCloseTo(96)
+  })
+
+  it('photo circle with a failed or missing photo draws grey placeholder and info icon without throwing', () => {
+    const src = 'data:image/png;base64,BROKEN'
+    for (const photos of [new Map<string, CanvasImageSource | 'failed'>([[src, 'failed']]), new Map<string, CanvasImageSource | 'failed'>()]) {
+      const ctx = recordingContext()
+      const opts = testOpts({ photos })
+      const input = {
+        settings: { ...MARKER_DEFAULTS.photoCircle, photo: { src, zoom: 1, x: 0, y: 0 } },
+        color: '#111827',
+        label: '',
+        size: 1,
+        opacity: 1,
+      }
+      const layout = measureMarker(ctx, input)
+      expect(() => drawMarker(ctx, input, layout, opts)).not.toThrow()
+      expect(ctx.calls.filter((c) => c.name === 'drawImage')).toHaveLength(0)
+      expect(opts.paths).toEqual(ICONS.info.svg)
+      expect(ctx.calls.some((c) => c.name === 'fill' && hexLuminance(c.state.fillStyle) > 0.15 && hexLuminance(c.state.fillStyle) < 0.7)).toBe(true)
+    }
+  })
+
+  it('photo circle with labelSide below places the label under anchorY', () => {
+    const ctx = recordingContext()
+    const input = {
+      settings: { ...MARKER_DEFAULTS.photoCircle, labelSide: 'below' as const },
+      color: '#111827',
+      label: 'Ahram University',
+      size: 1,
+      opacity: 1,
+    }
+    const layout = measureMarker(ctx, input)
+    drawMarker(ctx, input, layout, testOpts())
+
+    const labelCall = ctx.calls.find((c) => c.name === 'fillText' && c.args[0] === 'Ahram University')
+    expect(labelCall).toBeDefined()
+    expect(layout.anchorY).toBeLessThan(labelCall!.args[2] as number)
+    expect(layout.anchorY).toBeLessThan(layout.height / 2 + 8)
+  })
+
+  it('info card fills dark theme with luminance < 0.2 and light theme with luminance > 0.8', () => {
+    const darkCtx = recordingContext()
+    const darkInput = {
+      settings: { ...MARKER_DEFAULTS.infoCard, theme: 'dark' as const, detail: 'Founded 2004' },
+      color: '#0f172a',
+      label: 'Campus',
+      size: 1,
+      opacity: 1,
+    }
+    const darkLayout = measureMarker(darkCtx, darkInput)
+    drawMarker(darkCtx, darkInput, darkLayout, testOpts())
+    const darkFills = darkCtx.calls.filter((c) => c.name === 'fill').map((c) => hexLuminance(c.state.fillStyle)).filter((l) => l >= 0)
+    expect(darkFills.some((l) => l < 0.2)).toBe(true)
+    expect(darkCtx.calls.filter((c) => c.name === 'fillText').map((c) => c.args[0])).toEqual(['Campus', 'Founded 2004'])
+
+    const lightCtx = recordingContext()
+    const lightInput = {
+      settings: { ...MARKER_DEFAULTS.infoCard, theme: 'light' as const, detail: 'Founded 2004' },
+      color: '#0f172a',
+      label: 'Campus',
+      size: 1,
+      opacity: 1,
+    }
+    const lightLayout = measureMarker(lightCtx, lightInput)
+    drawMarker(lightCtx, lightInput, lightLayout, testOpts())
+    const lightFills = lightCtx.calls.filter((c) => c.name === 'fill').map((c) => hexLuminance(c.state.fillStyle)).filter((l) => l >= 0)
+    expect(lightFills.some((l) => l > 0.8)).toBe(true)
+  })
+
+  it('logo badge draws emoji when image is null, and clips image when present', () => {
+    const emojiCtx = recordingContext()
+    const emojiInput = {
+      settings: { ...MARKER_DEFAULTS.logoBadge, image: null, emoji: '🏨' },
+      color: '#dc2626',
+      label: '',
+      size: 1,
+      opacity: 1,
+    }
+    const emojiLayout = measureMarker(emojiCtx, emojiInput)
+    drawMarker(emojiCtx, emojiInput, emojiLayout, testOpts())
+    expect(emojiCtx.calls.some((c) => c.name === 'fillText' && c.args[0] === '🏨')).toBe(true)
+
+    const imgCtx = recordingContext()
+    const src = 'data:image/png;base64,LOGO'
+    const imgInput = {
+      settings: { ...MARKER_DEFAULTS.logoBadge, image: { src, zoom: 1, x: 0, y: 0 }, emoji: '🏨' },
+      color: '#dc2626',
+      label: '',
+      size: 1,
+      opacity: 1,
+    }
+    const imgLayout = measureMarker(imgCtx, imgInput)
+    drawMarker(imgCtx, imgInput, imgLayout, testOpts({ photos: new Map([[src, fakeImage]]) }))
+    expect(imgCtx.calls.filter((c) => c.name === 'drawImage')).toHaveLength(1)
+    expect(imgCtx.calls.some((c) => c.name === 'fillText' && c.args[0] === '🏨')).toBe(false)
+  })
+
+  it('photo pin draws decoded photo, falls back to icon when photo is null, and anchors at tip', () => {
+    const src = 'data:image/png;base64,PIN'
+    const photoCtx = recordingContext()
+    const photoInput = {
+      settings: { ...MARKER_DEFAULTS.photoPin, photo: { src, zoom: 1, x: 0, y: 0 } },
+      color: '#e11d48',
+      label: 'Degla Palms',
+      size: 1,
+      opacity: 1,
+    }
+    const photoLayout = measureMarker(photoCtx, photoInput)
+    drawMarker(photoCtx, photoInput, photoLayout, testOpts({ photos: new Map([[src, fakeImage]]) }))
+    expect(photoCtx.calls.filter((c) => c.name === 'drawImage')).toHaveLength(1)
+    expect(photoCtx.calls.some((c) => c.name === 'fillText' && c.args[0] === 'Degla Palms')).toBe(true)
+
+    const iconCtx = recordingContext()
+    const opts = testOpts()
+    const iconInput = {
+      settings: { ...MARKER_DEFAULTS.photoPin, photo: null, icon: 'hotel' as const },
+      color: '#e11d48',
+      label: '',
+      size: 1,
+      opacity: 1,
+    }
+    const iconLayout = measureMarker(iconCtx, iconInput)
+    drawMarker(iconCtx, iconInput, iconLayout, opts)
+    expect(opts.paths).toEqual(ICONS.hotel.svg)
+    expect(iconLayout.anchorY).toBeGreaterThan(iconLayout.height / 2)
+  })
+})

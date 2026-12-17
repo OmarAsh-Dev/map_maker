@@ -20,6 +20,16 @@ import {
   measurePulseCallout,
   measureSpotlight,
 } from './designs/labels'
+import {
+  drawInfoCard,
+  drawLogoBadge,
+  drawPhotoCircle,
+  drawPhotoPin,
+  measureInfoCard,
+  measureLogoBadge,
+  measurePhotoCircle,
+  measurePhotoPin,
+} from './designs/photos'
 
 export type MarkerContext = Pick<
   CanvasRenderingContext2D,
@@ -360,12 +370,14 @@ export function measureMarker(ctx: MarkerContext, input: MarkerInput): MarkerLay
       return measureFlag(ctx, input)
     case 'spotlight':
       return measureSpotlight(ctx, input)
-    // Task 4 replaces these with designs/photos.ts
     case 'photoCircle':
+      return measurePhotoCircle(ctx, input)
     case 'photoPin':
+      return measurePhotoPin(ctx, input)
     case 'infoCard':
+      return measureInfoCard(ctx, input)
     case 'logoBadge':
-      return scaleLayout({ width: 24, height: 24, anchorX: 12, anchorY: 12 }, input.size)
+      return measureLogoBadge(ctx, input)
   }
 }
 
@@ -409,11 +421,17 @@ export function drawMarker(
     case 'spotlight':
       drawSpotlight(ctx, input, baseLayout, scaledOpts)
       break
-    // Task 4 replaces these with designs/photos.ts
     case 'photoCircle':
+      drawPhotoCircle(ctx, input, baseLayout, scaledOpts)
+      break
     case 'photoPin':
+      drawPhotoPin(ctx, input, baseLayout, scaledOpts)
+      break
     case 'infoCard':
+      drawInfoCard(ctx, input, baseLayout, scaledOpts)
+      break
     case 'logoBadge':
+      drawLogoBadge(ctx, input, baseLayout, scaledOpts)
       break
   }
 
