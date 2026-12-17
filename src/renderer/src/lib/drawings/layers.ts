@@ -5,6 +5,8 @@ import type { Dash, Drawing, FontWeight, LngLat, TextStyle } from './model'
 import { placeLetters } from './curvedText'
 import type { MeasureChar } from './curvedText'
 import { ARROW_IMAGE_ID, BACKGROUND_IMAGE_IDS, PIN_IMAGE_IDS } from './images'
+import { markerImageId, markerLayout } from '../markers/images'
+import { stopTexts } from '../markers/numbering'
 
 export const DRAWING_META = 'map-maker:drawing'
 export const DRAWING_PREFIX = 'map-maker-drawing:'
@@ -224,7 +226,7 @@ function strokeLayers(
   return [line as LayerSpecification]
 }
 
-export function drawingLayers(drawing: Drawing, sizeScale: number, withText = true): LayerSpecification[] {
+export function drawingLayers(drawing: Drawing, sizeScale: number, withText = true, stopText?: string): LayerSpecification[] {
   if (drawing.hidden) return []
   const source = drawingSourceId(drawing.id)
   const layers: LayerSpecification[] = []
@@ -242,6 +244,23 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
       break
     case 'pin': {
       const { style } = drawing
+      if (style.marker !== null) {
+        const layout = markerLayout(drawing, sizeScale, stopText)
+        add({
+          id: `${source}:marker`,
+          type: 'symbol',
+          layout: {
+            'icon-image': markerImageId(drawing, sizeScale, stopText),
+            'icon-size': 1,
+            'icon-anchor': 'top-left',
+            'icon-offset': [-layout.anchorX, -layout.anchorY],
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+          },
+          paint: {},
+        })
+        break
+      }
       add({
         id: `${source}:icon`,
         type: 'symbol',
@@ -328,10 +347,11 @@ export function drawingLayers(drawing: Drawing, sizeScale: number, withText = tr
 /** Fonts for drawing text on styles that have none (satellite-only basemaps). Same host as the tiles. */
 export const DRAWING_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf'
 
-/** Whether any visible drawing shows text (a text drawing or a labelled pin). */
+/** Whether any visible drawing shows text (a text drawing or a labelled Classic pin). */
 export function drawingsNeedText(drawings: Drawing[]): boolean {
   return drawings.some((drawing) => !drawing.hidden &&
-    (drawing.kind === 'text' || drawing.kind === 'curvedText' || (drawing.kind === 'pin' && drawing.label.trim() !== '')))
+    (drawing.kind === 'text' || drawing.kind === 'curvedText' ||
+      (drawing.kind === 'pin' && drawing.style.marker === null && drawing.label.trim() !== '')))
 }
 
 /**
@@ -345,11 +365,12 @@ export function withDrawings(style: StyleSpecification, drawings: Drawing[], siz
   }
   const layers = style.layers.filter((layer) => !layer.id.startsWith(DRAFT_PREFIX))
   const withText = true
+  const stops = stopTexts(drawings)
   for (let index = drawings.length - 1; index >= 0; index--) {
     const drawing = drawings[index]
     if (drawing.hidden) continue
     sources[drawingSourceId(drawing.id)] = { type: 'geojson', data: drawingSourceData(drawing, { zoom: layoutZoom, scale: sizeScale }) }
-    layers.push(...drawingLayers(drawing, sizeScale, withText))
+    layers.push(...drawingLayers(drawing, sizeScale, withText, stops.get(drawing.id)))
   }
   const glyphs = style.glyphs ?? (drawingsNeedText(drawings) ? DRAWING_GLYPHS : undefined)
   return { ...style, ...(glyphs && { glyphs }), sources, layers }

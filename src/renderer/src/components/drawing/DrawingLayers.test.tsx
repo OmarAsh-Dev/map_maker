@@ -2,13 +2,20 @@
 import { cleanup, act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { syncDrawings, replaceCurvedText } = vi.hoisted(() => ({ syncDrawings: vi.fn(), replaceCurvedText: vi.fn() }))
+const { syncDrawings, replaceCurvedText, prepareMarkerImages } = vi.hoisted(() => ({
+  syncDrawings: vi.fn(),
+  replaceCurvedText: vi.fn(),
+  prepareMarkerImages: vi.fn(async () => [] as string[]),
+}))
 vi.mock('../../lib/drawings/syncDrawings', () => ({ syncDrawings, replaceCurvedText }))
+vi.mock('../../lib/markers/images', () => ({ prepareMarkerImages }))
 
 import DrawingLayers from './DrawingLayers'
 import { useDrawingStore } from '../../stores/drawingStore'
 import { useExportStore } from '../../stores/exportStore'
+import { DEFAULT_PIN_STYLE } from '../../lib/drawings/model'
 import { curvedTextDrawing, pinDrawing } from '../../lib/drawings/testFactories'
+import { MARKER_DEFAULTS } from '../../lib/markers/model'
 
 function fakeMap() {
   const handlers = new Map<string, () => void>()
@@ -26,6 +33,8 @@ afterEach(() => {
 beforeEach(() => {
   useDrawingStore.setState(useDrawingStore.getInitialState(), true)
   syncDrawings.mockClear()
+  prepareMarkerImages.mockClear()
+  prepareMarkerImages.mockImplementation(async () => [])
 })
 
 afterEach(() => {
@@ -80,5 +89,35 @@ describe('DrawingLayers', () => {
   it('does nothing without a map', () => {
     render(<DrawingLayers sizeScale={1} />)
     expect(syncDrawings).not.toHaveBeenCalled()
+  })
+
+  it('prepares designed markers alongside immediate sync and drops stale prepares (Ruling R4)', async () => {
+    let resolveFirst!: () => void
+    let resolveSecond!: () => void
+    prepareMarkerImages
+      .mockImplementationOnce(() => new Promise<string[]>((r) => { resolveFirst = () => r([]) }))
+      .mockImplementationOnce(() => new Promise<string[]>((r) => { resolveSecond = () => r([]) }))
+
+    const map = { ...fakeMap(), getPixelRatio: () => 2 }
+    useExportStore.setState({ mapInstance: map as never })
+    render(<DrawingLayers sizeScale={1} />)
+    syncDrawings.mockClear()
+
+    const first = pinDrawing({ id: 'm1', style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.pulseDot } })
+    act(() => useDrawingStore.getState().add(first))
+    expect(syncDrawings).toHaveBeenCalledTimes(1)
+    expect(prepareMarkerImages).toHaveBeenCalledWith([first], 1, 2)
+
+    const second = pinDrawing({ id: 'm2', style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.iconBadge } })
+    act(() => useDrawingStore.getState().add(second))
+    expect(syncDrawings).toHaveBeenCalledTimes(2)
+
+    // Resolving the superseded first prepare does NOT trigger a stale resync.
+    await act(async () => { resolveFirst() })
+    expect(syncDrawings).toHaveBeenCalledTimes(2)
+
+    // Resolving the latest prepare triggers the resync.
+    await act(async () => { resolveSecond() })
+    expect(syncDrawings).toHaveBeenCalledTimes(3)
   })
 })

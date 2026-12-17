@@ -1,5 +1,6 @@
 import type { Map as MaplibreMap } from 'maplibre-gl'
 import type { PinShape } from './model'
+import { MARKER_IMAGE_PREFIX, cachedMarkerImage } from '../markers/images'
 
 export const PIN_IMAGE_IDS: Record<PinShape, string> = {
   pin: 'map-maker-pin-pin',
@@ -134,7 +135,7 @@ export function drawingImage(id: string): DrawingImage | null {
   return { width, height, data }
 }
 
-type ImageMap = Pick<MaplibreMap, 'hasImage' | 'addImage'>
+type ImageMap = Pick<MaplibreMap, 'hasImage' | 'addImage'> & Partial<Pick<MaplibreMap, 'getPixelRatio'>>
 
 const ALL_IMAGE_IDS = [...Object.values(PIN_IMAGE_IDS), ARROW_IMAGE_ID, ...Object.values(BACKGROUND_IMAGE_IDS)]
 
@@ -146,17 +147,20 @@ const ALL_IMAGE_IDS = [...Object.values(PIN_IMAGE_IDS), ARROW_IMAGE_ID, ...Objec
 export function addDrawingImages(map: ImageMap, ids: readonly string[] = ALL_IMAGE_IDS): void {
   for (const id of ids) {
     if (map.hasImage(id)) continue
+    if (id.startsWith(MARKER_IMAGE_PREFIX)) {
+      const cached = cachedMarkerImage(id, map.getPixelRatio?.() ?? 1)
+      if (cached) map.addImage(id, cached.image, { sdf: false, pixelRatio: cached.pixelRatio })
+      continue
+    }
     const image = drawingImage(id)
     if (image) map.addImage(id, image, { sdf: true, pixelRatio: 2, ...backgroundImageOptions(id) })
   }
 }
 
-export function registerDrawingImages(map: Pick<MaplibreMap, 'on' | 'hasImage' | 'addImage'>): void {
+export function registerDrawingImages(map: Pick<MaplibreMap, 'on' | 'hasImage' | 'addImage'> & Partial<Pick<MaplibreMap, 'getPixelRatio'>>): void {
   // A new style starts without runtime images; add them all before its labels are laid out.
   map.on('styledata', () => addDrawingImages(map))
   map.on('styleimagemissing', (event: { id: string }) => {
-    if (map.hasImage(event.id)) return
-    const image = drawingImage(event.id)
-    if (image) map.addImage(event.id, image, { sdf: true, pixelRatio: 2, ...backgroundImageOptions(event.id) })
+    addDrawingImages(map, [event.id])
   })
 }
