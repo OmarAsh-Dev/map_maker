@@ -324,7 +324,7 @@ describe('DrawingInteraction', () => {
   it('places a pin with one click', () => {
     setup('pin')
     act(() => map.fire('click', 10, 20))
-    expect(s().drawings[0]).toMatchObject({ kind: 'pin', name: 'Pin 1', at: [31.001, 29.998] })
+    expect(s().drawings[0]).toMatchObject({ kind: 'pin', name: 'Marker 1', at: [31.001, 29.998] })
   })
 
   it('places text with Enter and discards empty text', async () => {
@@ -445,7 +445,7 @@ describe('DrawingInteraction', () => {
     act(() => map.fire('click', 0, 0))
     act(() => s().update(s().drawings[0].id, { style: { ...(s().drawings[0].style as object), color: '#00ff00' } as never }))
     act(() => map.fire('click', 10, 0))
-    expect(s().drawings[0]).toMatchObject({ name: 'Pin 2', style: { color: '#00ff00' } })
+    expect(s().drawings[0]).toMatchObject({ name: 'Marker 2', style: { color: '#00ff00' } })
     fireEvent.keyDown(window, { key: 'Escape' })
   })
 })

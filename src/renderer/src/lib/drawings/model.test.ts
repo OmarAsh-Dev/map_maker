@@ -11,7 +11,7 @@ describe('nextDrawingName', () => {
   })
 
   it('ignores renamed drawings that do not follow the pattern', () => {
-    expect(nextDrawingName('pin', [pinDrawing({ name: 'Cairo Tower' })])).toBe('Pin 1')
+    expect(nextDrawingName('pin', [pinDrawing({ name: 'Cairo Tower' })])).toBe('Marker 1')
   })
 })
 

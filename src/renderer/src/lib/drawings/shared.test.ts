@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyShared, readShared, sharedFields } from './shared'
+import { DEFAULT_PIN_STYLE } from './model'
+import { MARKER_DEFAULTS } from '../markers/model'
 import {
   circleDrawing, curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, routeDrawing, textDrawing,
 } from './testFactories'
@@ -14,6 +16,9 @@ describe('sharedFields', () => {
     // Text size is px, a pin's is a multiplier: one number can't mean both.
     expect(sharedFields([textDrawing(), pinDrawing()])).toEqual(['color'])
     expect(sharedFields([pinDrawing(), pinDrawing()])).toEqual(['color', 'size'])
+    const designed = pinDrawing({ style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.pulseDot } })
+    expect(sharedFields([designed, designed])).toEqual(['color', 'opacity', 'size'])
+    expect(sharedFields([designed, pinDrawing()])).toEqual(['color', 'size'])
     expect(sharedFields([textDrawing(), curvedTextDrawing()])).toEqual(['color', 'opacity', 'size'])
     expect(sharedFields([routeDrawing(), circleDrawing()])).toEqual(['color', 'opacity', 'width'])
     expect(sharedFields([])).toEqual([])

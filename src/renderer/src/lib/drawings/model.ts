@@ -142,7 +142,7 @@ export const DEFAULT_PIN_STYLE: PinStyle = {
 export const KIND_NAMES: Record<DrawingKind, string> = {
   text: 'Text',
   curvedText: 'Curved text',
-  pin: 'Pin',
+  pin: 'Marker',
   line: 'Line',
   polygon: 'Area',
   rectangle: 'Rectangle',

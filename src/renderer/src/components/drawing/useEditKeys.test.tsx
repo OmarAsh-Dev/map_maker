@@ -64,7 +64,7 @@ describe('edit keys', () => {
     expect(s().drawings).toHaveLength(3)
   })
 
-  it('Ctrl+D duplicates the selection as Pin 2, offset, selected, one undo step', async () => {
+  it('Ctrl+D duplicates the selection as Marker 2, offset, selected, one undo step', async () => {
     const user = userEvent.setup()
     act(() => { s().replaceAll([pinDrawing({ id: 'a', at: [31, 30] })]); s().select('a') })
     render(<Harness />)
@@ -72,7 +72,7 @@ describe('edit keys', () => {
     expect(s().drawings).toHaveLength(2)
     const copy = s().drawings[0]
     expect(copy.id).not.toBe('a')
-    expect(copy.name).toBe('Pin 2')
+    expect(copy.name).toBe('Marker 2')
     expect(s().selectedIds).toEqual([copy.id])
     expect(px(at()).x - px([31, 30]).x).toBeCloseTo(16, 5)
     expect(px(at()).y - px([31, 30]).y).toBeCloseTo(16, 5)

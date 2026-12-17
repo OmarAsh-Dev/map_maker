@@ -5,7 +5,7 @@ export type SharedField = 'color' | 'opacity' | 'width' | 'size'
 
 const FIELDS: SharedField[] = ['color', 'opacity', 'width', 'size']
 
-type Family = 'stroke' | 'text' | 'pin' | 'area'
+type Family = 'stroke' | 'text' | 'pin' | 'marker' | 'area'
 
 function family(drawing: Drawing): Family {
   switch (drawing.kind) {
@@ -16,7 +16,7 @@ function family(drawing: Drawing): Family {
     case 'curvedText':
       return 'text'
     case 'pin':
-      return 'pin'
+      return drawing.style.marker === null ? 'pin' : 'marker'
     default:
       return 'area'
   }
@@ -27,12 +27,13 @@ const KEYS: Record<Family, Partial<Record<SharedField, string[]>>> = {
   stroke: { color: ['color'], opacity: ['opacity'], width: ['width'] },
   text: { color: ['color'], opacity: ['opacity'], size: ['size'] },
   pin: { color: ['color'], size: ['size'] },
+  marker: { color: ['color'], opacity: ['opacity'], size: ['size'] },
   // Color is the fill only, so a shared color change keeps contrasting outlines.
   area: { color: ['fillColor'], opacity: ['fillOpacity'], width: ['strokeWidth'] },
 }
 
 /** What a family's size means: text px or a marker multiplier. One number is never written to both. */
-const SIZE_UNIT: Partial<Record<Family, string>> = { text: 'px', pin: 'multiplier' }
+const SIZE_UNIT: Partial<Record<Family, string>> = { text: 'px', pin: 'multiplier', marker: 'multiplier' }
 
 /** The fields every one of the drawings has, in a fixed order; size only when they all measure it the same way. */
 export function sharedFields(drawings: Drawing[]): SharedField[] {
