@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DrawingHandles from './DrawingHandles'
 import DrawingInteraction from './DrawingInteraction'
 import { fakeInteractionMap } from './testMap'
@@ -215,5 +215,48 @@ describe('editing text', () => {
     hitDrawing('l')
     act(() => map.fire('dblclick', 10, 10))
     expect(s().editingTextId).toBeNull()
+  })
+})
+
+let frames: FrameRequestCallback[] = []
+function stubFrames() {
+  frames = []
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => frames.push(fn))
+  vi.stubGlobal('cancelAnimationFrame', () => { frames = [] })
+}
+function runFrame() {
+  const pending = frames
+  frames = []
+  act(() => pending.forEach((fn) => fn(0)))
+}
+
+describe('hover cursor', () => {
+  it('shows move over a drawing and resets when leaving it', () => {
+    stubFrames()
+    s().replaceAll([lineDrawing({ id: 'l' })])
+    render(<DrawingHandles />)
+    const canvas = map.getCanvas()
+    hitDrawing('l')
+    act(() => map.fire('mousemove', 10, 10))
+    runFrame()
+    expect(canvas.style.cursor).toBe('move')
+    map.queryRenderedFeatures.mockReturnValue([])
+    act(() => map.fire('mousemove', 300, 300))
+    runFrame()
+    expect(canvas.style.cursor).toBe('')
+    vi.unstubAllGlobals()
+  })
+
+  it('resets the cursor when the tool is no longer Select', () => {
+    stubFrames()
+    s().replaceAll([lineDrawing({ id: 'l' })])
+    render(<DrawingHandles />)
+    hitDrawing('l')
+    act(() => map.fire('mousemove', 10, 10))
+    runFrame()
+    expect(map.getCanvas().style.cursor).toBe('move')
+    act(() => s().setTool('line'))
+    expect(map.getCanvas().style.cursor).toBe('')
+    vi.unstubAllGlobals()
   })
 })

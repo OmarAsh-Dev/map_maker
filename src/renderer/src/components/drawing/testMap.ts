@@ -26,6 +26,7 @@ export function fakeInteractionMap() {
     panBy: vi.fn(),
     getContainer: () => container,
     getCanvasContainer: () => canvas,
+    getCanvas: () => canvas,
     // Tiles are always "loading": drawing code must not wait for isStyleLoaded().
     isStyleLoaded: () => false,
     getStyle: () => ({ layers: [...layers], sources: Object.fromEntries([...sources.keys()].map((id) => [id, {}])) }),

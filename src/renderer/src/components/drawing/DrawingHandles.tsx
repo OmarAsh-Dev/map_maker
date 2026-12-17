@@ -154,6 +154,30 @@ export default function DrawingHandles({ detailScale = 1 }: { detailScale?: numb
     }
   }, [map, tool])
 
+  // Hovering a drawing shows the move cursor (checked at most once per frame).
+  useEffect(() => {
+    if (!map || tool !== 'select') return
+    const canvas = map.getCanvas()
+    let frame = 0
+    let latest: Point | null = null
+    function onHover(event: MapPointerEvent) {
+      latest = event.point
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        if (!latest) return
+        const over = !useExportStore.getState().cropMode && drawingAt(map!, latest) !== null
+        canvas.style.cursor = over ? 'move' : ''
+      })
+    }
+    map.on('mousemove', onHover as never)
+    return () => {
+      map.off('mousemove', onHover as never)
+      if (frame) cancelAnimationFrame(frame)
+      canvas.style.cursor = ''
+    }
+  }, [map, tool])
+
   // Delete and undo keys.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {

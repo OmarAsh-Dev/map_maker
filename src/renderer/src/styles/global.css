@@ -150,6 +150,15 @@ body {
   filter: invert(1);
 }
 
+/* Drawing tools get a crosshair; Select gets the default arrow (a hovered drawing shows move). */
+.map-maker [data-tool]:not([data-tool='select']) .maplibregl-canvas-container.maplibregl-interactive {
+  cursor: crosshair;
+}
+
+.map-maker [data-tool='select'] .maplibregl-canvas-container.maplibregl-interactive {
+  cursor: default;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sidebar-scrollbar {
     transition: none;

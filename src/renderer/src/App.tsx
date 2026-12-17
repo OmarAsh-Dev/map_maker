@@ -58,6 +58,7 @@ function App() {
   const presetActive = useMapStore((state) => state.presetActive)
   const cropMode = useExportStore((state) => state.cropMode)
   const sidebarTab = useDrawingStore((state) => state.sidebarTab)
+  const tool = useDrawingStore((state) => state.tool)
   const cropBounds = useExportStore((state) => state.cropBounds)
   const mapInstance = useExportStore((state) => state.mapInstance)
   const sidebarAction = sidebarCollapsed ? 'Expand map controls' : 'Collapse map controls'
@@ -251,7 +252,7 @@ function App() {
           <ControlsGuide />
         </SidebarScrollArea>
       </aside>
-      <div className="relative row-start-2 min-w-0">
+      <div className="relative row-start-2 min-w-0" data-tool={tool}>
         <MapCanvas
           key={mapAreaRevision}
           styleUrl={basemapUrl}

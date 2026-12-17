@@ -7,6 +7,7 @@ import type { MapArea } from '../../main/mapArea'
 import App from './App'
 import { useMapStore } from './stores/mapStore'
 import { useExportStore } from './stores/exportStore'
+import { useDrawingStore } from './stores/drawingStore'
 
 const { mapInstances, FakeMap } = vi.hoisted(() => {
   class FakeMap {
@@ -49,6 +50,9 @@ const { mapInstances, FakeMap } = vi.hoisted(() => {
     removeSource = vi.fn()
     moveLayer = vi.fn()
     getContainer() {
+      return this.container
+    }
+    getCanvas() {
       return this.container
     }
     project([x, y]: [number, number]) {
@@ -564,4 +568,15 @@ it('opens the sidebar when ? asks for the controls while it is collapsed', () =>
   fireEvent.click(sidebar.getByRole('button', { name: 'Collapse map controls' }))
   fireEvent.keyDown(window, { key: '?' })
   expect(document.getElementById('controls-panel')).toBeVisible()
+})
+
+describe('tool cursor hook', () => {
+  it('exposes the active tool on the map wrapper', () => {
+    const { container } = render(<App />)
+    const wrapper = () => container.querySelector('[data-tool]')
+    expect(wrapper()).toHaveAttribute('data-tool', 'select')
+    act(() => useDrawingStore.getState().setTool('line'))
+    expect(wrapper()).toHaveAttribute('data-tool', 'line')
+    act(() => useDrawingStore.getState().setTool('select'))
+  })
 })
