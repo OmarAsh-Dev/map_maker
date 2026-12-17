@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import type { GeoJSONSource, Map as MaplibreMap } from 'maplibre-gl'
-import type { Feature } from 'geojson'
+import type { GeoJSONSource, LayerSpecification, Map as MaplibreMap } from 'maplibre-gl'
+import type { Feature, FeatureCollection } from 'geojson'
 import { computeDragRect } from '../../lib/cropGeometry'
 import type { Point, ScreenRect } from '../../lib/cropGeometry'
 import {
   addPoint, canFinish, closesPolygon, isPointDraft, rectToCircle, rectToCorners, removeLastPoint,
 } from '../../lib/drawings/drafts'
 import type { Draft, PointDraft } from '../../lib/drawings/drafts'
+import { vertexList } from '../../lib/drawings/edit'
 import { areaRing } from '../../lib/drawings/geometry'
+import { addDrawingImages, ARROW_IMAGE_ID } from '../../lib/drawings/images'
+import { DRAFT_PREFIX, draftLayers, draftSourceId, drawingSourceData } from '../../lib/drawings/layers'
 import { isTypingTarget } from '../../lib/drawings/keys'
 import {
   DEFAULT_AREA_STYLE, DEFAULT_PIN_STYLE, DEFAULT_STROKE_STYLE, DEFAULT_TEXT_STYLE, nextDrawingName,
@@ -24,7 +27,6 @@ interface MapPointerEvent {
   originalEvent: { altKey: boolean; shiftKey: boolean; button?: number }
 }
 
-const DRAFT_SOURCE = 'map-maker-draft'
 const DRAFT_COLOR = '#0284c7'
 const MIN_SHAPE_PX = 4
 const SAME_POINT_PX = 3
@@ -46,55 +48,111 @@ const DEFAULT_STYLES: Record<DrawingKind, Drawing['style']> = {
 
 type NewDrawing = { [K in Drawing['kind']]: Omit<Extract<Drawing, { kind: K }>, 'id' | 'name' | 'named' | 'hidden' | 'style'> }[Drawing['kind']]
 
+function makeDrawing(fields: NewDrawing, id: string, name: string): Drawing {
+  const style = useDrawingStore.getState().lastStyles[fields.kind] ?? DEFAULT_STYLES[fields.kind]
+  return { id, name, named: false, hidden: false, style, ...fields } as Drawing
+}
+
 function addDrawing(fields: NewDrawing): void {
   const store = useDrawingStore.getState()
-  const style = store.lastStyles[fields.kind] ?? DEFAULT_STYLES[fields.kind]
-  store.add({
-    id: crypto.randomUUID(),
-    name: nextDrawingName(fields.kind, store.drawings),
-    named: false,
-    hidden: false,
-    style,
-    ...fields,
-  } as Drawing)
+  store.add(makeDrawing(fields, crypto.randomUUID(), nextDrawingName(fields.kind, store.drawings)))
 }
 
-function draftFeatures(draft: Draft | null, unproject: (p: Point) => LngLat, hover: LngLat | null): Feature[] {
-  if (!draft) return []
-  if (draft.kind === 'rectangle' || draft.kind === 'circle') {
-    const ring = draft.kind === 'rectangle'
-      ? areaRing({ kind: 'rectangle', corners: rectToCorners(draft.rect, unproject) } as Drawing)
-      : areaRing({ kind: 'circle', ...rectToCircle(draft.rect, unproject) } as Drawing)
-    return [{ type: 'Feature', geometry: { type: 'LineString', coordinates: ring }, properties: {} }]
+function draftDrawing(draft: Draft, unproject: (p: Point) => LngLat, hover: LngLat | null): Drawing {
+  if (!isPointDraft(draft)) {
+    return makeDrawing(draft.kind === 'rectangle'
+      ? { kind: 'rectangle', corners: rectToCorners(draft.rect, unproject) }
+      : { kind: 'circle', ...rectToCircle(draft.rect, unproject) }, 'draft', '')
   }
-  const { points: drafted } = draft as PointDraft
-  const points: LngLat[] = hover ? [...drafted, hover] : drafted
-  const line = draft.kind === 'polygon' && points.length >= 3 ? [...points, points[0]] : points
-  const features: Feature[] = points.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: {} }))
-  if (line.length >= 2) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: line }, properties: {} })
-  return features
+  const points = hover ? [...draft.points, hover] : draft.points
+  if (draft.kind === 'route') {
+    // Keep the cursor segment responsive. Road routing runs once on finish.
+    const legs = points.slice(1).map(() => ({ routed: true }))
+    return makeDrawing({ kind: 'route', stops: points, path: points, legs }, 'draft', '')
+  }
+  if (draft.kind === 'curvedText') return makeDrawing({ kind: 'curvedText', points, text: '' }, 'draft', '')
+  return makeDrawing({ kind: draft.kind, points }, 'draft', '')
 }
 
-/** Dashed preview of the shape being drawn. Never saved or exported. */
-function showDraft(map: MaplibreMap, features: Feature[]): void {
-  // Not isStyleLoaded(): that stays false while any source (even this one) is loading.
-  if (!map.getStyle()) return
-  const data = { type: 'FeatureCollection' as const, features }
-  const source = map.getSource(DRAFT_SOURCE) as GeoJSONSource | undefined
-  if (source) {
-    source.setData(data)
+function needsGuide(drawing: Drawing): boolean {
+  if (drawing.kind === 'curvedText') return true
+  if ('strokeWidth' in drawing.style) return drawing.style.strokeWidth === 0
+  return 'width' in drawing.style && (drawing.style.width === 0 || drawing.style.opacity === 0)
+}
+
+function draftFeatures(drawing: Drawing, guide: boolean): FeatureCollection {
+  const points = vertexList(drawing)
+  const features: Feature[] = []
+  // A polygon's first segment is a line until it has three vertices.
+  if (drawing.kind === 'curvedText' || (drawing.kind === 'polygon' && points.length < 3)) {
+    if (points.length >= 2) {
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: points }, properties: {} })
+    }
+  } else if (points.length >= 2 || drawing.kind === 'rectangle' || drawing.kind === 'circle') {
+    features.push(...drawingSourceData(drawing).features)
+  }
+  if (guide) {
+    const vertices = drawing.kind === 'rectangle' ? areaRing(drawing).slice(0, -1) : points
+    for (const coordinates of vertices) {
+      features.push({ type: 'Feature', geometry: { type: 'Point', coordinates }, properties: { role: 'vertex' } })
+    }
+  }
+  return { type: 'FeatureCollection', features }
+}
+
+function guideLayers(source: string, scale: number): LayerSpecification[] {
+  return [
+    {
+      id: DRAFT_PREFIX + 'guide', type: 'line', source,
+      paint: { 'line-color': DRAFT_COLOR, 'line-width': scale, 'line-dasharray': [2, 2] },
+    },
+    {
+      id: DRAFT_PREFIX + 'points', type: 'circle', source, filter: ['==', ['get', 'role'], 'vertex'],
+      paint: {
+        'circle-radius': 4 * scale, 'circle-color': '#ffffff',
+        'circle-stroke-color': DRAFT_COLOR, 'circle-stroke-width': scale,
+      },
+    },
+  ]
+}
+
+/** Reuse the source and layers while only the cursor position changes. */
+function showDraft(map: MaplibreMap, drawing: Drawing | null, scale: number, previousStyle?: Drawing['style']): void {
+  // Avoid serializing the entire map style on every mouse move.
+  if (drawing && previousStyle === drawing.style) {
+    const source = map.getSource(draftSourceId(drawing)) as GeoJSONSource | undefined
+    if (source) {
+      source.setData(draftFeatures(drawing, needsGuide(drawing)))
+      return
+    }
+  }
+  // isStyleLoaded() stays false while any source (even this one) is loading.
+  const style = map.getStyle()
+  if (!style) return
+  for (const layer of style.layers) {
+    if (layer.id.startsWith(DRAFT_PREFIX)) map.removeLayer(layer.id)
+  }
+  if (!drawing) {
+    for (const id of Object.keys(style.sources)) {
+      if (id.startsWith(DRAFT_PREFIX)) map.removeSource(id)
+    }
     return
   }
-  if (features.length === 0) return
-  map.addSource(DRAFT_SOURCE, { type: 'geojson', data })
-  map.addLayer({
-    id: `${DRAFT_SOURCE}:line`, type: 'line', source: DRAFT_SOURCE,
-    paint: { 'line-color': DRAFT_COLOR, 'line-width': 2, 'line-dasharray': [2, 2] },
-  })
-  map.addLayer({
-    id: `${DRAFT_SOURCE}:points`, type: 'circle', source: DRAFT_SOURCE, filter: ['==', ['geometry-type'], 'Point'],
-    paint: { 'circle-radius': 4, 'circle-color': '#ffffff', 'circle-stroke-color': DRAFT_COLOR, 'circle-stroke-width': 2 },
-  })
+
+  const id = draftSourceId(drawing)
+  const guide = needsGuide(drawing)
+  const data = draftFeatures(drawing, guide)
+  const source = map.getSource(id) as GeoJSONSource | undefined
+  if (source) source.setData(data)
+  else map.addSource(id, { type: 'geojson', data })
+
+  // Curved text has no letters until the words box opens.
+  const layers = drawing.kind === 'curvedText' ? [] : draftLayers(drawing, scale)
+  if (guide) layers.push(...guideLayers(id, scale))
+  if ((drawing.kind === 'line' || drawing.kind === 'route') && drawing.style.arrow) {
+    addDrawingImages(map, [ARROW_IMAGE_ID])
+  }
+  for (const layer of layers) map.addLayer(layer)
 }
 
 const POINT_TOOLS: Tool[] = ['line', 'polygon', 'route', 'curvedText']
@@ -129,7 +187,13 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
       const lngLat = map.unproject([p.x, p.y])
       return [lngLat.lng, lngLat.lat]
     }
-    const refresh = () => showDraft(map, draftFeatures(draftRef.current, unproject, hoverRef.current))
+    let previousStyle: Drawing['style'] | undefined
+    const refresh = () => {
+      const draft = draftRef.current
+      const drawing = draft ? draftDrawing(draft, unproject, hoverRef.current) : null
+      showDraft(map, drawing, detailScale, previousStyle)
+      previousStyle = drawing?.style
+    }
     const setDraft = (draft: Draft | null) => {
       draftRef.current = draft
       setDrawingPoints(isPointDraft(draft))
@@ -185,6 +249,7 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
           return
         }
       }
+      hoverRef.current = null
       setDraft(addPoint(current, toLngLat(event)))
     }
 
@@ -257,6 +322,7 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
         event.preventDefault()
         setDraft(draft.points.length > 1 ? removeLastPoint(draft) : null)
       } else if (event.key === 'Escape' && draft) {
+        dragStartRef.current = null
         hoverRef.current = null
         setDraft(null)
       }
@@ -281,7 +347,7 @@ export default function DrawingInteraction({ detailScale = 1 }: { detailScale?: 
       if (tool !== 'select') map.doubleClickZoom.enable()
       if (shapeTool) map.dragPan.enable()
     }
-  }, [map, tool])
+  }, [map, tool, detailScale])
 
   return (
     <>

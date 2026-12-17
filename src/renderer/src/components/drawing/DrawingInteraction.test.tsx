@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_AREA_STYLE, DEFAULT_STROKE_STYLE } from '../../lib/drawings/model'
 import DrawingInteraction from './DrawingInteraction'
 import { fakeInteractionMap } from './testMap'
 import type { FakeInteractionMap } from './testMap'
@@ -29,6 +30,70 @@ function setup(tool: Parameters<ReturnType<typeof s>['setTool']>[0]) {
 }
 
 describe('DrawingInteraction', () => {
+  it('previews a line with its last stroke and arrow and updates the same source until Esc', async () => {
+    const user = userEvent.setup()
+    const addImage = vi.fn()
+    Object.assign(map, { hasImage: () => false, addImage })
+    const line = { ...DEFAULT_STROKE_STYLE, color: '#00ff00', width: 6, dash: 'dashed' as const, arrow: true }
+    useDrawingStore.setState({ lastStyles: { line } })
+    setup('line')
+    act(() => { map.fire('click', 0, 0); map.fire('mousemove', 50, 0) })
+    expect(map.getStyle().layers).toMatchObject([
+      { type: 'line', paint: { 'line-color': '#00ff00', 'line-width': 6, 'line-dasharray': [2, 2] } },
+      { type: 'symbol', layout: { 'icon-image': 'map-maker-arrow' } },
+    ])
+    expect(addImage).toHaveBeenCalled()
+    expect(map.getStyle().layers.every((l) => l.id.startsWith('map-maker-draft:'))).toBe(true)
+    const source = map.getSource('map-maker-draft:draft')
+    act(() => map.fire('mousemove', 100, 0))
+    expect(source?.data.features[0]).toMatchObject({ geometry: { coordinates: [[31, 30], [31.01, 30]] } })
+    expect(map.addLayer).toHaveBeenCalledTimes(2)
+    await user.keyboard('{Escape}')
+    expect(map.getStyle().layers).toEqual([])
+    expect(map.getStyle().sources).toEqual({})
+  })
+
+  it('previews a scaled polygon edge before the third point gives it a fill', () => {
+    act(() => s().setTool('polygon'))
+    render(<DrawingInteraction detailScale={2} />)
+    act(() => { map.fire('click', 0, 0); map.fire('mousemove', 100, 0) })
+    const source = map.getSource('map-maker-draft:draft')
+    expect(source?.data.features).toMatchObject([{ geometry: { type: 'LineString' } }])
+    expect(map.getStyle().layers).toMatchObject([
+      { type: 'fill' }, { type: 'line', paint: { 'line-width': DEFAULT_AREA_STYLE.strokeWidth * 2 } },
+    ])
+    act(() => { map.fire('click', 100, 0); map.fire('mousemove', 100, 100) })
+    expect(source?.data.features).toMatchObject([{ geometry: { type: 'Polygon' } }])
+  })
+
+  it.each(['rectangle', 'circle'] as const)('previews %s fill and stroke during a drag', (tool) => {
+    const style = { ...DEFAULT_AREA_STYLE, fillColor: '#123456', strokeWidth: 5 }
+    useDrawingStore.setState({ lastStyles: { [tool]: style } })
+    setup(tool)
+    act(() => { map.fire('mousedown', 0, 0); map.fire('mousemove', 80, 50) })
+    expect(map.getStyle().layers).toMatchObject([
+      { type: 'fill', paint: { 'fill-color': '#123456' } },
+      { type: 'line', paint: { 'line-width': 5 } },
+    ])
+  })
+
+  it.each(['line', 'route', 'polygon', 'curvedText'] as const)('guides an invisible %s path with vertex dots', (tool) => {
+    useDrawingStore.setState({ lastStyles: {
+      line: { ...DEFAULT_STROKE_STYLE, width: 0 },
+      route: { ...DEFAULT_STROKE_STYLE, opacity: 0 },
+      polygon: { ...DEFAULT_AREA_STYLE, strokeWidth: 0 },
+    } })
+    setup(tool)
+    act(() => { map.fire('click', 0, 0); map.fire('mousemove', 50, 0) })
+    expect(map.getLayer('map-maker-draft:guide')).toMatchObject({
+      type: 'line', paint: { 'line-width': 1, 'line-color': '#0284c7', 'line-dasharray': [2, 2] },
+    })
+    expect(map.getStyle().layers).toContainEqual(expect.objectContaining({ type: 'circle' }))
+    expect(map.getSource('map-maker-draft:draft')?.data.features).toContainEqual(
+      expect.objectContaining({ geometry: { type: 'LineString', coordinates: [[31, 30], [31.005, 30]] } }),
+    )
+  })
+
   it('draws a line by clicks and Enter, as one undo step', async () => {
     const user = userEvent.setup()
     setup('line')
@@ -45,9 +110,9 @@ describe('DrawingInteraction', () => {
     const user = userEvent.setup()
     setup('line')
     act(() => { map.fire('click', 0, 0); map.fire('click', 100, 100) })
-    expect(map.getSource('map-maker-draft')?.data.features.length).toBeGreaterThan(0)
+    expect(map.getSource('map-maker-draft:draft')?.data.features.length).toBeGreaterThan(0)
     await user.keyboard('{Enter}')
-    expect(map.getSource('map-maker-draft')?.data.features).toEqual([])
+    expect(map.getSource('map-maker-draft:draft')).toBeUndefined()
   })
 
   it('finishes a route by clicking its last stop again', () => {
@@ -68,7 +133,7 @@ describe('DrawingInteraction', () => {
     })
     expect(s().drawings).toHaveLength(1)
     expect(s().drawings[0]).toMatchObject({ points: [[31, 30], [31.01, 30]] })
-    expect(map.getSource('map-maker-draft')?.data.features).toEqual([])
+    expect(map.getSource('map-maker-draft:draft')).toBeUndefined()
   })
 
   it('shows how to finish while drawing', () => {

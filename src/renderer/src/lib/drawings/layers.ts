@@ -8,6 +8,20 @@ import { ARROW_IMAGE_ID, BACKGROUND_IMAGE_IDS, PIN_IMAGE_IDS } from './images'
 
 export const DRAWING_META = 'map-maker:drawing'
 export const DRAWING_PREFIX = 'map-maker-drawing:'
+export const DRAFT_PREFIX = 'map-maker-draft:'
+
+export function draftSourceId(drawing: Drawing): string {
+  return DRAFT_PREFIX + drawing.id
+}
+
+export function draftLayers(drawing: Drawing, sizeScale: number): LayerSpecification[] {
+  // Hit tests use drawing metadata independently of the layer prefix.
+  return drawingLayers(drawing, sizeScale).map(({ metadata, ...layer }) => ({
+    ...layer,
+    id: layer.id.replace(DRAWING_PREFIX, DRAFT_PREFIX),
+    source: draftSourceId(drawing),
+  }))
+}
 
 export function drawingSourceId(id: string): string {
   return DRAWING_PREFIX + id
@@ -326,7 +340,10 @@ export function drawingsNeedText(drawings: Drawing[]): boolean {
  */
 export function withDrawings(style: StyleSpecification, drawings: Drawing[], sizeScale: number, layoutZoom: number): StyleSpecification {
   const sources = { ...style.sources }
-  const layers = [...style.layers]
+  for (const id of Object.keys(sources)) {
+    if (id.startsWith(DRAFT_PREFIX)) delete sources[id]
+  }
+  const layers = style.layers.filter((layer) => !layer.id.startsWith(DRAFT_PREFIX))
   const withText = true
   for (let index = drawings.length - 1; index >= 0; index--) {
     const drawing = drawings[index]

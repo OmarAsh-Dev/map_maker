@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import { DEFAULT_AREA_STYLE, DEFAULT_PIN_STYLE, DEFAULT_STROKE_STYLE, DEFAULT_TEXT_STYLE } from './model'
 import type { PointCurves, TextStyle } from './model'
-import { DRAWING_GLYPHS, drawingIdOf, drawingLayers, drawingSourceData, isDrawingLayer, withDrawings } from './layers'
+import { DRAWING_GLYPHS, draftLayers, draftSourceId, drawingIdOf, drawingLayers, drawingSourceData, isDrawingLayer, withDrawings } from './layers'
 import { curvedTextDrawing, lineDrawing, pinDrawing, polygonDrawing, routeDrawing, textDrawing } from './testFactories'
 
 const baseStyle = {
@@ -14,6 +14,24 @@ const baseStyle = {
     { id: 'water', type: 'fill', source: 'x', paint: {} },
   ],
 } as unknown as StyleSpecification
+
+it('keeps scaled draft layers out of drawing hit tests and exports', () => {
+  const drawing = lineDrawing({ id: 'draft', style: { ...DEFAULT_STROKE_STYLE, arrow: true } })
+  const layers = draftLayers(drawing, 2)
+  const source = draftSourceId(drawing)
+  expect(source).toBe('map-maker-draft:draft')
+  expect(layers).toMatchObject([
+    { id: source + ':line', source, paint: { 'line-width': 6 } },
+    { id: source + ':arrow', source, type: 'symbol' },
+  ])
+  expect(layers.some(isDrawingLayer)).toBe(false)
+  const live: StyleSpecification = {
+    ...baseStyle,
+    sources: { [source]: { type: 'geojson', data: drawingSourceData(drawing) } },
+    layers: [...baseStyle.layers, ...layers],
+  }
+  expect(withDrawings(live, [], 1, 10)).toEqual(baseStyle)
+})
 
 describe('drawingLayers', () => {
   it('builds fill and stroke layers for an area scaled by sizeScale', () => {
