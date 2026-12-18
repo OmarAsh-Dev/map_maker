@@ -456,6 +456,15 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
                 <label className="flex items-center gap-1.5 text-sm text-ui-ink">
                   <input
                     type="checkbox"
+                    checked={aeInclude.drawings}
+                    disabled={exporting}
+                    onChange={(e) => useExportStore.getState().setAeInclude({ drawings: e.target.checked })}
+                  />
+                  Drawings
+                </label>
+                <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                  <input
+                    type="checkbox"
                     checked={aeInclude.locationMarkers}
                     disabled={exporting}
                     onChange={(e) => useExportStore.getState().setAeInclude({ locationMarkers: e.target.checked })}

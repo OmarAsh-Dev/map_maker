@@ -199,6 +199,7 @@ export const useExportStore = create<ExportState>()((set, get) => ({
     rail: false,
     placeNames: true,
     locationMarkers: true,
+    drawings: true,
   },
   aeResult: null,
   exporting: false,

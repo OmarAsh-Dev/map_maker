@@ -14,7 +14,7 @@ export interface AeIncludeOptions {
   rail: boolean
   placeNames: boolean
   locationMarkers: boolean
-  drawings?: boolean
+  drawings: boolean
 }
 
 export type AeRgb01 = [number, number, number]

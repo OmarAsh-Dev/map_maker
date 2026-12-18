@@ -63,6 +63,9 @@ const STYLE = {
 
 beforeEach(() => {
   ;(window as unknown as { api: unknown }).api = api
+  api.finishExport.mockImplementation(async () => {})
+  api.sendChunk.mockReset()
+  api.onExportProgress.mockImplementation(() => () => {})
   useMapStore.setState({ style: STYLE, layerMap: {}, selectedCategoryId: null })
   renderChunkMock.mockImplementation(
     async (_plan: unknown, chunk: { col: number; row: number }) => ({
@@ -203,11 +206,15 @@ describe('ExportDialog', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Roads' }))
     expect(screen.getByRole('radio', { name: 'One layer per street' })).toBeDisabled()
 
-    // Checking Satellite imagery only disables vector map Include checkboxes
+    // Checking Satellite imagery only disables vector map Include checkboxes,
+    // while keeping Drawings and Location markers enabled
     await user.click(screen.getByRole('checkbox', { name: 'Satellite imagery only' }))
     expect(screen.getByRole('checkbox', { name: 'Roads' })).toBeDisabled()
     expect(screen.getByRole('checkbox', { name: 'Borders' })).toBeDisabled()
     expect(screen.getByRole('checkbox', { name: 'Place names as text' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Drawings' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Drawings' })).toBeEnabled()
+    expect(screen.getByRole('checkbox', { name: 'Location markers' })).toBeEnabled()
 
     // Check AE result outcome messages
     act(() => {
@@ -488,6 +495,64 @@ describe('ExportDialog', () => {
       useDrawingStore.getState().replaceAll([])
       setCanvasFactory()
       clearMarkerImageCache()
+    }
+  })
+
+  it('toggles After Effects Drawings include option and passes it to setAeData via runExport', async () => {
+    useExportStore.setState({
+      cropBounds: BOUNDS,
+      mode: 'layered',
+      container: 'after-effects',
+      aeInclude: {
+        roads: false,
+        borders: false,
+        rivers: false,
+        rail: false,
+        placeNames: false,
+        locationMarkers: true,
+        drawings: true,
+      },
+    })
+    useDrawingStore.getState().replaceAll([pinDrawing({ id: 'p-ae', name: 'Cairo', at: [0.5, 0.5] })])
+    const user = userEvent.setup()
+    try {
+      render(<ExportDialog />)
+
+      const drawingsBox = screen.getByRole('checkbox', { name: 'Drawings' })
+      expect(drawingsBox).toBeChecked()
+
+      await user.click(drawingsBox)
+      expect(drawingsBox).not.toBeChecked()
+      expect(useExportStore.getState().aeInclude.drawings).toBe(false)
+
+      await user.click(screen.getByRole('button', { name: 'Export' }))
+      await waitFor(() => expect(api.setAeData).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(drawingsBox).toBeEnabled())
+      const uncheckedPayload = (api.setAeData.mock.calls[0] as unknown[])[0] as { overlays: unknown[] }
+      expect(uncheckedPayload.overlays).toEqual([])
+
+      await user.click(drawingsBox)
+      expect(drawingsBox).toBeChecked()
+      expect(useExportStore.getState().aeInclude.drawings).toBe(true)
+
+      await user.click(screen.getByRole('button', { name: 'Export' }))
+      await waitFor(() => expect(api.setAeData).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(useExportStore.getState().exporting).toBe(false))
+      const checkedPayload = (api.setAeData.mock.calls[1] as unknown[])[0] as { overlays: { name: string }[] }
+      expect(checkedPayload.overlays.length).toBeGreaterThan(0)
+    } finally {
+      useDrawingStore.getState().replaceAll([])
+      useExportStore.setState({
+        aeInclude: {
+          roads: true,
+          borders: false,
+          rivers: false,
+          rail: false,
+          placeNames: true,
+          locationMarkers: true,
+          drawings: true,
+        },
+      })
     }
   })
 })

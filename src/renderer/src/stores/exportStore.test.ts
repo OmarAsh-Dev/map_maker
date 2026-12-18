@@ -72,4 +72,12 @@ describe('After Effects export store settings', () => {
     useExportStore.getState().setFormat('png')
     expect(useExportStore.getState().mode).toBe('flat')
   })
+
+  it('defaults aeInclude.drawings to true and updates it via setAeInclude', () => {
+    expect(useExportStore.getState().aeInclude.drawings).toBe(true)
+    useExportStore.getState().setAeInclude({ drawings: false })
+    expect(useExportStore.getState().aeInclude.drawings).toBe(false)
+    useExportStore.getState().setAeInclude({ drawings: true })
+    expect(useExportStore.getState().aeInclude.drawings).toBe(true)
+  })
 })

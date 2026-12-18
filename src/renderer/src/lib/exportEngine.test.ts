@@ -810,7 +810,7 @@ describe('After Effects export in runExport', () => {
         roadGrouping: 'per-street',
         deliveryWidth: 1920,
         deliveryHeight: 1080,
-        include: { roads: true, borders: false, rivers: false, rail: false, placeNames: true, locationMarkers: true },
+        include: { roads: true, borders: false, rivers: false, rail: false, placeNames: true, locationMarkers: true, drawings: false },
         originPlace: null,
         onStage: (s) => stages.push(s),
       },
@@ -864,7 +864,7 @@ describe('After Effects export in runExport', () => {
         roadGrouping: 'per-type',
         deliveryWidth: 1920,
         deliveryHeight: 1080,
-        include: { roads: true, borders: true, rivers: true, rail: true, placeNames: true, locationMarkers: true },
+        include: { roads: true, borders: true, rivers: true, rail: true, placeNames: true, locationMarkers: true, drawings: true },
         originPlace: null,
       },
     }))
@@ -878,5 +878,199 @@ describe('After Effects export in runExport', () => {
     expect(payload.vectors).toEqual([])
     expect(payload.texts).toEqual([])
     expect(payload.controls).toEqual([])
+  })
+
+  it('builds scaled AE overlays, markerAssets, and shy marker nulls when drawings=true', async () => {
+    setCanvasFactory((w, h) => ({ width: w, height: h, getContext: () => recordingContext() }) as never)
+    try {
+      const { renderer } = createFakeRenderer()
+      const photoPin = pinDrawing({
+        id: 'photo-pin',
+        name: 'Citadel View',
+        at: [0.5, 0.5],
+        label: 'Citadel',
+        style: {
+          ...DEFAULT_PIN_STYLE,
+          marker: {
+            ...MARKER_DEFAULTS.photoCircle,
+            photo: { src: 'data:image/png;base64,AAAA', zoom: 1, x: 0, y: 0 },
+          },
+        },
+      })
+      const route = lineDrawing({ id: 'route-1', name: 'Nile Walk', points: [[0.2, 0.2], [0.8, 0.8]] })
+      const plan = planChunks(BASE_BOUNDS, 4096)
+
+      await runExport(baseOpts({
+        mode: 'layered',
+        container: 'after-effects',
+        style: STYLE,
+        layerMap: LAYER_MAP,
+        cropZoom: plan.zoom - 2, // factor = 4 -> drawingScale * factor = 4
+        outPath: 'C:/out/Overlays.aep',
+        drawings: [route, photoPin],
+        renderer,
+        ae: {
+          projectMode: 'new',
+          roadGrouping: 'per-street',
+          deliveryWidth: 1920,
+          deliveryHeight: 1080,
+          include: {
+            roads: false,
+            borders: false,
+            rivers: false,
+            rail: false,
+            placeNames: false,
+            locationMarkers: true,
+            drawings: true,
+          },
+          originPlace: { name: 'Origin', lng: 0.25, lat: 0.25 },
+        },
+      }))
+
+      const payload = fakeApi.setAeData.mock.calls[0][0] as {
+        overlays: { kind: string; name: string }[]
+        markerAssets?: { file: string }[]
+        nulls: { name: string }[]
+      }
+      // Drawings list is top-first ([route, photoPin]), so overlays emits bottom -> top: [photoPin, route]
+      expect(payload.overlays.length).toBe(2)
+      expect(payload.overlays[0]).toMatchObject({ kind: 'precomp', name: 'Citadel View' })
+      expect(payload.overlays[1]).toMatchObject({ kind: 'shape', name: 'Nile Walk' })
+      // Stroke width reflects drawingScale * factor (1 * 4 = 4 * style.width)
+      const strokeShape = payload.overlays[1] as unknown as {
+        groups: { strokes?: { width: number }[] }[]
+      }
+      expect(strokeShape.groups[0].strokes![0].width).toBeCloseTo(route.style.width * 4, 4)
+
+      expect(payload.markerAssets).toHaveLength(1)
+      expect(payload.markerAssets![0].file).toMatch(/^images\/markers\/.*\.png$/)
+      expect(payload.nulls.map((n) => n.name)).toContain('Origin – Origin')
+      expect(payload.nulls.map((n) => n.name)).toContain('Citadel View')
+    } finally {
+      setCanvasFactory()
+      clearMarkerImageCache()
+    }
+  })
+
+  it('omits pin nulls when drawings=true and locationMarkers=false', async () => {
+    const { renderer } = createFakeRenderer()
+    const pin = pinDrawing({ id: 'p-nomarker', name: 'NoNullPin', at: [0.5, 0.5] })
+
+    await runExport(baseOpts({
+      mode: 'layered',
+      container: 'after-effects',
+      style: STYLE,
+      layerMap: LAYER_MAP,
+      outPath: 'C:/out/NoNulls.aep',
+      drawings: [pin],
+      renderer,
+      ae: {
+        projectMode: 'new',
+        roadGrouping: 'per-street',
+        deliveryWidth: 1920,
+        deliveryHeight: 1080,
+        include: {
+          roads: false,
+          borders: false,
+          rivers: false,
+          rail: false,
+          placeNames: false,
+          locationMarkers: false,
+          drawings: true,
+        },
+        originPlace: { name: 'Origin', lng: 0.25, lat: 0.25 },
+      },
+    }))
+
+    const payload = fakeApi.setAeData.mock.calls[0][0] as {
+      overlays: { kind: string; name: string }[]
+      nulls: { name: string }[]
+    }
+    expect(payload.overlays).toHaveLength(1)
+    expect(payload.nulls).toEqual([])
+  })
+
+  it('omits overlays, markerAssets, and pin nulls when drawings=false', async () => {
+    const { renderer } = createFakeRenderer()
+    const pin = pinDrawing({ id: 'p-off', name: 'HiddenPin', at: [0.5, 0.5] })
+    const route = lineDrawing({ id: 'l-off', name: 'HiddenLine', points: [[0.2, 0.2], [0.8, 0.8]] })
+
+    await runExport(baseOpts({
+      mode: 'layered',
+      container: 'after-effects',
+      style: STYLE,
+      layerMap: LAYER_MAP,
+      outPath: 'C:/out/NoDrawings.aep',
+      drawings: [route, pin],
+      renderer,
+      ae: {
+        projectMode: 'new',
+        roadGrouping: 'per-street',
+        deliveryWidth: 1920,
+        deliveryHeight: 1080,
+        include: {
+          roads: false,
+          borders: false,
+          rivers: false,
+          rail: false,
+          placeNames: false,
+          locationMarkers: true,
+          drawings: false,
+        },
+        originPlace: { name: 'Origin', lng: 0.25, lat: 0.25 },
+      },
+    }))
+
+    const payload = fakeApi.setAeData.mock.calls[0][0] as {
+      overlays: unknown[]
+      markerAssets?: unknown[]
+      nulls: { name: string }[]
+    }
+    expect(payload.overlays).toEqual([])
+    expect(payload.markerAssets ?? []).toEqual([])
+    expect(payload.nulls.map((n) => n.name)).toEqual(['Origin – Origin'])
+  })
+
+  it('keeps drawings and pin nulls enabled on satellite-only AE exports', async () => {
+    const satStyle = createSatelliteStyle(undefined)
+    const satMap = buildLayerMapFromStyle(satStyle)
+    const { renderer } = createFakeRenderer()
+    const pin = pinDrawing({ id: 'sat-pin', name: 'Pyramids', at: [0.5, 0.5], label: 'Pyramids' })
+
+    await runExport(baseOpts({
+      mode: 'layered',
+      container: 'after-effects',
+      style: satStyle,
+      layerMap: satMap,
+      outPath: 'C:/out/SatDrawings.aep',
+      drawings: [pin],
+      renderer,
+      ae: {
+        projectMode: 'new',
+        roadGrouping: 'per-type',
+        deliveryWidth: 1920,
+        deliveryHeight: 1080,
+        include: {
+          roads: true,
+          borders: true,
+          rivers: true,
+          rail: true,
+          placeNames: true,
+          locationMarkers: true,
+          drawings: true,
+        },
+        originPlace: null,
+      },
+    }))
+
+    const payload = fakeApi.setAeData.mock.calls[0][0] as {
+      vectors: unknown[]
+      overlays: { kind: string; name: string }[]
+      nulls: { name: string }[]
+    }
+    expect(payload.vectors).toEqual([])
+    expect(payload.overlays).toHaveLength(1)
+    expect(payload.overlays[0]).toMatchObject({ kind: 'precomp', name: 'Pyramids' })
+    expect(payload.nulls.map((n) => n.name)).toEqual(['Pyramids'])
   })
 })

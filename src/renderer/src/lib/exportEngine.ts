@@ -10,6 +10,7 @@ import type { Chunk, ChunkPlan, CropBounds } from './chunkPlan'
 import { exportGroups, hasRemainingGeometryLayers } from './maskPasses'
 import type { ExportGroup, PassKind, PassMaskOverrides } from './maskPasses'
 import { evalBackgroundColor } from './ae/styleEval'
+import { buildAeOverlays } from './ae/overlayExport'
 import { createVectorCollector, type QueryableMap } from './ae/vectorCollector'
 import { isSatelliteImageryOnly, OSM_ATTRIBUTION, satelliteExportAttribution } from './satelliteBasemaps'
 import { MAX_RENDER_ZOOM, MIN_MAP_ZOOM } from './mapSettings'
@@ -231,6 +232,7 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
         rail: false,
         placeNames: false,
         locationMarkers: opts.ae?.include.locationMarkers ?? false,
+        drawings: opts.ae?.include.drawings ?? true,
       }
     : opts.ae.include
 
@@ -391,6 +393,19 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
         }
       }
       const collected = aeCollector.finalize()
+      const overlayResult =
+        aeInclude.drawings && opts.drawings.length > 0
+          ? buildAeOverlays({
+              drawings: opts.drawings,
+              bounds: opts.bounds,
+              plan,
+              drawingScale: drawingScale * factor,
+            })
+          : null
+      const nulls =
+        overlayResult && aeInclude.locationMarkers
+          ? [...collected.nulls, ...overlayResult.markerNulls]
+          : collected.nulls
       const rawName = opts.outPath.split(/[\\/]/).pop()?.replace(/\.aep$/i, '') || 'map'
       const payload: AeExportPayload = {
         name: rawName,
@@ -414,8 +429,11 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
         controls: collected.controls,
         vectors: collected.vectors,
         texts: collected.texts,
-        nulls: collected.nulls,
-        overlays: [],
+        nulls,
+        overlays: overlayResult ? overlayResult.overlays : [],
+        ...(overlayResult && overlayResult.markerAssets.length > 0
+          ? { markerAssets: overlayResult.markerAssets }
+          : {}),
       }
       await window.api.setAeData(payload)
     }

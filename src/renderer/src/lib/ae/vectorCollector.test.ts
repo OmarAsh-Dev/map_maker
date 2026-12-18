@@ -149,7 +149,7 @@ describe('createVectorCollector', () => {
       plan,
       renderZoom: 13,
       factor: 2,
-      include: { roads: true, borders: true, rivers: true, rail: true, placeNames: true, locationMarkers: true },
+      include: { roads: true, borders: true, rivers: true, rail: true, placeNames: true, locationMarkers: true, drawings: true },
       roadGrouping: 'per-street',
       originPlace: { name: 'Tahrir Square', lng: 31.2357, lat: 30.0444 },
     })
@@ -202,7 +202,7 @@ describe('createVectorCollector', () => {
       plan,
       renderZoom: 13,
       factor: 1,
-      include: { roads: true, borders: false, rivers: false, rail: false, placeNames: false, locationMarkers: false },
+      include: { roads: true, borders: false, rivers: false, rail: false, placeNames: false, locationMarkers: false, drawings: false },
       roadGrouping: 'per-type',
       originPlace: null,
     })
@@ -223,7 +223,7 @@ describe('createVectorCollector', () => {
       plan,
       renderZoom: 13,
       factor: 1,
-      include: { roads: true, borders: false, rivers: false, rail: false, placeNames: true, locationMarkers: true },
+      include: { roads: true, borders: false, rivers: false, rail: false, placeNames: true, locationMarkers: true, drawings: true },
       roadGrouping: 'per-street',
       originPlace: null,
     })
@@ -263,7 +263,7 @@ describe('createVectorCollector', () => {
       plan,
       renderZoom: 10,
       factor: 1,
-      include: { roads: false, borders: true, rivers: false, rail: false, placeNames: true, locationMarkers: false },
+      include: { roads: false, borders: true, rivers: false, rail: false, placeNames: true, locationMarkers: false, drawings: false },
       roadGrouping: 'per-street',
       originPlace: null,
     })
