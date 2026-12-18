@@ -161,6 +161,32 @@ describe('evalCategoryLineStyle', () => {
     expect(bg[1]).toBeCloseTo(0xec / 255, 3)
     expect(bg[2]).toBeCloseTo(0xe0 / 255, 3)
   })
+
+  it('prefers main non-link road layers over link ramps and never uses bridge/tunnel casing for surface', () => {
+    const libertyLike: StyleSpecification = {
+      version: 8,
+      sources: {},
+      layers: [
+        { id: 'road_motorway_link', type: 'line', source: 'openmaptiles', paint: { 'line-color': '#ffcc88', 'line-width': 4 } },
+        { id: 'road_motorway', type: 'line', source: 'openmaptiles', paint: { 'line-color': '#ffaa44', 'line-width': 12 } },
+        { id: 'road_path_pedestrian', type: 'line', source: 'openmaptiles', paint: { 'line-color': '#ffffff', 'line-width': 2, 'line-dasharray': [1, 0.7] } },
+        { id: 'bridge_path_pedestrian_casing', type: 'line', source: 'openmaptiles', paint: { 'line-color': '#999999', 'line-width': 6, 'line-dasharray': [1, 0] } },
+      ],
+    }
+    const lm: LayerMap = {
+      'road.highway': { fill: ['road_motorway_link', 'road_motorway'], casing: [], labels: [] },
+      'road.path': { fill: ['road_path_pedestrian'], casing: ['bridge_path_pedestrian_casing'], labels: [] },
+    }
+    const hwy = evalCategoryLineStyle(libertyLike, lm, 'road.highway', 'surface', 16, 1)!
+    expect(hwy.widthPx).toBe(12)
+
+    const pathSurface = evalCategoryLineStyle(libertyLike, lm, 'road.path', 'surface', 16, 1)!
+    expect(pathSurface.outline).toBeUndefined()
+
+    const pathBridge = evalCategoryLineStyle(libertyLike, lm, 'road.path', 'bridge', 16, 1)!
+    expect(pathBridge.outline?.widthPx).toBe(6)
+    expect(pathBridge.outline?.dashes).toBeUndefined() // [1, 0] gap=0 is solid
+  })
 })
 
 describe('evalSymbolTextStyle', () => {

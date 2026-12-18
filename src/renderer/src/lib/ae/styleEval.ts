@@ -39,6 +39,7 @@ const DEFAULT_BG: Rgb01 = [0.95, 0.94, 0.9]
 const HATCHING_RE = /(?:^|[-_])hatching(?:$|[-_])/i
 const TUNNEL_RE = /(?:^|[-_])tunnel(?:$|[-_])/i
 const BRIDGE_RE = /(?:^|[-_])bridge(?:$|[-_])/i
+const LINK_RE = /(?:^|[-_])link(?:$|[-_])/i
 
 function hexToRgb01(hex: string): Rgb01 {
   const r = Number.parseInt(hex.slice(1, 3), 16) / 255
@@ -227,6 +228,9 @@ function evalDashArray(expr: unknown, zoom: number, widthPx: number): number[] |
   if (!Array.isArray(raw) || raw.length === 0) return undefined
   const nums = raw.filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0)
   if (nums.length === 0) return undefined
+  // A dasharray with zero gaps (e.g. [1, 0]) draws a solid line in MapLibre.
+  const hasGap = nums.some((v, idx) => idx % 2 === 1 && v > 0)
+  if (!hasGap) return undefined
   return nums.map((n) => n * widthPx)
 }
 
@@ -242,6 +246,11 @@ function isVisibleLine(layer: LooseLayer | undefined): layer is LooseLayer {
   return true
 }
 
+function pickFromMatches(matches: LooseLayer[]): LooseLayer | null {
+  if (matches.length === 0) return null
+  return matches.find((l) => !LINK_RE.test(l.id)) ?? matches[0]
+}
+
 function pickLayerForLevel(
   byId: Map<string, LooseLayer>,
   ids: string[],
@@ -253,13 +262,13 @@ function pickLayerForLevel(
     .map((id) => byId.get(id))
     .filter(isVisibleLine)
 
-  const exact = visible.find((l) => layerLevel(l.id) === level)
+  const exact = pickFromMatches(visible.filter((l) => layerLevel(l.id) === level))
   if (exact) return exact
   if (level !== 'surface') {
-    const surface = visible.find((l) => layerLevel(l.id) === 'surface')
+    const surface = pickFromMatches(visible.filter((l) => layerLevel(l.id) === 'surface'))
     if (surface) return surface
   }
-  return visible[0] ?? null
+  return null
 }
 
 function evalStroke(layer: LooseLayer, renderZoom: number, factor: number): StrokeStyleEval & { opacity: number } {
