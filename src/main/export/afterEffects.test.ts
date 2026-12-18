@@ -137,7 +137,6 @@ describe('runInAfterEffects', () => {
     const res = await runInAfterEffects('C:\\AE\\AfterFX.exe', dir, scriptPath, {
       pollMs: 10,
       timeoutMs: 1000,
-      isAeRunning: async () => true,
       spawnAe: (exe, args) => {
         spawnCalls.push({ exe, args })
         setTimeout(() => {
@@ -171,7 +170,6 @@ describe('runInAfterEffects', () => {
     const cancelled = await runInAfterEffects('C:\\AE\\AfterFX.exe', dir, scriptPath, {
       pollMs: 10,
       timeoutMs: 500,
-      isAeRunning: async () => true,
       spawnAe: () => {
         void writeFile(resultPath, JSON.stringify({ status: 'cancelled' }))
       },
@@ -181,7 +179,6 @@ describe('runInAfterEffects', () => {
     const errored = await runInAfterEffects('C:\\AE\\AfterFX.exe', dir, scriptPath, {
       pollMs: 10,
       timeoutMs: 500,
-      isAeRunning: async () => true,
       spawnAe: () => {
         void writeFile(resultPath, JSON.stringify({ status: 'error', message: 'Line 42: bad shape' }))
       },
@@ -189,44 +186,15 @@ describe('runInAfterEffects', () => {
     expect(errored).toEqual({ status: 'error', folderPath: dir, message: 'Line 42: bad shape' })
   })
 
-  it('returns timeout status when AE does not write result.json before deadline', async () => {
+  it('spawns AfterFX.exe exactly once and returns timeout when result.json is never written', async () => {
     const dir = await makeTempDir()
     const spawnAe = vi.fn()
     const res = await runInAfterEffects('C:\\AE\\AfterFX.exe', dir, join(dir, 'build.jsx'), {
       pollMs: 10,
       timeoutMs: 45,
-      coldRetryMs: 1000,
-      isAeRunning: async () => true,
       spawnAe,
     })
     expect(spawnAe).toHaveBeenCalledTimes(1)
     expect(res).toEqual({ status: 'timeout', folderPath: dir })
-  })
-
-  it('re-sends -s once when AE started cold and is now running without having written result.json', async () => {
-    const dir = await makeTempDir()
-    const scriptPath = join(dir, 'build.jsx')
-    const resultPath = join(dir, 'result.json')
-    let calls = 0
-    let runningChecks = 0
-
-    const res = await runInAfterEffects('C:\\AE\\AfterFX.exe', dir, scriptPath, {
-      pollMs: 10,
-      coldRetryMs: 25,
-      timeoutMs: 500,
-      isAeRunning: async () => {
-        runningChecks++
-        return runningChecks > 1 // false before launch, true once AE boots
-      },
-      spawnAe: () => {
-        calls++
-        if (calls === 2) {
-          void writeFile(resultPath, JSON.stringify({ status: 'ok', aepPath: join(dir, 'Cairo.aep') }))
-        }
-      },
-    })
-
-    expect(calls).toBe(2)
-    expect(res.status).toBe('ok')
   })
 })

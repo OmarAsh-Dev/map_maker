@@ -22,8 +22,6 @@ export interface AeDiscoveryDeps {
 export interface AeRunOptions {
   pollMs?: number
   timeoutMs?: number
-  coldRetryMs?: number
-  isAeRunning?: () => Promise<boolean>
   spawnAe?: (exePath: string, args: string[]) => void
 }
 
@@ -190,17 +188,6 @@ export async function writeAeProject(
   return { dataPath, scriptPath }
 }
 
-async function defaultIsAeRunning(): Promise<boolean> {
-  try {
-    const { stdout } = await execFileAsync('tasklist', ['/FI', 'IMAGENAME eq AfterFX.exe', '/NH'], {
-      windowsHide: true,
-    })
-    return /AfterFX\.exe/i.test(stdout)
-  } catch {
-    return false
-  }
-}
-
 function defaultSpawnAe(exePath: string, args: string[]): void {
   const child = spawn(exePath, args, {
     detached: true,
@@ -241,8 +228,6 @@ export async function runInAfterEffects(
 ): Promise<AeResult> {
   const pollMs = opts.pollMs ?? 500
   const timeoutMs = opts.timeoutMs ?? 180_000
-  const coldRetryMs = opts.coldRetryMs ?? 20_000
-  const isAeRunning = opts.isAeRunning ?? defaultIsAeRunning
   const spawnAe = opts.spawnAe ?? defaultSpawnAe
 
   const resultPath = join(folderPath, 'result.json')
@@ -251,22 +236,14 @@ export async function runInAfterEffects(
   const scriptFwd = scriptPath.replace(/\\/g, '/').replace(/'/g, "\\'")
   const args = ['-s', `$.evalFile(new File('${scriptFwd}'));`]
 
-  const wasRunning = await isAeRunning()
+  // Spawn exactly once: AE 2027 runs -s both when already open and on cold launch,
+  // and spawning a second AfterFX.exe while booting deadlocks with modal dialogs.
   spawnAe(exePath, args)
 
   const startedAt = Date.now()
-  let retriedCold = false
-
   while (Date.now() - startedAt < timeoutMs) {
     const res = await tryReadResult(resultPath, folderPath)
     if (res) return res
-
-    if (!wasRunning && !retriedCold && Date.now() - startedAt >= coldRetryMs) {
-      if (await isAeRunning()) {
-        retriedCold = true
-        spawnAe(exePath, args)
-      }
-    }
     await sleep(pollMs)
   }
 
