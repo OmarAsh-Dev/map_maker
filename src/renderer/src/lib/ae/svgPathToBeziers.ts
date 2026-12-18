@@ -190,6 +190,9 @@ export function svgPathToBeziers(
       cmd = cmdMatch[0]
       pos += 1
     } else if (lastCmd) {
+      if (lastCmd === 'Z' || lastCmd === 'z') {
+        throw new Error(`Unexpected SVG path token after Z at index ${pos} in "${d}"`)
+      }
       cmd = lastCmd === 'M' ? 'L' : lastCmd === 'm' ? 'l' : lastCmd
     } else {
       throw new Error(`Unexpected SVG path token at index ${pos} in "${d}"`)

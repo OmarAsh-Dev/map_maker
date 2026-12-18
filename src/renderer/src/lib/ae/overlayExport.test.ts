@@ -18,6 +18,7 @@ import {
   textDrawing,
 } from '../drawings/testFactories'
 import { MARKER_DEFAULTS } from '../markers/model'
+import { markerLayout } from '../markers/images'
 import { buildAeOverlays, parseColorWithAlpha } from './overlayExport'
 
 const BOUNDS: CropBounds = { west: 31.2, south: 30.0, east: 31.3, north: 30.1 }
@@ -628,9 +629,114 @@ describe('buildAeOverlays — flag, photo, infoCard, and logo/emoji markers', ()
     expect(emojiFootage.fitBox?.fit).toBe('contain')
 
     const logoComp = res.overlays[1] as AeOverlayPrecompLayer
-    expect(logoComp.layers.some((l) => l.name === 'Tail')).toBe(true)
+    const tileLayer = logoComp.layers.find((l) => l.name === 'Tile') as AeOverlayShapeLayer
+    expect(tileLayer.groups.some((g) => g.name === 'Tail')).toBe(true)
+    expect(tileLayer.effects?.dropShadow).toBeDefined()
     const logoFootage = logoComp.layers.find((l) => l.kind === 'footage') as AeOverlayFootageLayer
     expect(logoFootage.fitBox?.fit).toBe('contain')
     expect(logoFootage.clipMask).toBeDefined()
+  })
+
+  it('scales designed marker precomp dimensions and anchors once without squaring drawing.style.size', () => {
+    const small = pinDrawing({
+      id: 'sz-small',
+      name: 'Small',
+      at: [31.24, 30.05],
+      style: { ...DEFAULT_PIN_STYLE, size: 0.5, marker: { ...MARKER_DEFAULTS.iconBadge, icon: 'star' } },
+    })
+    const big = pinDrawing({
+      id: 'sz-big',
+      name: 'Big',
+      at: [31.26, 30.05],
+      style: { ...DEFAULT_PIN_STYLE, size: 1.5, marker: { ...MARKER_DEFAULTS.iconBadge, icon: 'star' } },
+    })
+
+    const res = buildAeOverlays({ drawings: [big, small], bounds: BOUNDS, plan: PLAN, drawingScale: 2 })
+    const smallComp = res.overlays.find((o) => o.name === 'Small') as AeOverlayPrecompLayer
+    const bigComp = res.overlays.find((o) => o.name === 'Big') as AeOverlayPrecompLayer
+    const expectedSmall = markerLayout(small, 2)
+    const expectedBig = markerLayout(big, 2)
+
+    expect(smallComp.width).toBe(Math.max(1, Math.ceil(expectedSmall.width)))
+    expect(smallComp.height).toBe(Math.max(1, Math.ceil(expectedSmall.height)))
+    expect(smallComp.anchor[0]).toBeCloseTo(expectedSmall.anchorX, 1)
+    expect(smallComp.anchor[1]).toBeCloseTo(expectedSmall.anchorY, 1)
+
+    expect(bigComp.width).toBe(Math.max(1, Math.ceil(expectedBig.width)))
+    expect(bigComp.height).toBe(Math.ceil(expectedBig.height))
+    expect(bigComp.anchor[0]).toBeCloseTo(expectedBig.anchorX, 1)
+    expect(bigComp.anchor[1]).toBeCloseTo(expectedBig.anchorY, 1)
+  })
+
+  it('converts MarkerText pixel letterSpacing to 1/1000 em tracking, propagates opacity, clamps arrowheads, and skips empty text', () => {
+    const pill = pinDrawing({
+      id: 'pill-ls',
+      name: 'Spaced Pill',
+      at: [31.25, 30.05],
+      label: 'Cafe',
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        marker: {
+          ...MARKER_DEFAULTS.iconPill,
+          text: { ...MARKER_DEFAULTS.iconPill.text, size: 16, letterSpacing: 2 },
+        },
+      },
+    })
+    const fadedBoxText = textDrawing({
+      id: 'txt-faded',
+      name: 'Faded Box',
+      named: true,
+      at: [31.24, 30.04],
+      text: 'Hello',
+      style: { ...DEFAULT_TEXT_STYLE, opacity: 0.4, background: 'box', backgroundColor: '#ffffff' },
+    })
+    const fadedSpot = pinDrawing({
+      id: 'spot-faded',
+      name: 'Faded Spot',
+      at: [31.26, 30.06],
+      label: 'Zone',
+      style: { ...DEFAULT_PIN_STYLE, opacity: 0.4, marker: MARKER_DEFAULTS.spotlight },
+    })
+    const thinArrow = lineDrawing({
+      id: 'thin-arrow',
+      name: 'Thin Arrow',
+      points: [[31.22, 30.05], [31.28, 30.05]],
+      style: { ...DEFAULT_STROKE_STYLE, width: 1, arrow: true },
+    })
+    const blankText = textDrawing({ id: 'txt-empty', name: 'Empty', at: [31.25, 30.05], text: '   ' })
+    const blankCurved = curvedTextDrawing({
+      id: 'curv-empty',
+      name: 'Empty Curve',
+      points: [[31.22, 30.05], [31.28, 30.05]],
+      text: ' \n ',
+    })
+
+    const res = buildAeOverlays({
+      drawings: [blankCurved, blankText, thinArrow, fadedSpot, fadedBoxText, pill],
+      bounds: BOUNDS,
+      plan: PLAN,
+      drawingScale: 2,
+    })
+
+    expect(res.overlays.some((o) => o.name === 'Empty' || o.name === 'Empty Curve')).toBe(false)
+
+    const pillComp = res.overlays.find((o) => o.name === 'Spaced Pill') as AeOverlayPrecompLayer
+    const pillLabel = pillComp.layers.find((l) => l.name === 'Label') as AeOverlayTextLayer
+    expect(pillLabel.tracking).toBeCloseTo(125, 2) // (2 / 16) * 1000 = 125
+
+    const boxLayer = res.overlays.find((o) => o.name === 'Faded Box') as AeOverlayTextLayer
+    expect(boxLayer.opacity).toBeCloseTo(0.4, 4)
+    expect(boxLayer.backgroundBox?.opacity).toBeCloseTo(0.4, 4)
+
+    const spotLabel = res.overlays.find((o) => o.name === 'Faded Spot Label') as AeOverlayTextLayer
+    expect(spotLabel.opacity).toBeCloseTo(0.4, 4)
+
+    const arrowLayer = res.overlays.find((o) => o.name === 'Thin Arrow') as AeOverlayShapeLayer
+    const head = arrowLayer.groups.find((g) => g.name === 'Arrowhead')!
+    const headPath = head.shapes[0] as { kind: 'bezier'; path: { vertices: [number, number][] } }
+    // style.width = 1 -> Math.max(0.5, 1/3) = 0.5; * drawingScale(2) * 0.5 = 0.5 -> halfLen = 6 -> total length = 12
+    const [tip, right, left] = headPath.path.vertices
+    const baseMid: [number, number] = [(right[0] + left[0]) / 2, (right[1] + left[1]) / 2]
+    expect(Math.hypot(tip[0] - baseMid[0], tip[1] - baseMid[1])).toBeCloseTo(12, 2)
   })
 })

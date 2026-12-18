@@ -219,8 +219,15 @@ function endTangentPoint(
   return null
 }
 
-function arrowheadGroup(tip: Pt, angleRad: number, widthPx: number, color: AeRgb01, alpha: number): AeShapeGroup {
-  const scale = Math.max(0.5, widthPx / 3) * 0.5
+function arrowheadGroup(
+  tip: Pt,
+  angleRad: number,
+  styleWidth: number,
+  drawingScale: number,
+  color: AeRgb01,
+  alpha: number,
+): AeShapeGroup {
+  const scale = Math.max(0.5, styleWidth / 3) * drawingScale * 0.5
   const halfLen = 12 * scale
   const halfBase = 12 * scale
   const cos = Math.cos(angleRad)
@@ -313,7 +320,7 @@ function buildTextLayerFromDrawing(
       color: bgRgb,
       padX: round2(0.6 * style.size * fontScale),
       padY: round2(0.3 * style.size * fontScale),
-      opacity: round4(bgAlpha),
+      opacity: round4(Math.max(0, Math.min(1, style.opacity * bgAlpha))),
       tiltDeg: style.background === 'tape' ? -1.5 : 0,
       ...(dropShadow && { shadow: dropShadow }),
     }
@@ -353,9 +360,14 @@ function buildMarkerTextLayer(
     dropShadow?: AeDropShadowEffect
     sizeOverride?: number
     forceBold?: boolean
+    opacityMultiplier?: number
   },
 ): AeOverlayTextLayer {
   const { rgb, alpha } = parseColorWithAlpha(mt.color)
+  const logicalSize = opts.sizeOverride ?? mt.size
+  const tracking = mt.letterSpacing !== 0 && logicalSize > 0
+    ? round2((mt.letterSpacing / logicalSize) * 1000)
+    : 0
   return {
     kind: 'text',
     name,
@@ -363,12 +375,12 @@ function buildMarkerTextLayer(
     x: round2(x),
     y: round2(y),
     font: markerFontName(mt, opts.forceBold),
-    size: round2((opts.sizeOverride ?? mt.size) * scale),
+    size: round2(logicalSize * scale),
     color: rgb,
-    ...(mt.letterSpacing !== 0 && { tracking: round2(mt.letterSpacing * 1000) }),
+    ...(tracking !== 0 && { tracking }),
     justify: opts.justify,
     anchorAlign: opts.anchorAlign,
-    opacity: round4(alpha),
+    opacity: round4(Math.max(0, Math.min(1, alpha * (opts.opacityMultiplier ?? 1)))),
     ...(opts.dropShadow && { effects: { dropShadow: opts.dropShadow } }),
   }
 }
@@ -793,6 +805,7 @@ function buildSpotlightOverlays(
       justify: 'center',
       anchorAlign: 'center-middle',
       dropShadow: shadow,
+      opacityMultiplier: drawing.style.opacity,
     }))
   }
 
@@ -980,12 +993,13 @@ function buildDesignedMarkerPrecomp(
   const marker = drawing.style.marker
   if (!marker || marker.design === 'spotlight') return null
 
-  const sizeScalePx = Math.max(0.01, drawing.style.size) * drawingScale
-  const logical = markerLayout(drawing, 1, stopText)
-  const width = Math.max(1, Math.ceil(logical.width * sizeScalePx))
-  const height = Math.max(1, Math.ceil(logical.height * sizeScalePx))
-  const ax = round2(logical.anchorX * sizeScalePx)
-  const ay = round2(logical.anchorY * sizeScalePx)
+  const baseScale = Math.max(0.01, drawing.style.size)
+  const sizeScalePx = baseScale * drawingScale
+  const scaled = markerLayout(drawing, 1, stopText)
+  const width = Math.max(1, Math.ceil((scaled.width / baseScale) * sizeScalePx))
+  const height = Math.max(1, Math.ceil((scaled.height / baseScale) * sizeScalePx))
+  const ax = round2((scaled.anchorX / baseScale) * sizeScalePx)
+  const ay = round2((scaled.anchorY / baseScale) * sizeScalePx)
   const { rgb: styleRgb, alpha: styleAlpha } = parseColorWithAlpha(drawing.style.color)
   const layers: AeOverlayChildLayer[] = []
 
@@ -1901,30 +1915,29 @@ function buildDesignedMarkerPrecomp(
       const cy = tileY + tileSize / 2
       const ds = markerShadowToDropShadow({ on: true, color: '#00000066', blur: 8, offsetY: 3 }, sizeScalePx)
 
+      const tileGroups: AeShapeGroup[] = [{
+        name: 'Tile',
+        shapes: [buildLogoTileShapeItem(tileX, tileY, tileSize, marker.tile)],
+        fill: { color: styleRgb, opacity: styleAlpha },
+      }]
       if (marker.tail) {
         const tailVerts: Pt[] = [
           [round2(ax - tailHalf), round2(tileY + tileSize - 2 * sizeScalePx)],
           [ax, round2(tileY + tileSize + tailH)],
           [round2(ax + tailHalf), round2(tileY + tileSize - 2 * sizeScalePx)],
         ]
-        layers.push({
-          kind: 'shape',
+        tileGroups.push({
           name: 'Tail',
-          position: [0, 0],
-          opacity: 1,
-          groups: [{
-            name: 'Tail',
-            shapes: [{
-              kind: 'bezier',
-              path: {
-                vertices: tailVerts,
-                inTangents: tailVerts.map(() => [0, 0]),
-                outTangents: tailVerts.map(() => [0, 0]),
-                closed: true,
-              },
-            }],
-            fill: { color: styleRgb, opacity: styleAlpha },
+          shapes: [{
+            kind: 'bezier',
+            path: {
+              vertices: tailVerts,
+              inTangents: tailVerts.map(() => [0, 0]),
+              outTangents: tailVerts.map(() => [0, 0]),
+              closed: true,
+            },
           }],
+          fill: { color: styleRgb, opacity: styleAlpha },
         })
       }
 
@@ -1933,11 +1946,7 @@ function buildDesignedMarkerPrecomp(
         name: 'Tile',
         position: [0, 0],
         opacity: 1,
-        groups: [{
-          name: 'Tile',
-          shapes: [buildLogoTileShapeItem(tileX, tileY, tileSize, marker.tile)],
-          fill: { color: styleRgb, opacity: styleAlpha },
-        }],
+        groups: tileGroups,
         ...(ds && { effects: { dropShadow: ds } }),
       })
 
@@ -2058,7 +2067,7 @@ export function buildAeOverlays(opts: AeOverlayBuildOptions): AeOverlayBuildResu
         }]
         if (style.arrow) {
           const endTan = endTangentPoint(drawing.points, drawing.curves, toCompPx)
-          if (endTan) groups.push(arrowheadGroup(endTan.tip, endTan.angleRad, widthPx, rgb, 1))
+          if (endTan) groups.push(arrowheadGroup(endTan.tip, endTan.angleRad, style.width, drawingScale, rgb, 1))
         }
         const layer: AeOverlayShapeLayer = {
           kind: 'shape',
@@ -2096,7 +2105,7 @@ export function buildAeOverlays(opts: AeOverlayBuildOptions): AeOverlayBuildResu
 
         if (style.arrow) {
           const endTan = endTangentPoint(drawing.path, undefined, toCompPx)
-          if (endTan) groups.push(arrowheadGroup(endTan.tip, endTan.angleRad, widthPx, rgb, 1))
+          if (endTan) groups.push(arrowheadGroup(endTan.tip, endTan.angleRad, style.width, drawingScale, rgb, 1))
         }
 
         overlays.push({
@@ -2173,15 +2182,18 @@ export function buildAeOverlays(opts: AeOverlayBuildOptions): AeOverlayBuildResu
       }
 
       case 'text': {
+        if (!drawing.text.trim()) break
         const pos = toCompPx(drawing.at)
         overlays.push(buildTextLayerFromDrawing(name, drawing.text, pos, drawing.style, drawingScale, { rotatable: true }))
         break
       }
 
       case 'curvedText': {
+        if (!drawing.text.trim()) break
         let pathMask = curvesToBezierPath(drawing.points, drawing.curves, false, toCompPx)
         const n = pathMask.vertices.length
-        if (n >= 2 && pathMask.vertices[n - 1][0] < pathMask.vertices[0][0]) {
+        if (n < 2) break
+        if (pathMask.vertices[n - 1][0] < pathMask.vertices[0][0]) {
           pathMask = reverseBezierPath(pathMask)
         }
         overlays.push(buildTextLayerFromDrawing(name, drawing.text, [0, 0], drawing.style, drawingScale, {

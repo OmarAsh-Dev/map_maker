@@ -731,4 +731,26 @@ describe('ExportSession after-effects mode', () => {
     })
     await expect(badSession.finish()).rejects.toThrow(/invalid marker asset/i)
   })
+
+  it('skips corrupt markerAsset payloads gracefully without aborting finish()', async () => {
+    const outPath = join(dir, 'CorruptAsset.aep')
+    const spec: ExportJobSpec = {
+      ...layeredSpec('png-folder', outPath),
+      container: 'after-effects',
+      groups: [{ id: 'background', label: 'Background', stackRole: 'geometry' }],
+    }
+    const events: ExportProgress[] = []
+    const session = new ExportSession(spec, collector(events), {
+      findAfterEffects: async () => ({ found: false, exePath: null, version: null }),
+    })
+    await session.addChunk('Background', { col: 0, row: 0, png: await solidPng(10, 20, 30, 32) })
+    session.setAeData({
+      ...sampleAePayload(),
+      markerAssets: [{ file: 'images/markers/corrupt.png', dataUrl: 'data:image/png;base64,NOT_A_VALID_PNG' }],
+    })
+    await expect(session.finish()).resolves.toBeUndefined()
+    expect(events.at(-1)).toMatchObject({ stage: 'done' })
+    const markersDir = join(dir, 'CorruptAsset (After Effects)', 'images', 'markers')
+    expect(await readdir(markersDir)).toEqual([])
+  })
 })

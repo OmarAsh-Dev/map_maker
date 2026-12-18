@@ -313,7 +313,7 @@ export class ExportSession {
         }
         try {
           const raw = decodeDataUrl(asset.dataUrl)
-          const png = await sharp(raw, { limitInputPixels: false }).png().toBuffer()
+          const png = await sharp(raw, { limitInputPixels: false }).rotate().png().toBuffer()
           await writeFile(resolved, png)
         } catch {
           // Corrupt individual marker image; build.jsx falls back cleanly if missing.

@@ -110,4 +110,8 @@ describe('svgPathToBeziers', () => {
       }
     }
   })
+
+  it('throws cleanly on malformed numbers after Z instead of hanging', () => {
+    expect(() => svgPathToBeziers('M 0 0 L 10 0 Z 5 5')).toThrow(/after Z|Unexpected SVG path/i)
+  })
 })
