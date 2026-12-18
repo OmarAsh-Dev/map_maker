@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type {
+  AeOverlayFootageLayer,
   AeOverlayPrecompLayer,
   AeOverlayShapeLayer,
   AeOverlayTextLayer,
@@ -432,5 +433,204 @@ describe('buildAeOverlays — Classic pin, spotlight, and 6 vector markers', () 
 
     // markerNulls includes only visible pins inside the crop, in bottom->top or drawing order (non-zero, excludes outPin and poly)
     expect(res.markerNulls.map((n) => n.name)).toEqual(['Chip', 'Callout', 'Hotel'])
+  })
+})
+
+describe('buildAeOverlays — flag, photo, infoCard, and logo/emoji markers', () => {
+  it('exports flag with ground shadow, swallowtail/straight banner, Trim Paths pole, and label', () => {
+    const sw = pinDrawing({
+      id: 'f1',
+      name: 'Start',
+      at: [31.25, 30.05],
+      label: 'START',
+      style: { ...DEFAULT_PIN_STYLE, marker: { ...MARKER_DEFAULTS.flag, flagShape: 'swallowtail', poleHeight: 44 } },
+    })
+    const st = pinDrawing({
+      id: 'f2',
+      name: 'Finish',
+      at: [31.26, 30.06],
+      label: 'END',
+      style: { ...DEFAULT_PIN_STYLE, marker: { ...MARKER_DEFAULTS.flag, flagShape: 'straight' } },
+    })
+
+    const res = buildAeOverlays({ drawings: [sw, st], bounds: BOUNDS, plan: PLAN, drawingScale: 2 })
+    expect(res.overlays).toHaveLength(2)
+
+    const stComp = res.overlays[0] as AeOverlayPrecompLayer
+    const swComp = res.overlays[1] as AeOverlayPrecompLayer
+    const swBanner = swComp.layers.find((l) => l.name === 'Banner') as AeOverlayShapeLayer
+    const stBanner = stComp.layers.find((l) => l.name === 'Banner') as AeOverlayShapeLayer
+    const swPath = swBanner.groups[0].shapes[0]
+    const stPath = stBanner.groups[0].shapes[0]
+    expect(swPath.kind === 'bezier' && swPath.path.vertices).toHaveLength(5)
+    expect(stPath.kind === 'bezier' && stPath.path.vertices).toHaveLength(4)
+
+    const pole = swComp.layers.find((l) => l.name === 'Pole') as AeOverlayShapeLayer
+    expect(pole.groups[0].trim).toEqual({ start: 0, end: 100, offset: 0 })
+    expect(swComp.layers.some((l) => l.name === 'Ground Shadow')).toBe(true)
+    expect((swComp.layers.find((l) => l.name === 'Label') as AeOverlayTextLayer).text).toBe('START')
+  })
+
+  it('exports photoCircle with masked cover footage or placeholder fallback on null/invalid data URL', () => {
+    const validSrc = 'data:image/png;base64,AAAA'
+    const valid = pinDrawing({
+      id: 'ph1',
+      name: 'Campus',
+      at: [31.25, 30.05],
+      label: 'Campus',
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        marker: { ...MARKER_DEFAULTS.photoCircle, photo: { src: validSrc, zoom: 1.5, x: 0.5, y: -0.25 }, labelSide: 'right' },
+      },
+    })
+    const invalid = pinDrawing({
+      id: 'ph2',
+      name: 'Broken',
+      at: [31.24, 30.04],
+      label: 'Broken',
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        marker: { ...MARKER_DEFAULTS.photoCircle, photo: { src: 'not-a-data-url', zoom: 1, x: 0, y: 0 }, labelSide: 'below' },
+      },
+    })
+
+    const res = buildAeOverlays({ drawings: [valid, invalid], bounds: BOUNDS, plan: PLAN, drawingScale: 2 })
+    expect(res.overlays).toHaveLength(2)
+
+    const brokenComp = res.overlays[0] as AeOverlayPrecompLayer
+    expect(brokenComp.layers.some((l) => l.name === 'Placeholder Icon')).toBe(true)
+    expect(brokenComp.layers.some((l) => l.kind === 'footage')).toBe(false)
+    expect((brokenComp.layers.find((l) => l.name === 'Label') as AeOverlayTextLayer).anchorAlign).toBe('center-top')
+
+    const validComp = res.overlays[1] as AeOverlayPrecompLayer
+    const photoLayer = validComp.layers.find((l) => l.kind === 'footage') as AeOverlayFootageLayer
+    expect(photoLayer.file).toBe('images/markers/ph1-photo.png')
+    expect(photoLayer.fitBox).toMatchObject({ fit: 'cover', zoom: 1.5, panX: 0.5, panY: -0.25 })
+    expect(photoLayer.clipMask?.shapes[0].kind).toBe('ellipse')
+    expect((validComp.layers.find((l) => l.name === 'Label') as AeOverlayTextLayer).anchorAlign).toBe('left-middle')
+    expect(res.markerAssets).toEqual([{ file: 'images/markers/ph1-photo.png', dataUrl: validSrc }])
+  })
+
+  it('exports photoPin with Bezier teardrop, masked photo or icon fallback, and ground shadow', () => {
+    const src = 'data:image/jpeg;base64,/9j/4AAQ'
+    const withPhoto = pinDrawing({
+      id: 'pp1',
+      name: 'Palms',
+      at: [31.25, 30.05],
+      label: 'Degla Palms',
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        marker: { ...MARKER_DEFAULTS.photoPin, photo: { src, zoom: 1, x: 0, y: 0 }, groundShadow: true },
+      },
+    })
+    const withIcon = pinDrawing({
+      id: 'pp2',
+      name: 'Hotel Pin',
+      at: [31.24, 30.04],
+      label: '',
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        marker: { ...MARKER_DEFAULTS.photoPin, photo: null, icon: 'hotel', groundShadow: false },
+      },
+    })
+
+    const res = buildAeOverlays({ drawings: [withPhoto, withIcon], bounds: BOUNDS, plan: PLAN, drawingScale: 2 })
+    const iconComp = res.overlays[0] as AeOverlayPrecompLayer
+    expect(iconComp.layers.some((l) => l.name === 'Ground Shadow')).toBe(false)
+    expect(iconComp.layers.some((l) => l.name === 'Icon')).toBe(true)
+
+    const photoComp = res.overlays[1] as AeOverlayPrecompLayer
+    expect(photoComp.layers.some((l) => l.name === 'Ground Shadow')).toBe(true)
+    const teardrop = photoComp.layers.find((l) => l.name === 'Teardrop') as AeOverlayShapeLayer
+    const path = teardrop.groups[0].shapes[0]
+    expect(path.kind).toBe('bezier')
+    if (path.kind === 'bezier') {
+      expect(path.path.closed).toBe(true)
+      expect(path.path.outTangents!.some(([x, y]) => x !== 0 || y !== 0)).toBe(true)
+    }
+    expect(photoComp.layers.some((l) => l.kind === 'footage' && l.file === 'images/markers/pp1-photo.png')).toBe(true)
+  })
+
+  it('exports infoCard with themed bubble + tail, anchor dot, rounded-rect clipped photo, and title + detail', () => {
+    const src = 'data:image/png;base64,BBBB'
+    const card = pinDrawing({
+      id: 'ic1',
+      name: 'Info',
+      at: [31.25, 30.05],
+      label: 'Grand Museum',
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        color: '#38bdf8',
+        marker: { ...MARKER_DEFAULTS.infoCard, theme: 'light', tailSide: 'left', detail: 'Open 9am', photo: { src, zoom: 1, x: 0, y: 0 } },
+      },
+    })
+
+    const res = buildAeOverlays({ drawings: [card], bounds: BOUNDS, plan: PLAN, drawingScale: 2 })
+    const comp = res.overlays[0] as AeOverlayPrecompLayer
+    const bubble = comp.layers.find((l) => l.name === 'Card') as AeOverlayShapeLayer
+    expect(bubble.groups[0].fill!.color).toEqual([1, 1, 1]) // light theme white card
+    expect(bubble.groups[0].strokes![0].width).toBeCloseTo(3, 4) // 1.5 * 2
+    expect(comp.layers.some((l) => l.name === 'Anchor Dot')).toBe(true)
+    const thumb = comp.layers.find((l) => l.kind === 'footage') as AeOverlayFootageLayer
+    expect(thumb.clipMask?.shapes[0].kind).toBe('rect')
+    expect(comp.layers.filter((l) => l.kind === 'text').map((l) => (l as AeOverlayTextLayer).text)).toEqual([
+      'Grand Museum',
+      'Open 9am',
+    ])
+  })
+
+  it('exports logoBadge with contained logo or color-emoji PNG fallback and sanitizes/deduplicates asset names', () => {
+    const logoSrc = 'data:image/svg+xml;utf8,<svg/>'
+    const withLogo = pinDrawing({
+      id: 'bad/id:1?',
+      name: 'Logo 1',
+      at: [31.25, 30.05],
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        marker: { ...MARKER_DEFAULTS.logoBadge, image: { src: logoSrc, zoom: 1, x: 0, y: 0 }, tile: 'rounded', tail: true },
+      },
+    })
+    const dupId = pinDrawing({
+      id: 'bad/id:1?',
+      name: 'Logo 2',
+      at: [31.26, 30.06],
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        marker: { ...MARKER_DEFAULTS.logoBadge, image: null, emoji: '⭐', tile: 'circle', tail: false },
+      },
+    })
+
+    const emojiCalls: string[] = []
+    const res = buildAeOverlays({
+      drawings: [withLogo, dupId],
+      bounds: BOUNDS,
+      plan: PLAN,
+      drawingScale: 2,
+      renderEmojiPng: (emoji, sizePx) => {
+        emojiCalls.push(`${emoji}@${sizePx}`)
+        return 'data:image/png;base64,EMOJI'
+      },
+    })
+
+    expect(emojiCalls).toEqual(['⭐@72'])
+    expect(res.overlays).toHaveLength(2)
+    expect(res.markerAssets.map((a) => a.file)).toEqual([
+      'images/markers/bad-id-1-emoji.png',
+      'images/markers/bad-id-1-logo.png',
+    ])
+    for (const asset of res.markerAssets) {
+      expect(asset.file).toMatch(/^images\/markers\/[a-zA-Z0-9._-]+\.png$/)
+    }
+
+    const emojiComp = res.overlays[0] as AeOverlayPrecompLayer
+    const emojiFootage = emojiComp.layers.find((l) => l.kind === 'footage') as AeOverlayFootageLayer
+    expect(emojiFootage.file).toBe('images/markers/bad-id-1-emoji.png')
+    expect(emojiFootage.fitBox?.fit).toBe('contain')
+
+    const logoComp = res.overlays[1] as AeOverlayPrecompLayer
+    expect(logoComp.layers.some((l) => l.name === 'Tail')).toBe(true)
+    const logoFootage = logoComp.layers.find((l) => l.kind === 'footage') as AeOverlayFootageLayer
+    expect(logoFootage.fitBox?.fit).toBe('contain')
+    expect(logoFootage.clipMask).toBeDefined()
   })
 })

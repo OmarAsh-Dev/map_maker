@@ -4,6 +4,7 @@ import type {
   AeMarkerAsset,
   AeNullMarker,
   AeOverlayChildLayer,
+  AeOverlayFootageLayer,
   AeOverlayItem,
   AeOverlayPrecompLayer,
   AeOverlayShapeLayer,
@@ -29,7 +30,14 @@ import {
 } from '../drawings/model'
 import { ICONS, type IconName } from '../markers/icons'
 import { getMeasureContext, markerLayout } from '../markers/images'
-import { defaultCardOffset, type MarkerSettings, type MarkerText, type Shadow } from '../markers/model'
+import {
+  INFO_CARD_THEME_COLORS,
+  defaultCardOffset,
+  type MarkerPhoto,
+  type MarkerSettings,
+  type MarkerText,
+  type Shadow,
+} from '../markers/model'
 import { stopTexts } from '../markers/numbering'
 import {
   MAX_TEXT_PX,
@@ -57,6 +65,32 @@ export interface AeOverlayBuildResult {
 }
 
 const KAPPA = 0.5522847498
+const DATA_URL_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|webp|svg\+xml)(?:;[^,]*)?,(.+)$/i
+
+function isSupportedImageDataUrl(src: string | undefined | null): src is string {
+  return typeof src === 'string' && DATA_URL_IMAGE_RE.test(src.trim())
+}
+
+function defaultRenderEmojiPng(emoji: string, sizePx: number): string | null {
+  try {
+    if (typeof document === 'undefined') return null
+    if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)) return null
+    const canvas = document.createElement('canvas')
+    canvas.width = sizePx
+    canvas.height = sizePx
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.clearRect(0, 0, sizePx, sizePx)
+    ctx.font = `${Math.round(sizePx * (24 / 36))}px "Segoe UI Emoji", "Segoe UI"`
+    ctx.fillStyle = '#0f172a'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(emoji, sizePx / 2, sizePx / 2)
+    return canvas.toDataURL('image/png')
+  } catch {
+    return null
+  }
+}
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
@@ -765,6 +799,174 @@ function buildSpotlightOverlays(
   return items
 }
 
+function buildTeardropBezierPath(cx: number, headY: number, tipY: number, r: number): AeBezierPath {
+  const theta = Math.asin(Math.min(0.95, r / (tipY - headY)))
+  const leftX = cx - r * Math.cos(theta)
+  const leftY = headY + r * Math.sin(theta)
+  const rightX = cx + r * Math.cos(theta)
+  const arcPaths = svgPathToBeziers(`M ${leftX} ${leftY} A ${r} ${r} 0 1 1 ${rightX} ${leftY}`)
+  const arc = arcPaths[0]
+  const vertices = [...arc.vertices]
+  const inTangents = [...(arc.inTangents ?? vertices.map(() => [0, 0] as Pt))]
+  const outTangents = [...(arc.outTangents ?? vertices.map(() => [0, 0] as Pt))]
+
+  const last = vertices.length - 1
+  const c1x = cx + r * 0.72
+  const c1y = headY + r * 1.15
+  const c2x = cx + r * 0.18
+  const c2y = tipY - 6 * (r / 26)
+  outTangents[last] = [round2(c1x - vertices[last][0]), round2(c1y - vertices[last][1])]
+
+  vertices.push([round2(cx), round2(tipY)])
+  inTangents.push([round2(c2x - cx), round2(c2y - tipY)])
+  const c3x = cx - r * 0.18
+  const c3y = c2y
+  outTangents.push([round2(c3x - cx), round2(c3y - tipY)])
+
+  const c4x = cx - r * 0.72
+  const c4y = c1y
+  inTangents[0] = [round2(c4x - vertices[0][0]), round2(c4y - vertices[0][1])]
+
+  return { vertices, inTangents, outTangents, closed: true }
+}
+
+function buildCardBubbleShape(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  tailSide: 'top' | 'right' | 'bottom' | 'left',
+  tailLen: number,
+  tailHalf: number,
+): AeShapeItem {
+  const cr = Math.max(0, Math.min(r, w / 2, h / 2))
+  const k = round2(KAPPA * cr)
+  const midX = x + w / 2
+  const midY = y + h / 2
+  const vertices: Pt[] = []
+  const inTangents: Pt[] = []
+  const outTangents: Pt[] = []
+  const pushV = (px: number, py: number, ix = 0, iy = 0, ox = 0, oy = 0) => {
+    vertices.push([round2(px), round2(py)])
+    inTangents.push([round2(ix), round2(iy)])
+    outTangents.push([round2(ox), round2(oy)])
+  }
+
+  pushV(x + cr, y, -k, 0, 0, 0)
+  if (tailSide === 'top') {
+    pushV(midX - tailHalf, y)
+    pushV(midX, y - tailLen)
+    pushV(midX + tailHalf, y)
+  }
+  pushV(x + w - cr, y, 0, 0, k, 0)
+  pushV(x + w, y + cr, 0, -k, 0, 0)
+  if (tailSide === 'right') {
+    pushV(x + w, midY - tailHalf)
+    pushV(x + w + tailLen, midY)
+    pushV(x + w, midY + tailHalf)
+  }
+  pushV(x + w, y + h - cr, 0, 0, 0, k)
+  pushV(x + w - cr, y + h, k, 0, 0, 0)
+  if (tailSide === 'bottom') {
+    pushV(midX + tailHalf, y + h)
+    pushV(midX, y + h + tailLen)
+    pushV(midX - tailHalf, y + h)
+  }
+  pushV(x + cr, y + h, 0, 0, -k, 0)
+  pushV(x, y + h - cr, 0, k, 0, 0)
+  if (tailSide === 'left') {
+    pushV(x, midY + tailHalf)
+    pushV(x - tailLen, midY)
+    pushV(x, midY - tailHalf)
+  }
+  pushV(x, y + cr, 0, 0, 0, -k)
+
+  return { kind: 'bezier', path: { vertices, inTangents, outTangents, closed: true } }
+}
+
+function buildLogoTileShapeItem(
+  x: number,
+  y: number,
+  size: number,
+  tile: 'circle' | 'rounded' | 'square',
+): AeShapeItem {
+  if (tile === 'circle') {
+    return { kind: 'ellipse', width: round2(size), height: round2(size), position: [round2(x + size / 2), round2(y + size / 2)] }
+  }
+  const r = tile === 'rounded' ? Math.min(size * 0.25, size / 4) : size * (2 / 48)
+  return {
+    kind: 'rect',
+    width: round2(size),
+    height: round2(size),
+    roundness: round2(r),
+    position: [round2(x + size / 2), round2(y + size / 2)],
+  }
+}
+
+function buildPhotoOrPlaceholderLayers(opts: {
+  photo: MarkerPhoto | null
+  frameX: number
+  frameY: number
+  frameW: number
+  frameH: number
+  fit: 'cover' | 'contain'
+  clipName: string
+  clipShapes: AeShapeItem[]
+  placeholderBgShape?: AeShapeItem
+  allocAssetFile: (role: string, dataUrl: string) => string
+}): AeOverlayChildLayer[] {
+  if (opts.photo && isSupportedImageDataUrl(opts.photo.src)) {
+    const file = opts.allocAssetFile(opts.fit === 'contain' ? 'logo' : 'photo', opts.photo.src)
+    const footage: AeOverlayFootageLayer = {
+      kind: 'footage',
+      name: opts.fit === 'contain' ? 'Logo' : 'Photo',
+      file,
+      opacity: 1,
+      fitBox: {
+        frameX: round2(opts.frameX),
+        frameY: round2(opts.frameY),
+        frameW: round2(opts.frameW),
+        frameH: round2(opts.frameH),
+        fit: opts.fit,
+        zoom: Math.max(1, opts.photo.zoom),
+        panX: Math.max(-1, Math.min(1, opts.photo.x)),
+        panY: Math.max(-1, Math.min(1, opts.photo.y)),
+      },
+      clipMask: {
+        name: opts.clipName,
+        shapes: opts.clipShapes,
+      },
+    }
+    return [footage]
+  }
+
+  const { rgb, alpha } = parseColorWithAlpha('#94a3b8')
+  const bgShape: AeShapeItem = opts.placeholderBgShape ?? opts.clipShapes[0]
+  const iconSize = Math.max(12, Math.min(opts.frameW, opts.frameH) * 0.45)
+  return [
+    {
+      kind: 'shape',
+      name: 'Placeholder',
+      position: [0, 0],
+      opacity: 1,
+      groups: [{
+        name: 'Placeholder',
+        shapes: [bgShape],
+        fill: { color: rgb, opacity: alpha },
+      }],
+    },
+    buildIconVectorLayer(
+      'Placeholder Icon',
+      'info',
+      opts.frameX + opts.frameW / 2,
+      opts.frameY + opts.frameH / 2,
+      iconSize,
+      '#ffffff',
+    ),
+  ]
+}
+
 function buildDesignedMarkerPrecomp(
   drawing: PinDrawing,
   name: string,
@@ -772,6 +974,8 @@ function buildDesignedMarkerPrecomp(
   pos: Pt,
   drawingScale: number,
   stopText: string | undefined,
+  allocAssetFile: (role: string, dataUrl: string) => string,
+  renderEmojiPng: (emoji: string, sizePx: number) => string | null,
 ): AeOverlayPrecompLayer | null {
   const marker = drawing.style.marker
   if (!marker || marker.design === 'spotlight') return null
@@ -1323,9 +1527,460 @@ function buildDesignedMarkerPrecomp(
       break
     }
 
-    default:
-      // Implemented in Task 5.
-      return null
+    case 'flag': {
+      const padLeft = 10 * sizeScalePx
+      const padRight = 12 * sizeScalePx
+      const padY = 6 * sizeScalePx
+      const notch = marker.flagShape === 'swallowtail' ? 9 * sizeScalePx : 0
+      const poleW = 2.5 * sizeScalePx
+      const baseRx = 7 * sizeScalePx
+      const baseRy = 3 * sizeScalePx
+      const lbl = measureLogicalLabel(drawing.label, marker.text, false)
+      const textW = lbl.width * sizeScalePx
+      const bannerH = Math.max(24 * sizeScalePx, marker.text.size * 1.25 * sizeScalePx + padY * 2)
+      const bannerW = Math.max(32 * sizeScalePx, textW + padLeft + padRight) + notch
+      const poleH = Math.max(bannerH + 6 * sizeScalePx, marker.poleHeight * sizeScalePx)
+      const poleTop = ay - poleH
+      const bx = ax + poleW / 2
+      const by = poleTop + 1 * sizeScalePx
+      const ds = markerShadowToDropShadow({ on: true, color: '#00000059', blur: 5, offsetY: 2 }, sizeScalePx)
+
+      layers.push({
+        kind: 'shape',
+        name: 'Ground Shadow',
+        position: [ax, ay],
+        opacity: 0.45,
+        groups: [{
+          name: 'Shadow',
+          shapes: [{ kind: 'ellipse', width: round2(baseRx * 2), height: round2(baseRy * 2) }],
+          fill: { color: [0, 0, 0], opacity: 1 },
+        }],
+      })
+
+      const bannerVerts: Pt[] = marker.flagShape === 'swallowtail'
+        ? [
+            [round2(bx), round2(by)],
+            [round2(bx + bannerW), round2(by)],
+            [round2(bx + bannerW - notch), round2(by + bannerH / 2)],
+            [round2(bx + bannerW), round2(by + bannerH)],
+            [round2(bx), round2(by + bannerH)],
+          ]
+        : [
+            [round2(bx), round2(by)],
+            [round2(bx + bannerW), round2(by)],
+            [round2(bx + bannerW), round2(by + bannerH)],
+            [round2(bx), round2(by + bannerH)],
+          ]
+      layers.push({
+        kind: 'shape',
+        name: 'Banner',
+        position: [0, 0],
+        opacity: 1,
+        groups: [{
+          name: 'Banner',
+          shapes: [{
+            kind: 'bezier',
+            path: {
+              vertices: bannerVerts,
+              inTangents: bannerVerts.map(() => [0, 0]),
+              outTangents: bannerVerts.map(() => [0, 0]),
+              closed: true,
+            },
+          }],
+          fill: { color: styleRgb, opacity: styleAlpha },
+        }],
+        ...(ds && { effects: { dropShadow: ds } }),
+      })
+
+      layers.push({
+        kind: 'shape',
+        name: 'Pole',
+        position: [0, 0],
+        opacity: 1,
+        groups: [{
+          name: 'Pole',
+          shapes: [{
+            kind: 'bezier',
+            path: {
+              vertices: [[ax, round2(poleTop)], [ax, ay]],
+              inTangents: [[0, 0], [0, 0]],
+              outTangents: [[0, 0], [0, 0]],
+              closed: false,
+            },
+          }],
+          trim: { start: 0, end: 100, offset: 0 },
+          strokes: [{ name: 'Pole', color: [1, 1, 1], width: round2(poleW), lineCap: 'round', lineJoin: 'round' }],
+        }],
+      })
+
+      if (lbl.text) {
+        layers.push(buildMarkerTextLayer('Label', lbl.text, bx + padLeft, by + bannerH / 2, marker.text, sizeScalePx, {
+          justify: 'left',
+          anchorAlign: 'left-middle',
+        }))
+      }
+      break
+    }
+
+    case 'photoCircle': {
+      const r = 32 * sizeScalePx
+      const ringW = marker.ringWidth * sizeScalePx
+      const outerR = r + ringW / 2
+      const ds = markerShadowToDropShadow(marker.shadow, sizeScalePx)
+      const baseCol = parseColorWithAlpha('#1e293b')
+
+      layers.push({
+        kind: 'shape',
+        name: 'Base',
+        position: [ax, ay],
+        opacity: 1,
+        groups: [{
+          name: 'Base',
+          shapes: [{ kind: 'ellipse', width: round2(r * 2), height: round2(r * 2) }],
+          fill: { color: baseCol.rgb, opacity: baseCol.alpha },
+        }],
+        ...(ds && { effects: { dropShadow: ds } }),
+      })
+
+      layers.push(...buildPhotoOrPlaceholderLayers({
+        photo: marker.photo,
+        frameX: ax - r,
+        frameY: ay - r,
+        frameW: r * 2,
+        frameH: r * 2,
+        fit: 'cover',
+        clipName: 'Photo Clip',
+        clipShapes: [{ kind: 'ellipse', width: round2(r * 2), height: round2(r * 2), position: [ax, ay] }],
+        allocAssetFile,
+      }))
+
+      if (ringW > 0) {
+        layers.push({
+          kind: 'shape',
+          name: 'Ring',
+          position: [ax, ay],
+          opacity: 1,
+          groups: [{
+            name: 'Ring',
+            shapes: [{ kind: 'ellipse', width: round2(r * 2), height: round2(r * 2) }],
+            strokes: [{ name: 'Ring', color: styleRgb, width: round2(ringW), opacity: styleAlpha }],
+          }],
+        })
+      }
+
+      const lbl = measureLogicalLabel(drawing.label, marker.text)
+      if (lbl.text) {
+        const lblShadow: AeDropShadowEffect = {
+          color: [0, 0, 0],
+          opacity: 0.85,
+          direction: 180,
+          distance: round2(1 * sizeScalePx),
+          blur: round2(4 * sizeScalePx),
+        }
+        if (marker.labelSide === 'right') {
+          layers.push(buildMarkerTextLayer('Label', lbl.text, ax + outerR + 10 * sizeScalePx, ay, marker.text, sizeScalePx, {
+            justify: 'left',
+            anchorAlign: 'left-middle',
+            dropShadow: lblShadow,
+          }))
+        } else {
+          layers.push(buildMarkerTextLayer('Label', lbl.text, ax, ay + outerR + 6 * sizeScalePx, marker.text, sizeScalePx, {
+            justify: 'center',
+            anchorAlign: 'center-top',
+            dropShadow: lblShadow,
+          }))
+        }
+      }
+      break
+    }
+
+    case 'photoPin': {
+      const headR = 26 * sizeScalePx
+      const innerR = 21 * sizeScalePx
+      const tipDist = 42 * sizeScalePx
+      const headY = ay - tipDist
+      const groundRx = 10 * sizeScalePx
+      const groundRy = 4 * sizeScalePx
+      const ds = markerShadowToDropShadow({ on: true, color: '#00000066', blur: 8, offsetY: 3 }, sizeScalePx)
+
+      if (marker.groundShadow) {
+        layers.push({
+          kind: 'shape',
+          name: 'Ground Shadow',
+          position: [ax, round2(ay + 1 * sizeScalePx)],
+          opacity: 0.45,
+          groups: [{
+            name: 'Shadow',
+            shapes: [{ kind: 'ellipse', width: round2(groundRx * 2), height: round2(groundRy * 2) }],
+            fill: { color: [0, 0, 0], opacity: 1 },
+          }],
+        })
+      }
+
+      layers.push({
+        kind: 'shape',
+        name: 'Teardrop',
+        position: [0, 0],
+        opacity: 1,
+        groups: [{
+          name: 'Teardrop',
+          shapes: [{ kind: 'bezier', path: buildTeardropBezierPath(ax, headY, ay, headR) }],
+          fill: { color: styleRgb, opacity: styleAlpha },
+        }],
+        ...(ds && { effects: { dropShadow: ds } }),
+      })
+
+      if (marker.photo !== null) {
+        layers.push(...buildPhotoOrPlaceholderLayers({
+          photo: marker.photo,
+          frameX: ax - innerR,
+          frameY: headY - innerR,
+          frameW: innerR * 2,
+          frameH: innerR * 2,
+          fit: 'cover',
+          clipName: 'Photo Clip',
+          clipShapes: [{ kind: 'ellipse', width: round2(innerR * 2), height: round2(innerR * 2), position: [ax, round2(headY)] }],
+          allocAssetFile,
+        }))
+      } else if (marker.icon !== null) {
+        layers.push({
+          kind: 'shape',
+          name: 'Icon Backing',
+          position: [ax, round2(headY)],
+          opacity: 1,
+          groups: [{
+            name: 'Backing',
+            shapes: [{ kind: 'ellipse', width: round2(innerR * 2), height: round2(innerR * 2) }],
+            fill: { color: [0, 0, 0], opacity: 0.18 },
+          }],
+        })
+        layers.push(buildIconVectorLayer('Icon', marker.icon, ax, headY, 22 * sizeScalePx, '#ffffff'))
+      } else {
+        layers.push(...buildPhotoOrPlaceholderLayers({
+          photo: null,
+          frameX: ax - innerR,
+          frameY: headY - innerR,
+          frameW: innerR * 2,
+          frameH: innerR * 2,
+          fit: 'cover',
+          clipName: 'Placeholder Clip',
+          clipShapes: [{ kind: 'ellipse', width: round2(innerR * 2), height: round2(innerR * 2), position: [ax, round2(headY)] }],
+          allocAssetFile,
+        }))
+      }
+
+      const lbl = measureLogicalLabel(drawing.label, marker.text)
+      if (lbl.text) {
+        const labelY = ay + 6 * sizeScalePx + (marker.groundShadow ? groundRy : 0)
+        layers.push(buildMarkerTextLayer('Label', lbl.text, ax, labelY, marker.text, sizeScalePx, {
+          justify: 'center',
+          anchorAlign: 'center-top',
+          dropShadow: { color: [0, 0, 0], opacity: 0.85, direction: 180, distance: round2(1 * sizeScalePx), blur: round2(4 * sizeScalePx) },
+        }))
+      }
+      break
+    }
+
+    case 'infoCard': {
+      const pad = 10 * sizeScalePx
+      const radius = 12 * sizeScalePx
+      const thumbSize = 46 * sizeScalePx
+      const thumbRadius = 8 * sizeScalePx
+      const thumbGap = 10 * sizeScalePx
+      const lineGap = 3 * sizeScalePx
+      const tailLen = 9 * sizeScalePx
+      const tailHalf = 8 * sizeScalePx
+      const dotR = 5 * sizeScalePx
+      const dotGap = 4 * sizeScalePx
+      const titleObj = measureLogicalLabel(drawing.label, marker.text)
+      const detailObj = measureLogicalLabel(marker.detail, marker.subtext)
+      const hasThumb = marker.photo !== null
+      const textColW = Math.max(titleObj.width, detailObj.width) * sizeScalePx
+      const titleH = titleObj.height * sizeScalePx
+      const detailH = detailObj.height * sizeScalePx
+      const textColH = titleH + (titleObj.text && detailObj.text ? lineGap : 0) + detailH
+      const innerW = (hasThumb ? thumbSize + (textColW > 0 ? thumbGap : 0) : 0) + textColW
+      const innerH = Math.max(hasThumb ? thumbSize : 0, textColH, 24 * sizeScalePx)
+      const cardW = Math.max(64 * sizeScalePx, innerW + pad * 2)
+      const cardH = Math.max(40 * sizeScalePx, innerH + pad * 2)
+      const tailOffset = tailLen + dotGap + dotR
+
+      let cx = ax - cardW / 2
+      let cy = ay - cardH / 2
+      if (marker.tailSide === 'bottom') cy = ay - tailOffset - cardH
+      else if (marker.tailSide === 'top') cy = ay + tailOffset
+      else if (marker.tailSide === 'left') cx = ax + tailOffset
+      else cx = ax - tailOffset - cardW
+
+      const bgCol = parseColorWithAlpha(marker.theme === 'dark' ? '#0f172a' : '#ffffff')
+      const dotBorderCol = parseColorWithAlpha(marker.theme === 'dark' ? '#ffffff' : INFO_CARD_THEME_COLORS.light.text)
+      const ds = markerShadowToDropShadow({ on: true, color: '#00000066', blur: 12, offsetY: 4 }, sizeScalePx)
+
+      layers.push({
+        kind: 'shape',
+        name: 'Card',
+        position: [0, 0],
+        opacity: 1,
+        groups: [{
+          name: 'Card',
+          shapes: [buildCardBubbleShape(cx, cy, cardW, cardH, radius, marker.tailSide, tailLen, tailHalf)],
+          strokes: [{ name: 'Accent Border', color: styleRgb, width: round2(1.5 * sizeScalePx), opacity: styleAlpha }],
+          fill: { color: bgCol.rgb, opacity: bgCol.alpha },
+        }],
+        ...(ds && { effects: { dropShadow: ds } }),
+      })
+
+      layers.push({
+        kind: 'shape',
+        name: 'Anchor Dot',
+        position: [ax, ay],
+        opacity: 1,
+        groups: [{
+          name: 'Dot',
+          shapes: [{ kind: 'ellipse', width: round2(dotR * 2), height: round2(dotR * 2) }],
+          strokes: [{ name: 'Border', color: dotBorderCol.rgb, width: round2(2 * sizeScalePx), opacity: dotBorderCol.alpha }],
+          fill: { color: styleRgb, opacity: styleAlpha },
+        }],
+      })
+
+      let textX = cx + pad
+      if (hasThumb) {
+        const thumbX = cx + pad
+        const thumbY = cy + (cardH - thumbSize) / 2
+        layers.push(...buildPhotoOrPlaceholderLayers({
+          photo: marker.photo,
+          frameX: thumbX,
+          frameY: thumbY,
+          frameW: thumbSize,
+          frameH: thumbSize,
+          fit: 'cover',
+          clipName: 'Thumb Clip',
+          clipShapes: [{
+            kind: 'rect',
+            width: round2(thumbSize),
+            height: round2(thumbSize),
+            roundness: round2(thumbRadius),
+            position: [round2(thumbX + thumbSize / 2), round2(thumbY + thumbSize / 2)],
+          }],
+          allocAssetFile,
+        }))
+        textX += thumbSize + thumbGap
+      }
+
+      if (titleObj.text && detailObj.text) {
+        const topY = cy + (cardH - (titleH + lineGap + detailH)) / 2
+        layers.push(buildMarkerTextLayer('Title', titleObj.text, textX, topY + titleH / 2, marker.text, sizeScalePx, {
+          justify: 'left',
+          anchorAlign: 'left-middle',
+        }))
+        layers.push(buildMarkerTextLayer('Detail', detailObj.text, textX, topY + titleH + lineGap + detailH / 2, marker.subtext, sizeScalePx, {
+          justify: 'left',
+          anchorAlign: 'left-middle',
+        }))
+      } else if (titleObj.text) {
+        layers.push(buildMarkerTextLayer('Title', titleObj.text, textX, cy + cardH / 2, marker.text, sizeScalePx, {
+          justify: 'left',
+          anchorAlign: 'left-middle',
+        }))
+      } else if (detailObj.text) {
+        layers.push(buildMarkerTextLayer('Detail', detailObj.text, textX, cy + cardH / 2, marker.subtext, sizeScalePx, {
+          justify: 'left',
+          anchorAlign: 'left-middle',
+        }))
+      }
+      break
+    }
+
+    case 'logoBadge': {
+      const tileSize = 48 * sizeScalePx
+      const inset = 4 * sizeScalePx
+      const tailHalf = 7 * sizeScalePx
+      const tailH = 8 * sizeScalePx
+      const tileX = ax - tileSize / 2
+      const tileY = marker.tail ? ay - tailH - tileSize : ay - tileSize / 2
+      const cy = tileY + tileSize / 2
+      const ds = markerShadowToDropShadow({ on: true, color: '#00000066', blur: 8, offsetY: 3 }, sizeScalePx)
+
+      if (marker.tail) {
+        const tailVerts: Pt[] = [
+          [round2(ax - tailHalf), round2(tileY + tileSize - 2 * sizeScalePx)],
+          [ax, round2(tileY + tileSize + tailH)],
+          [round2(ax + tailHalf), round2(tileY + tileSize - 2 * sizeScalePx)],
+        ]
+        layers.push({
+          kind: 'shape',
+          name: 'Tail',
+          position: [0, 0],
+          opacity: 1,
+          groups: [{
+            name: 'Tail',
+            shapes: [{
+              kind: 'bezier',
+              path: {
+                vertices: tailVerts,
+                inTangents: tailVerts.map(() => [0, 0]),
+                outTangents: tailVerts.map(() => [0, 0]),
+                closed: true,
+              },
+            }],
+            fill: { color: styleRgb, opacity: styleAlpha },
+          }],
+        })
+      }
+
+      layers.push({
+        kind: 'shape',
+        name: 'Tile',
+        position: [0, 0],
+        opacity: 1,
+        groups: [{
+          name: 'Tile',
+          shapes: [buildLogoTileShapeItem(tileX, tileY, tileSize, marker.tile)],
+          fill: { color: styleRgb, opacity: styleAlpha },
+        }],
+        ...(ds && { effects: { dropShadow: ds } }),
+      })
+
+      if (marker.image !== null) {
+        const innerSize = tileSize - inset * 2
+        const ix = tileX + inset
+        const iy = tileY + inset
+        layers.push(...buildPhotoOrPlaceholderLayers({
+          photo: marker.image,
+          frameX: ix,
+          frameY: iy,
+          frameW: innerSize,
+          frameH: innerSize,
+          fit: 'contain',
+          clipName: 'Logo Clip',
+          clipShapes: [buildLogoTileShapeItem(ix, iy, innerSize, marker.tile)],
+          allocAssetFile,
+        }))
+      } else if (marker.emoji) {
+        const emojiBox = Math.max(24, Math.round(36 * sizeScalePx))
+        const emojiUrl = renderEmojiPng(marker.emoji, emojiBox)
+        if (emojiUrl && isSupportedImageDataUrl(emojiUrl)) {
+          const file = allocAssetFile('emoji', emojiUrl)
+          layers.push({
+            kind: 'footage',
+            name: 'Emoji',
+            file,
+            opacity: 1,
+            fitBox: {
+              frameX: round2(ax - 18 * sizeScalePx),
+              frameY: round2(cy - 18 * sizeScalePx),
+              frameW: round2(36 * sizeScalePx),
+              frameH: round2(36 * sizeScalePx),
+              fit: 'contain',
+              zoom: 1,
+              panX: 0,
+              panY: 0,
+            },
+          })
+        }
+      }
+      break
+    }
   }
 
   return {
@@ -1343,12 +1998,14 @@ function buildDesignedMarkerPrecomp(
 
 export function buildAeOverlays(opts: AeOverlayBuildOptions): AeOverlayBuildResult {
   const { drawings, bounds, plan, drawingScale } = opts
+  const renderEmojiPng = opts.renderEmojiPng ?? defaultRenderEmojiPng
   const toCompPx = makeToCompPx(bounds, plan.zoom)
   const stops = stopTexts(drawings)
   const overlays: AeOverlayItem[] = []
   const markerAssets: AeMarkerAsset[] = []
   const markerNulls: AeNullMarker[] = []
   const usedCompNames = new Set<string>()
+  const usedAssetFiles = new Set<string>()
 
   const allocCompName = (baseName: string): string => {
     const base = `Marker \u2013 ${baseName}`
@@ -1356,6 +2013,20 @@ export function buildAeOverlays(opts: AeOverlayBuildOptions): AeOverlayBuildResu
     for (let n = 2; usedCompNames.has(cand); n++) cand = `${base} (${n})`
     usedCompNames.add(cand)
     return cand
+  }
+
+  const makeAssetAllocator = (drawingId: string) => {
+    const slug = drawingId.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'marker'
+    return (role: string, dataUrl: string): string => {
+      const safeRole = role.replace(/[^a-zA-Z0-9_-]+/g, '-') || 'asset'
+      let file = `images/markers/${slug}-${safeRole}.png`
+      for (let n = 2; usedAssetFiles.has(file.toLowerCase()); n++) {
+        file = `images/markers/${slug}-${safeRole}-${n}.png`
+      }
+      usedAssetFiles.add(file.toLowerCase())
+      markerAssets.push({ file, dataUrl })
+      return file
+    }
   }
 
   // Drawings list is top-first; push bottom -> top so index 0 ends topmost in AE.
@@ -1540,6 +2211,8 @@ export function buildAeOverlays(opts: AeOverlayBuildOptions): AeOverlayBuildResu
             pos,
             drawingScale,
             stops.get(drawing.id),
+            makeAssetAllocator(drawing.id),
+            renderEmojiPng,
           )
           if (precomp) overlays.push(precomp)
         }
