@@ -204,6 +204,32 @@ describe('preview zoom export rendering', () => {
     }
   })
 
+  it('supports queryChunk with unmasked style and passes mask overrides on renderChunk', async () => {
+    const plan = planChunks({ west: 0, east: 1, south: 0, north: 1 }, 2048)
+    const chunk = plan.chunks[0]
+    const drawImage = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AQ==')
+    const renderer = new ChunkRenderer({ chunkPx: plan.chunkPx, pixelRatio: 2 })
+    try {
+      await renderer.renderChunk(
+        plan,
+        chunk,
+        { type: 'geometry', groupId: 'road' },
+        { road: { fill: ['bg'], casing: [], labels: [] } },
+        style,
+        undefined,
+        { excludeLayerIds: new Set(['bg']) },
+      )
+      const queried = await renderer.queryChunk(plan, chunk, style)
+      expect(queried).toBe(maps[0])
+      expect(maps[0].setStyle).toHaveBeenCalledTimes(2)
+      expect(maps[0].jumpTo).toHaveBeenCalledTimes(2)
+    } finally {
+      renderer.destroy()
+    }
+  })
+
   it.each(['load', 'idle'])('recreates the export map and retries a single %s timeout', async (event) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     let dropped = false
