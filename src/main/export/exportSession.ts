@@ -1,6 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import sharp from 'sharp'
+import { AE_BUILD_SCRIPT } from './aeBuildScript'
+import { allocateAeFolder, findAfterEffects, runInAfterEffects, writeAeProject } from './afterEffects'
+import type { AeExportPayload, AeImageLayer, AeInfo, AeResult } from './aeTypes'
 import { renderAttributionPng } from './attribution'
 import { compositeChunks, hasVisibleChunkPixels, type CompositorChunk } from './compositor'
 import { assemblePsd, type PsdLayer } from './psd'
@@ -8,7 +11,7 @@ import { writeLargePsd } from './largePsd'
 
 export interface ExportJobSpec {
   mode: 'flat' | 'layered'
-  container: 'psd' | 'png-folder'
+  container: 'psd' | 'png-folder' | 'after-effects'
   cols: number
   rows: number
   chunkPx: number
@@ -17,7 +20,14 @@ export interface ExportJobSpec {
   outWidth: number
   outHeight: number
   /** name/folder: a drawing layer's own name and the folder it goes in (PSD group or PNG subfolder). */
-  groups: { id: string; label: string; embedAttribution?: boolean; name?: string; folder?: string }[]
+  groups: {
+    id: string
+    label: string
+    embedAttribution?: boolean
+    name?: string
+    folder?: string
+    stackRole?: 'geometry' | 'labels'
+  }[]
   outPath: string
   attribution: string | null
 }
@@ -25,8 +35,16 @@ export interface ExportJobSpec {
 export type ExportProgress =
   | { stage: 'compositing'; group: string; done: number; total: number }
   | { stage: 'assembling' }
-  | { stage: 'done'; path: string }
+  | { stage: 'building-ae' }
+  | { stage: 'done'; path: string; aeResult?: AeResult }
   | { stage: 'error'; message: string }
+
+export interface AeSessionDeps {
+  findAfterEffects?: () => Promise<AeInfo>
+  allocateAeFolder?: typeof allocateAeFolder
+  writeAeProject?: typeof writeAeProject
+  runInAfterEffects?: typeof runInAfterEffects
+}
 
 const FLAT_GROUP = 'Flat'
 const PSD_MEMORY_BUDGET = 512 * 1024 ** 2
@@ -46,20 +64,28 @@ function slugify(label: string): string {
 export class ExportSession {
   private readonly spec: ExportJobSpec
   private readonly onProgress: (p: ExportProgress) => void
+  private readonly aeDeps: AeSessionDeps
   private readonly buckets = new Map<string, CompositorChunk[]>()
   private readonly emptyCounts = new Map<string, number>()
   private readonly composited = new Map<string, Buffer | null>()
   private readonly inFlight = new Map<string, Promise<void>>()
   private readonly totalGroups: number
+  private aePayload: AeExportPayload | null = null
   private groupsDone = 0
   private cancelled = false
   private failureMessage: string | null = null
   private finished = false
 
-  constructor(spec: ExportJobSpec, onProgress: (p: ExportProgress) => void) {
+  constructor(spec: ExportJobSpec, onProgress: (p: ExportProgress) => void, aeDeps: AeSessionDeps = {}) {
     this.spec = spec
     this.onProgress = onProgress
+    this.aeDeps = aeDeps
     this.totalGroups = spec.mode === 'flat' ? 1 : spec.groups.length
+  }
+
+  setAeData(payload: AeExportPayload): void {
+    this.assertUsable()
+    this.aePayload = payload
   }
 
   async addChunk(groupLabel: string, chunk: CompositorChunk): Promise<void> {
@@ -95,7 +121,7 @@ export class ExportSession {
   private async compositeGroup(key: string, bucket: CompositorChunk[]): Promise<void> {
     try {
       const { mode, container, cols, rows, chunkPx, outWidth, outHeight } = this.spec
-      const empty = mode === 'layered' && container === 'png-folder' &&
+      const empty = mode === 'layered' && (container === 'png-folder' || container === 'after-effects') &&
         !(await hasVisibleChunkPixels(bucket, chunkPx, outWidth, outHeight))
       if (this.cancelled) return
       const png = empty ? null : await compositeChunks(bucket, cols, rows, chunkPx, outWidth, outHeight)
@@ -185,6 +211,11 @@ export class ExportSession {
       return
     }
 
+    if (this.spec.container === 'after-effects') {
+      await this.finishAfterEffects()
+      return
+    }
+
     const visibleGroups = this.spec.groups.filter((group) => this.composited.get(group.label) !== null)
     if (visibleGroups.length === 0) {
       const message = 'No visible layers in the selected area.'
@@ -220,6 +251,70 @@ export class ExportSession {
     }
     this.finished = true
     this.onProgress({ stage: 'done', path: this.spec.outPath })
+  }
+
+  private async finishAfterEffects(): Promise<void> {
+    if (!this.aePayload) {
+      this.fail('Missing After Effects export data')
+      throw new Error(this.failureMessage!)
+    }
+    const visibleGroups = this.spec.groups.filter((group) => this.composited.get(group.label) !== null)
+    const hasAeContent =
+      visibleGroups.length > 0 ||
+      this.aePayload.vectors.length > 0 ||
+      this.aePayload.texts.length > 0 ||
+      this.aePayload.overlays.length > 0
+    if (!hasAeContent) {
+      const message = 'No visible layers in the selected area.'
+      this.fail(message)
+      throw new Error(message)
+    }
+
+    const alloc = this.aeDeps.allocateAeFolder ?? allocateAeFolder
+    const detect = this.aeDeps.findAfterEffects ?? findAfterEffects
+    const writeProj = this.aeDeps.writeAeProject ?? writeAeProject
+    const runAe = this.aeDeps.runInAfterEffects ?? runInAfterEffects
+
+    const { folderPath, projectName } = await alloc(this.spec.outPath)
+    const imagesDir = join(folderPath, 'images')
+    await mkdir(imagesDir, { recursive: true })
+
+    const imageLayers: AeImageLayer[] = []
+    for (let i = 0; i < visibleGroups.length; i++) {
+      const group = visibleGroups[i]
+      const png = this.composited.get(group.label)!
+      const num = String(i + 1).padStart(2, '0')
+      const safeName = group.label.trim().replace(/[<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ') || 'Layer'
+      const fileName = `${num} ${safeName}.png`
+      await writeFile(join(imagesDir, fileName), png)
+      const stackRole: 'geometry' | 'labels' =
+        group.stackRole ?? (group.label.endsWith(' labels') ? 'labels' : 'geometry')
+      imageLayers.push({
+        name: group.label,
+        file: `images/${fileName}`,
+        stackGroup: group.id,
+        stackRole,
+      })
+    }
+
+    const payload: AeExportPayload = {
+      ...this.aePayload,
+      name: projectName,
+      images: imageLayers,
+    }
+
+    const { scriptPath } = await writeProj(folderPath, payload, AE_BUILD_SCRIPT)
+    const aeInfo = await detect()
+    let aeResult: AeResult
+    if (!aeInfo.found || !aeInfo.exePath) {
+      aeResult = { status: 'not-found', folderPath }
+    } else {
+      this.onProgress({ stage: 'building-ae' })
+      aeResult = await runAe(aeInfo.exePath, folderPath, scriptPath)
+    }
+
+    this.finished = true
+    this.onProgress({ stage: 'done', path: folderPath, aeResult })
   }
 
   private async compositeAttribution(png: Buffer, text: string): Promise<Buffer> {

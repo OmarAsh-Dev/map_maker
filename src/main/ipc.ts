@@ -1,15 +1,18 @@
 import { dialog, ipcMain } from 'electron'
+import { findAfterEffects } from './export/afterEffects'
+import type { AeExportPayload, AeInfo } from './export/aeTypes'
 import { ExportSession, type ExportJobSpec } from './export/exportSession'
 import { validateExportSpec } from './export/validateSpec'
 
 let activeSession: ExportSession | null = null
 let finishingExports = 0
+let cachedAeInfo: Promise<AeInfo> | null = null
 
 export function isMapExportActive(): boolean {
   return activeSession !== null || finishingExports > 0
 }
 
-export type ExportPathKind = 'psd' | 'png-folder' | 'png'
+export type ExportPathKind = 'psd' | 'png-folder' | 'png' | 'after-effects'
 
 export function registerExportIpc(): void {
   ipcMain.handle('export:begin', (event, spec: ExportJobSpec) => {
@@ -54,6 +57,17 @@ export function registerExportIpc(): void {
     void session.addEmptyChunk(groupLabel, col, row).catch(() => {})
   })
 
+  ipcMain.handle('ae:detect', () => {
+    if (!cachedAeInfo) cachedAeInfo = findAfterEffects()
+    return cachedAeInfo
+  })
+
+  ipcMain.handle('export:set-ae-data', (_event, payload: AeExportPayload) => {
+    const session = activeSession
+    if (!session) throw new Error('No active export session')
+    session.setAeData(payload)
+  })
+
   ipcMain.handle('export:finish', async () => {
     const session = activeSession
     if (!session) throw new Error('No active export session')
@@ -83,7 +97,9 @@ export function registerExportIpc(): void {
       filters:
         kind === 'psd'
           ? [{ name: 'Photoshop PSD', extensions: ['psd'] }]
-          : [{ name: 'PNG Image', extensions: ['png'] }],
+          : kind === 'after-effects'
+            ? [{ name: 'After Effects Project', extensions: ['aep'] }]
+            : [{ name: 'PNG Image', extensions: ['png'] }],
     })
     return result.canceled || !result.filePath ? null : result.filePath
   })

@@ -1,5 +1,6 @@
 import type { Map as MaplibreMap } from 'maplibre-gl'
 import { create } from 'zustand'
+import type { ExportProgress } from '../../../main/export/exportSession'
 import { MAX_EXPORT_PX, adjustBoundsToRatio } from '../lib/chunkPlan'
 import type { CropBounds } from '../lib/chunkPlan'
 import { ASPECT_RATIO_PRESETS } from '../lib/mapSettings'
@@ -43,17 +44,15 @@ export function effectiveCropZoom(
 export type ExportStatus =
   | 'idle'
   | 'rendering'
+  | 'collecting'
   | 'compositing'
   | 'assembling'
+  | 'building-ae'
   | 'done'
   | 'cancelled'
   | 'error'
 
-export type ExportMainProgress =
-  | { stage: 'compositing'; group: string; done: number; total: number }
-  | { stage: 'assembling' }
-  | { stage: 'done'; path: string }
-  | { stage: 'error'; message: string }
+export type ExportMainProgress = ExportProgress
 
 export interface ExportState {
   mapInstance: MaplibreMap | null
@@ -176,6 +175,10 @@ export const useExportStore = create<ExportState>()((set, get) => ({
     }
     if (progress.stage === 'assembling') {
       set({ status: 'assembling' })
+      return
+    }
+    if (progress.stage === 'building-ae') {
+      set({ status: 'building-ae' })
       return
     }
     if (progress.stage === 'done') {

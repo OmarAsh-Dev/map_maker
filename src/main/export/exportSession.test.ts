@@ -5,6 +5,7 @@ import { readPsd } from 'ag-psd'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CompositorChunk } from './compositor'
+import type { AeExportPayload, AeResult } from './aeTypes'
 import { ExportSession, type ExportJobSpec, type ExportProgress } from './exportSession'
 
 let dir: string
@@ -565,5 +566,122 @@ describe('ExportSession attribution', () => {
     await session.finish()
 
     await expect(stat(join(outPath, 'Attribution.png'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+})
+
+describe('ExportSession after-effects mode', () => {
+  function sampleAePayload(): AeExportPayload {
+    return {
+      name: 'Cairo',
+      projectMode: 'new',
+      mapComp: { width: 32, height: 32, fps: 30, duration: 10, bg: [0.95, 0.94, 0.9] },
+      mainComp: { width: 1920, height: 1080, fps: 30, duration: 10 },
+      attribution: '© OpenStreetMap contributors',
+      stackOrder: ['background', 'road'],
+      images: [],
+      controls: [],
+      vectors: [],
+      texts: [],
+      nulls: [],
+      overlays: [],
+    }
+  }
+
+  it('writes numbered images/<NN> <Layer>.png, skips empty passes, writes AE files and runs AE', async () => {
+    const outPath = join(dir, 'Cairo.aep')
+    const events: ExportProgress[] = []
+    let capturedPayload: AeExportPayload | null = null
+    const spec: ExportJobSpec = {
+      ...layeredSpec('png-folder', outPath),
+      container: 'after-effects',
+      groups: [
+        { id: 'background', label: 'Background', stackRole: 'geometry' },
+        { id: 'road', label: 'Road (other)', stackRole: 'geometry' },
+      ],
+      attribution: '© OpenStreetMap contributors',
+    }
+    const session = new ExportSession(spec, collector(events), {
+      findAfterEffects: async () => ({ found: true, exePath: 'C:/AE/AfterFX.exe', version: '2027' }),
+      runInAfterEffects: async (_exe, folderPath): Promise<AeResult> => ({
+        status: 'ok',
+        folderPath,
+        aepPath: join(folderPath, 'Cairo.aep'),
+        counts: { images: 1, vectors: 0, texts: 0, nulls: 0 },
+      }),
+      writeAeProject: async (folderPath, data) => {
+        capturedPayload = data
+        return { dataPath: join(folderPath, 'map-data.jsxinc'), scriptPath: join(folderPath, 'build.jsx') }
+      },
+    })
+    await session.addChunk('Background', { col: 0, row: 0, png: await solidPng(20, 40, 60, 32) })
+    await session.addChunk('Road (other)', { col: 0, row: 0, png: await sparsePng(32) })
+    session.setAeData(sampleAePayload())
+    await session.finish()
+
+    const folderPath = join(dir, 'Cairo (After Effects)')
+    expect(await readdir(join(folderPath, 'images'))).toEqual(['01 Background.png'])
+    expect(capturedPayload!.images).toEqual([
+      { name: 'Background', file: 'images/01 Background.png', stackGroup: 'background', stackRole: 'geometry' },
+    ])
+    expect(events.some((e) => e.stage === 'building-ae')).toBe(true)
+    expect(events.at(-1)).toMatchObject({
+      stage: 'done',
+      path: folderPath,
+      aeResult: { status: 'ok', folderPath, aepPath: join(folderPath, 'Cairo.aep') },
+    })
+  })
+
+  it('still writes folder, images, map-data.jsxinc and build.jsx when After Effects is not found', async () => {
+    const outPath = join(dir, 'Cairo.aep')
+    const events: ExportProgress[] = []
+    const spec: ExportJobSpec = {
+      ...layeredSpec('png-folder', outPath),
+      container: 'after-effects',
+      groups: [{ id: 'background', label: 'Background', stackRole: 'geometry' }],
+    }
+    const session = new ExportSession(spec, collector(events), {
+      findAfterEffects: async () => ({ found: false, exePath: null, version: null }),
+    })
+    await session.addChunk('Background', { col: 0, row: 0, png: await solidPng(10, 20, 30, 32) })
+    session.setAeData(sampleAePayload())
+    await session.finish()
+
+    const folderPath = join(dir, 'Cairo (After Effects)')
+    expect((await readdir(folderPath)).sort()).toEqual(['build.jsx', 'images', 'map-data.jsxinc'])
+    expect(events.at(-1)).toMatchObject({
+      stage: 'done',
+      path: folderPath,
+      aeResult: { status: 'not-found', folderPath },
+    })
+  })
+
+  it('succeeds with zero non-empty picture passes when vector layers exist', async () => {
+    const outPath = join(dir, 'VectorsOnly.aep')
+    const events: ExportProgress[] = []
+    const spec: ExportJobSpec = {
+      ...layeredSpec('png-folder', outPath),
+      container: 'after-effects',
+      groups: [],
+    }
+    const payload: AeExportPayload = {
+      ...sampleAePayload(),
+      vectors: [
+        {
+          name: 'Highway – Ring Road',
+          stackGroup: 'road',
+          level: 'surface',
+          opacity: 1,
+          labelColor: 1,
+          groups: [{ name: 'Ring Road', stretches: [{ k: 0, vertices: [[0, 0], [10, 10]] }] }],
+          strokes: [{ name: 'Road', color: [1, 0, 0], width: 4 }],
+        },
+      ],
+    }
+    const session = new ExportSession(spec, collector(events), {
+      findAfterEffects: async () => ({ found: false, exePath: null, version: null }),
+    })
+    session.setAeData(payload)
+    await session.finish()
+    expect(events.at(-1)).toMatchObject({ stage: 'done', aeResult: { status: 'not-found' } })
   })
 })

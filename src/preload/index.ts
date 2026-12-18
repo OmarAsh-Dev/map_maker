@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { AeExportPayload, AeInfo } from '../main/export/aeTypes'
 import type { ExportJobSpec, ExportProgress } from '../main/export/exportSession'
 import type { ImportedPreset } from '../main/presets'
 import type { MapArea } from '../main/mapArea'
@@ -9,7 +10,7 @@ export interface PresetMeta {
   mtime: number
 }
 
-export type ExportPathKind = 'psd' | 'png-folder' | 'png'
+export type ExportPathKind = 'psd' | 'png-folder' | 'png' | 'after-effects'
 
 export interface ChosenMarkerImage {
   name: string
@@ -53,6 +54,9 @@ const api = {
   sendEmptyChunk: (groupLabel: string, col: number, row: number): void => {
     ipcRenderer.send('export:empty-chunk', groupLabel, col, row)
   },
+  detectAfterEffects: (): Promise<AeInfo> => ipcRenderer.invoke('ae:detect'),
+  setAeData: (payload: AeExportPayload): Promise<void> =>
+    ipcRenderer.invoke('export:set-ae-data', payload),
   finishExport: (): Promise<void> => ipcRenderer.invoke('export:finish'),
   cancelExport: (): void => {
     ipcRenderer.send('export:cancel')

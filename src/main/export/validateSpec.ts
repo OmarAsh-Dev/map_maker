@@ -25,7 +25,7 @@ export function validateExportSpec(spec: unknown): void {
   }
   const s = spec as Record<string, unknown>
   assertUnion(s.mode, ['flat', 'layered'] as const, 'mode')
-  assertUnion(s.container, ['psd', 'png-folder'] as const, 'container')
+  assertUnion(s.container, ['psd', 'png-folder', 'after-effects'] as const, 'container')
   const cols = assertPositiveInt(s.cols, 'cols')
   const rows = assertPositiveInt(s.rows, 'rows')
   assertPositiveInt(s.chunkPx, 'chunkPx')
@@ -57,6 +57,9 @@ export function validateExportSpec(spec: unknown): void {
       if (g[key] !== undefined && (typeof g[key] !== 'string' || g[key].length === 0)) {
         throw new Error(`export spec: ${key} must be a non-empty string`)
       }
+    }
+    if (g.stackRole !== undefined && g.stackRole !== 'geometry' && g.stackRole !== 'labels') {
+      throw new Error(`export spec: stackRole must be geometry | labels, got ${String(g.stackRole)}`)
     }
   }
   if (typeof s.outPath !== 'string' || !isAbsolute(s.outPath)) {
