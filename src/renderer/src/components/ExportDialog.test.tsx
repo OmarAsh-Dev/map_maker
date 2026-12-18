@@ -247,6 +247,7 @@ describe('ExportDialog', () => {
       })
     })
     expect(screen.getByText(/may still be building in AE/i)).toBeInTheDocument()
+    expect(screen.getByText(/Allow Scripts to Write Files and Access Network/i)).toBeInTheDocument()
   })
 
   it('keeps attribution on unless the removal warning is accepted', async () => {

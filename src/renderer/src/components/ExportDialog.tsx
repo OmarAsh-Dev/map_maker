@@ -49,7 +49,7 @@ function formatAeOutcome(aeResult: AeResult, projectMode: 'new' | 'add'): string
     return `Cancelled in After Effects. Files saved in ${folder}.`
   }
   if (aeResult.status === 'timeout') {
-    return `After Effects did not reply within 3 minutes — the project may still be building in AE. Folder: ${folder}.`
+    return `After Effects did not reply within 3 minutes — the project may still be building in AE. Check that Edit → Preferences → Scripting & Expressions → "Allow Scripts to Write Files and Access Network" is enabled in AE. Folder: ${folder}.`
   }
   const reason = aeResult.status === 'error' && aeResult.message ? ` (${aeResult.message})` : ''
   return `Saved AE folder to ${folder}${reason}. Run build.jsx from After Effects (File → Scripts → Run Script File).`

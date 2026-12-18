@@ -94,7 +94,7 @@ interface MockComp {
 
 function runBuildScript(
   payload: AeExportPayload,
-  opts: { newProjectReturnsNull?: boolean; badFonts?: Set<string> } = {},
+  opts: { newProjectReturnsNull?: boolean; badFonts?: Set<string>; throwOnWrite?: boolean } = {},
 ) {
   const writtenFiles = new Map<string, string>()
   const folders: { name: string; parentFolder: unknown }[] = []
@@ -104,6 +104,7 @@ function runBuildScript(
   let savedPath: string | null = null
   let undoOpen = 0
   let undoClosed = 0
+  let openInViewerSawResult = false
 
   const makeLayer = (
     comp: MockComp,
@@ -221,6 +222,7 @@ function runBuildScript(
           },
           openInViewer() {
             comp.openedInViewer = true
+            openInViewerSawResult = writtenFiles.has('C:/out/Cairo (After Effects)/result.json')
           },
         }
         comps.push(comp)
@@ -256,12 +258,18 @@ function runBuildScript(
       this.parent = { fsName: idx >= 0 ? path.slice(0, idx) : '.' }
     }
     open(_mode: string) {
+      writtenFiles.set(this.fsName, '')
       return true
     }
     write(content: string) {
+      if (opts.throwOnWrite) throw new Error('Permission denied')
       writtenFiles.set(this.fsName, content)
     }
     close() {
+      return true
+    }
+    remove() {
+      writtenFiles.delete(this.fsName)
       return true
     }
   }
@@ -351,7 +359,18 @@ function runBuildScript(
 
   const resultRaw = writtenFiles.get('C:/out/Cairo (After Effects)/result.json')
   const result = resultRaw ? JSON.parse(resultRaw) : null
-  return { result, comps, folders, importedFiles, newProjectCalls, savedPath, undoOpen, undoClosed }
+  return {
+    result,
+    comps,
+    folders,
+    importedFiles,
+    newProjectCalls,
+    savedPath,
+    undoOpen,
+    undoClosed,
+    openInViewerSawResult,
+    writtenFiles,
+  }
 }
 
 function makePayload(projectMode: 'new' | 'add' = 'new'): AeExportPayload {
@@ -700,5 +719,14 @@ describe('AE_BUILD_SCRIPT', () => {
     expect(photoLayer.trackMatteLayer).toBe(matteLayer)
     expect(photoLayer.trackMatteType).toBe(5013)
     expect(run.importedFiles.some((f) => f.path.endsWith('images/markers/m1-photo.png'))).toBe(true)
+  })
+
+  it('writes result.json before opening the viewer and avoids orphaned empty files when write throws', () => {
+    const okRun = runBuildScript(makePayload('new'))
+    expect(okRun.openInViewerSawResult).toBe(true)
+
+    const permDeniedRun = runBuildScript(makePayload('new'), { throwOnWrite: true })
+    expect(permDeniedRun.result).toBeNull()
+    expect(permDeniedRun.writtenFiles.has('C:/out/Cairo (After Effects)/result.json')).toBe(false)
   })
 })
