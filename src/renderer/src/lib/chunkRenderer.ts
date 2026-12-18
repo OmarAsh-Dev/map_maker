@@ -3,7 +3,7 @@ import type { StyleSpecification } from 'maplibre-gl'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { applyPassMask } from './maskPasses'
-import type { PassKind } from './maskPasses'
+import type { PassKind, PassMaskOverrides } from './maskPasses'
 import type { Chunk, ChunkPlan } from './chunkPlan'
 import { lngLatToWorldPx, worldPxToLngLat } from './chunkPlan'
 import type { LayerMap } from './styleMap'
@@ -79,7 +79,12 @@ export class ChunkRenderer {
   private container: HTMLDivElement | null = null
   private map: MaplibreMap | null = null
   private creating: Promise<void> | null = null
-  private appliedStyle: { base: StyleSpecification; pass: string; layerMap?: LayerMap } | null = null
+  private appliedStyle: {
+    base: StyleSpecification
+    pass: string
+    layerMap?: LayerMap
+    overrides?: PassMaskOverrides
+  } | null = null
 
   constructor(opts: ChunkRendererOptions) {
     this.chunkPx = Math.max(1, Math.round(opts.chunkPx))
@@ -172,28 +177,47 @@ export class ChunkRenderer {
     pass: PassKind,
     layerMap: LayerMap,
     style: StyleSpecification,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    overrides?: PassMaskOverrides,
   ): Promise<ChunkImage> {
     await this.ensureStyle(style, signal)
     try {
-      return await this.renderReadyChunk(plan, chunk, pass, layerMap, style, signal)
+      return await this.renderReadyChunk(plan, chunk, pass, layerMap, style, signal, overrides)
     } catch (error) {
       if (!(error instanceof MapWaitTimeoutError) || signal?.aborted) throw error
       // Retry on a fresh offscreen map before sending any pixels for this chunk.
       this.destroy()
       await this.ensureStyle(style, signal)
-      return this.renderReadyChunk(plan, chunk, pass, layerMap, style, signal)
+      return this.renderReadyChunk(plan, chunk, pass, layerMap, style, signal, overrides)
     }
   }
 
-  private async renderReadyChunk(
+  async queryChunk(
+    plan: ChunkPlan,
+    chunk: Chunk,
+    style: StyleSpecification,
+    signal?: AbortSignal,
+  ): Promise<MaplibreMap> {
+    await this.ensureStyle(style, signal)
+    try {
+      return await this.positionChunkMap(plan, chunk, { type: 'flat' }, {}, style, signal)
+    } catch (error) {
+      if (!(error instanceof MapWaitTimeoutError) || signal?.aborted) throw error
+      this.destroy()
+      await this.ensureStyle(style, signal)
+      return this.positionChunkMap(plan, chunk, { type: 'flat' }, {}, style, signal)
+    }
+  }
+
+  private async positionChunkMap(
     plan: ChunkPlan,
     chunk: Chunk,
     pass: PassKind,
     layerMap: LayerMap,
     style: StyleSpecification,
-    signal?: AbortSignal
-  ): Promise<ChunkImage> {
+    signal?: AbortSignal,
+    overrides?: PassMaskOverrides,
+  ): Promise<MaplibreMap> {
     const map = this.map
     if (!map) {
       throw new Error('ChunkRenderer: renderer was destroyed before renderChunk completed')
@@ -203,11 +227,16 @@ export class ChunkRenderer {
       : pass.type === 'drawing' ? `drawing:${pass.id}` : `${pass.type}:${pass.groupId}`
     const maskLayers = pass.type === 'flat' ? undefined : layerMap
     const applied = this.appliedStyle
-    if (applied?.base !== style || applied.pass !== passKey || applied.layerMap !== maskLayers) {
+    if (
+      applied?.base !== style ||
+      applied.pass !== passKey ||
+      applied.layerMap !== maskLayers ||
+      applied.overrides !== overrides
+    ) {
       // Reuse loaded sources, sprites and glyphs while applying each pass mask.
-      const masked = applyPassMask(style, layerMap, pass)
+      const masked = applyPassMask(style, layerMap, pass, overrides)
       map.setStyle({ ...masked, transition: EXPORT_TRANSITION }, { diff: true })
-      this.appliedStyle = { base: style, pass: passKey, layerMap: maskLayers }
+      this.appliedStyle = { base: style, pass: passKey, layerMap: maskLayers, overrides }
     }
     // Keep the preview zoom so every zoom-dependent style property, visibility
     // threshold and source detail stays the same. Pixel density supplies the
@@ -221,6 +250,20 @@ export class ChunkRenderer {
     const idle = waitForMapEvent(map, 'idle', signal, this.mapWaitTimeoutMs)
     map.triggerRepaint()
     await idle
+    return map
+  }
+
+  private async renderReadyChunk(
+    plan: ChunkPlan,
+    chunk: Chunk,
+    pass: PassKind,
+    layerMap: LayerMap,
+    style: StyleSpecification,
+    signal?: AbortSignal,
+    overrides?: PassMaskOverrides,
+  ): Promise<ChunkImage> {
+    const map = await this.positionChunkMap(plan, chunk, pass, layerMap, style, signal, overrides)
+    const cropPx = Math.round(this.overscanCssPx * this.pixelRatio)
 
     const source = map.getCanvas()
     const expectedPx = Math.round(this.cssPx * this.pixelRatio)

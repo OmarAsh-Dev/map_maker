@@ -88,6 +88,11 @@ describe('PlaceSearch', () => {
     expect(option).toHaveTextContent('Egypt')
     fireEvent.click(option)
     expect(map.fitBounds).toHaveBeenCalledWith([[31.1, 29.9], [31.4, 30.2]], { padding: 60, duration: 2000, maxZoom: 17 })
+    expect(useExportStore.getState().lastSearchedPlace).toEqual({
+      name: 'Cairo',
+      lng: 31.2357,
+      lat: 30.0444,
+    })
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
     expect(input()).toHaveValue('Cairo')
   })

@@ -11,6 +11,12 @@ export type PassKind =
   | { type: 'labels'; groupId: string }
   | { type: 'drawing'; id: string }
 
+export interface PassMaskOverrides {
+  excludeLayerIds?: ReadonlySet<string>
+  hideTextLayerIds?: ReadonlySet<string>
+  excludeDrawings?: boolean
+}
+
 interface LooseLayer {
   id: string
   type?: string
@@ -76,33 +82,64 @@ function maskLayer(layer: LooseLayer): void {
 export function applyPassMask(
   style: StyleSpecification,
   layerMap: LayerMap,
-  pass: PassKind
+  pass: PassKind,
+  overrides?: PassMaskOverrides,
 ): StyleSpecification {
   const next = cloneStyle(style)
-  if (pass.type === 'flat') return next
+  const layers = layersOf(next)
+
+  if (pass.type === 'flat') {
+    if (overrides?.excludeDrawings) {
+      for (const layer of layers) {
+        if (drawingIdOf(layer) !== null) maskLayer(layer)
+      }
+    }
+    return next
+  }
   if (pass.type === 'drawing') {
-    for (const layer of layersOf(next)) {
+    for (const layer of layers) {
       if (drawingIdOf(layer) !== pass.id) maskLayer(layer)
     }
     return next
   }
 
   const { fill, casing, labels } = categorySets(layerMap, pass.groupId)
-  const layers = layersOf(next)
 
   if (pass.type === 'geometry') {
     const keep = new Set([...fill, ...casing])
     for (const layer of layers) {
       const strokeSource = layer.metadata?.[STROKE_SOURCE]
-      if (!keep.has(typeof strokeSource === 'string' ? strokeSource : layer.id)) maskLayer(layer)
+      const effectiveId = typeof strokeSource === 'string' ? strokeSource : layer.id
+      if (!keep.has(effectiveId) || overrides?.excludeLayerIds?.has(effectiveId)) maskLayer(layer)
     }
     return next
   }
 
   for (const layer of layers) {
-    if (layer.type !== 'symbol' || !labels.has(layer.id)) maskLayer(layer)
+    if (layer.type !== 'symbol' || !labels.has(layer.id)) {
+      maskLayer(layer)
+    } else if (overrides?.hideTextLayerIds?.has(layer.id) && !isHidden(layer)) {
+      setPaint(layer, 'text-opacity', 0)
+    }
   }
   return next
+}
+
+export function hasRemainingGeometryLayers(
+  style: StyleSpecification,
+  layerMap: LayerMap,
+  groupId: string,
+  excludeLayerIds?: ReadonlySet<string>,
+): boolean {
+  const { fill, casing } = categorySets(layerMap, groupId)
+  const keep = new Set([...fill, ...casing])
+  for (const layer of layersOf(style)) {
+    if (isHidden(layer)) continue
+    const strokeSource = layer.metadata?.[STROKE_SOURCE]
+    const effectiveId = typeof strokeSource === 'string' ? strokeSource : layer.id
+    if (keep.has(effectiveId) && !excludeLayerIds?.has(effectiveId)) return true
+  }
+  return false
 }
 
 const TOP_LEVEL_IDS = new Set(CATEGORY_GROUPS.map((group) => group.id))

@@ -39,6 +39,12 @@ const api = {
   finishExport: vi.fn(async () => {}),
   cancelExport: vi.fn(),
   sendEmptyChunk: vi.fn(),
+  detectAfterEffects: vi.fn(async (): Promise<{ found: boolean; exePath: string | null; version: string | null }> => ({
+    found: true,
+    exePath: 'C:/AE/AfterFX.exe',
+    version: '2027',
+  })),
+  setAeData: vi.fn(async () => {}),
   onExportProgress: vi.fn((_cb: (p: ExportMainProgress) => void) => () => {}),
   selectExportPath: vi.fn(async () => 'C:/out/map.png'),
   savePreset: vi.fn(async () => {}),
@@ -57,6 +63,9 @@ const STYLE = {
 
 beforeEach(() => {
   ;(window as unknown as { api: unknown }).api = api
+  api.finishExport.mockImplementation(async () => {})
+  api.sendChunk.mockReset()
+  api.onExportProgress.mockImplementation(() => () => {})
   useMapStore.setState({ style: STYLE, layerMap: {}, selectedCategoryId: null })
   renderChunkMock.mockImplementation(
     async (_plan: unknown, chunk: { col: number; row: number }) => ({
@@ -160,21 +169,85 @@ describe('ExportDialog', () => {
     expect(useExportStore.getState().sizePreset).toBe('custom')
   })
 
-  it('shows container options only for layered mode and toggles them', async () => {
+  it('lets the user switch between the 4 formats (PNG, PSD, PNG folder, After Effects)', async () => {
     const user = userEvent.setup()
     render(<ExportDialog />)
 
-    expect(screen.queryByRole('radio', { name: 'PSD' })).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('radio', { name: 'Layered' }))
+    expect(screen.getByRole('radio', { name: 'PNG' })).toBeChecked()
+    await user.click(screen.getByRole('radio', { name: 'PSD' }))
     expect(useExportStore.getState().mode).toBe('layered')
-    expect(screen.getByRole('radio', { name: 'PSD' })).toBeChecked()
+    expect(useExportStore.getState().container).toBe('psd')
+
     await user.click(screen.getByRole('radio', { name: 'PNG folder' }))
+    expect(useExportStore.getState().mode).toBe('layered')
     expect(useExportStore.getState().container).toBe('png-folder')
 
-    await user.click(screen.getByRole('radio', { name: 'Flat' }))
+    await user.click(screen.getByRole('radio', { name: 'After Effects' }))
+    expect(useExportStore.getState().mode).toBe('layered')
+    expect(useExportStore.getState().container).toBe('after-effects')
+    expect(await screen.findByText('After Effects 2027 found ✓')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: 'PNG' }))
     expect(useExportStore.getState().mode).toBe('flat')
-    expect(screen.queryByRole('radio', { name: 'PSD' })).not.toBeInTheDocument()
+  })
+
+  it('shows After Effects options, disables vector checkboxes for satellite-only, and renders AE outcome messages', async () => {
+    api.detectAfterEffects.mockResolvedValueOnce({ found: false, exePath: null, version: null })
+    useExportStore.setState({ cropBounds: BOUNDS, mode: 'layered', container: 'after-effects' })
+    const user = userEvent.setup()
+    render(<ExportDialog />)
+
+    expect(await screen.findByText('After Effects not found')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'New project' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'One layer per street' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Roads' })).toBeChecked()
+
+    // Unchecking Roads disables the road grouping radios
+    await user.click(screen.getByRole('checkbox', { name: 'Roads' }))
+    expect(screen.getByRole('radio', { name: 'One layer per street' })).toBeDisabled()
+
+    // Checking Satellite imagery only disables vector map Include checkboxes,
+    // while keeping Drawings and Location markers enabled
+    await user.click(screen.getByRole('checkbox', { name: 'Satellite imagery only' }))
+    expect(screen.getByRole('checkbox', { name: 'Roads' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Borders' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Place names as text' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Drawings' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Drawings' })).toBeEnabled()
+    expect(screen.getByRole('checkbox', { name: 'Location markers' })).toBeEnabled()
+
+    // Check AE result outcome messages
+    act(() => {
+      useExportStore.getState().handleMainProgress({
+        stage: 'done',
+        path: 'C:/out/Cairo (After Effects)',
+        aeResult: {
+          status: 'ok',
+          folderPath: 'C:/out/Cairo (After Effects)',
+          aepPath: 'C:/out/Cairo (After Effects)/Cairo.aep',
+        },
+      })
+    })
+    expect(screen.getByText(/Opened in After Effects\. Saved Cairo\.aep/i)).toBeInTheDocument()
+
+    act(() => {
+      useExportStore.getState().handleMainProgress({
+        stage: 'done',
+        path: 'C:/out/Cairo (After Effects)',
+        aeResult: { status: 'not-found', folderPath: 'C:/out/Cairo (After Effects)' },
+      })
+    })
+    expect(screen.getByText(/File → Scripts → Run Script File/i)).toBeInTheDocument()
+
+    act(() => {
+      useExportStore.getState().handleMainProgress({
+        stage: 'done',
+        path: 'C:/out/Cairo (After Effects)',
+        aeResult: { status: 'timeout', folderPath: 'C:/out/Cairo (After Effects)' },
+      })
+    })
+    expect(screen.getByText(/may still be building in AE/i)).toBeInTheDocument()
+    expect(screen.getByText(/Allow Scripts to Write Files and Access Network/i)).toBeInTheDocument()
   })
 
   it('keeps attribution on unless the removal warning is accepted', async () => {
@@ -352,6 +425,8 @@ describe('ExportDialog', () => {
 
     await waitFor(() => expect(useExportStore.getState().status).toBe('error'))
     expect(useExportStore.getState().message).toBe('Composite failed')
+    expect(useExportStore.getState().exporting).toBe(false)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled()
   })
 
   it('unwedges the dialog when main reports done before finishExport resolves', async () => {
@@ -421,6 +496,64 @@ describe('ExportDialog', () => {
       useDrawingStore.getState().replaceAll([])
       setCanvasFactory()
       clearMarkerImageCache()
+    }
+  })
+
+  it('toggles After Effects Drawings include option and passes it to setAeData via runExport', async () => {
+    useExportStore.setState({
+      cropBounds: BOUNDS,
+      mode: 'layered',
+      container: 'after-effects',
+      aeInclude: {
+        roads: false,
+        borders: false,
+        rivers: false,
+        rail: false,
+        placeNames: false,
+        locationMarkers: true,
+        drawings: true,
+      },
+    })
+    useDrawingStore.getState().replaceAll([pinDrawing({ id: 'p-ae', name: 'Cairo', at: [0.5, 0.5] })])
+    const user = userEvent.setup()
+    try {
+      render(<ExportDialog />)
+
+      const drawingsBox = screen.getByRole('checkbox', { name: 'Drawings' })
+      expect(drawingsBox).toBeChecked()
+
+      await user.click(drawingsBox)
+      expect(drawingsBox).not.toBeChecked()
+      expect(useExportStore.getState().aeInclude.drawings).toBe(false)
+
+      await user.click(screen.getByRole('button', { name: 'Export' }))
+      await waitFor(() => expect(api.setAeData).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(drawingsBox).toBeEnabled())
+      const uncheckedPayload = (api.setAeData.mock.calls[0] as unknown[])[0] as { overlays: unknown[] }
+      expect(uncheckedPayload.overlays).toEqual([])
+
+      await user.click(drawingsBox)
+      expect(drawingsBox).toBeChecked()
+      expect(useExportStore.getState().aeInclude.drawings).toBe(true)
+
+      await user.click(screen.getByRole('button', { name: 'Export' }))
+      await waitFor(() => expect(api.setAeData).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(useExportStore.getState().exporting).toBe(false))
+      const checkedPayload = (api.setAeData.mock.calls[1] as unknown[])[0] as { overlays: { name: string }[] }
+      expect(checkedPayload.overlays.length).toBeGreaterThan(0)
+    } finally {
+      useDrawingStore.getState().replaceAll([])
+      useExportStore.setState({
+        aeInclude: {
+          roads: true,
+          borders: false,
+          rivers: false,
+          rail: false,
+          placeNames: true,
+          locationMarkers: true,
+          drawings: true,
+        },
+      })
     }
   })
 })

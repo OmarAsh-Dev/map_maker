@@ -84,3 +84,11 @@ it('chooses a marker image through its IPC channel', () => {
   api.chooseMarkerImage()
   expect(ipcRenderer.invoke).toHaveBeenCalledWith('marker-image:choose')
 })
+
+it('exposes After Effects detection and AE data IPC channels', () => {
+  api.detectAfterEffects()
+  expect(ipcRenderer.invoke).toHaveBeenCalledWith('ae:detect')
+  const payload = { name: 'Cairo' }
+  api.setAeData(payload)
+  expect(ipcRenderer.invoke).toHaveBeenCalledWith('export:set-ae-data', payload)
+})

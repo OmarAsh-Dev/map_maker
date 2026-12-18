@@ -1,8 +1,17 @@
 import type { StyleSpecification } from 'maplibre-gl'
+import type {
+  AeExportPayload,
+  AeIncludeOptions,
+  AeProjectMode,
+  AeRoadGrouping,
+} from '../../../main/export/aeTypes'
 import { lngLatToWorldPx, planChunks } from './chunkPlan'
 import type { Chunk, ChunkPlan, CropBounds } from './chunkPlan'
-import { exportGroups } from './maskPasses'
-import type { ExportGroup, PassKind } from './maskPasses'
+import { exportGroups, hasRemainingGeometryLayers } from './maskPasses'
+import type { ExportGroup, PassKind, PassMaskOverrides } from './maskPasses'
+import { evalBackgroundColor } from './ae/styleEval'
+import { buildAeOverlays } from './ae/overlayExport'
+import { createVectorCollector, type QueryableMap } from './ae/vectorCollector'
 import { isSatelliteImageryOnly, OSM_ATTRIBUTION, satelliteExportAttribution } from './satelliteBasemaps'
 import { MAX_RENDER_ZOOM, MIN_MAP_ZOOM } from './mapSettings'
 import type { LayerMap } from './styleMap'
@@ -34,8 +43,15 @@ export interface ExportRenderer {
     pass: PassKind,
     layerMap: LayerMap,
     style: StyleSpecification,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    overrides?: PassMaskOverrides,
   ): Promise<ExportChunkImage>
+  queryChunk?(
+    plan: ChunkPlan,
+    chunk: Chunk,
+    style: StyleSpecification,
+    signal?: AbortSignal,
+  ): Promise<QueryableMap>
   destroy(): void
 }
 
@@ -52,6 +68,7 @@ export interface ExportGroupEntry {
   embedAttribution?: boolean
   name?: string
   folder?: string
+  stackRole?: 'geometry' | 'labels'
 }
 
 const DRAWINGS_FOLDER = 'Drawings'
@@ -151,11 +168,21 @@ export function flattenGroupsForExport(
   return entries
 }
 
+export interface RunAeOptions {
+  projectMode: AeProjectMode
+  roadGrouping: AeRoadGrouping
+  deliveryWidth: number
+  deliveryHeight: number
+  include: AeIncludeOptions
+  originPlace: { name: string; lng: number; lat: number } | null
+  onStage?: (stage: 'rendering' | 'collecting') => void
+}
+
 export interface RunExportOptions {
   bounds: CropBounds
   longEdgePx: number
   mode: 'flat' | 'layered'
-  container: 'psd' | 'png-folder'
+  container: 'psd' | 'png-folder' | 'after-effects'
   style: StyleSpecification
   layerMap: LayerMap
   outPath: string
@@ -166,6 +193,7 @@ export interface RunExportOptions {
   drawingsAsFolder: boolean
   /** 2 ** preview detail level: drawing sizes on screen are multiplied by this. */
   sizeScale: number
+  ae?: RunAeOptions
   renderer?: ExportRenderer
   onProgress: (done: number, total: number) => void
   onWarning?: (message: string) => void
@@ -178,6 +206,7 @@ export function exportScaleFactor(planZoom: number, cropZoom: number | null | un
 }
 
 export async function runExport(opts: RunExportOptions): Promise<void> {
+  const isAe = opts.container === 'after-effects'
   const plan = planChunks(opts.bounds, opts.longEdgePx)
   const mapStyle = styleForRendering(opts.style)
   const satelliteOnly = isSatelliteImageryOnly(mapStyle)
@@ -186,25 +215,81 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
     ? Math.min(MAX_RENDER_ZOOM, Math.max(MIN_MAP_ZOOM, plan.zoom))
     : opts.cropZoom
   const factor = exportScaleFactor(plan.zoom, referenceZoom)
+  const renderZoom = plan.zoom - Math.log2(factor)
   // Satellite plates render at factor 1, so drawings are enlarged in the style instead.
   // The pixel ratio covers referenceZoom → plan zoom; the style covers the crop zoom → referenceZoom.
   const drawingScale = opts.sizeScale * (satelliteOnly ? exportScaleFactor(referenceZoom ?? plan.zoom, opts.cropZoom) : 1)
   // Curved text is laid out where the export renders: the reference zoom, in style pixels times drawingScale.
-  const style = withDrawings(mapStyle, opts.drawings, drawingScale, referenceZoom ?? plan.zoom)
-  const groups = opts.mode === 'flat' ? [] : exportGroups(opts.layerMap, mapStyle)
-  const passes = computePasses(opts.mode, groups)
-  const groupEntries = flattenGroupsForExport(groups, opts.container === 'png-folder')
-  if (opts.mode === 'layered') {
-    const byId = new Map(opts.drawings.map((drawing) => [drawing.id, drawing]))
-    const entries = drawingEntries(opts.drawings, opts.drawingsAsFolder, new Set(groupEntries.map(({ label }) => label)))
-    for (const entry of entries) {
-      const drawing = byId.get(entry.id)!
-      groupEntries.push(entry)
-      passes.push({
-        pass: { type: 'drawing', id: drawing.id },
-        groupLabel: entry.label,
-        drawing: { bounds: drawingBounds(drawing), marginPx: (64 + drawingReachPx(drawing)) * drawingScale * factor },
+  const style = isAe ? mapStyle : withDrawings(mapStyle, opts.drawings, drawingScale, referenceZoom ?? plan.zoom)
+  const effectiveMode = isAe ? 'layered' : opts.mode
+  const groups = effectiveMode === 'flat' ? [] : exportGroups(opts.layerMap, mapStyle)
+
+  const aeInclude: AeIncludeOptions = satelliteOnly || !opts.ae
+    ? {
+        roads: false,
+        borders: false,
+        rivers: false,
+        rail: false,
+        placeNames: false,
+        locationMarkers: opts.ae?.include.locationMarkers ?? false,
+        drawings: opts.ae?.include.drawings ?? true,
+      }
+    : opts.ae.include
+
+  const aeCollector = isAe && opts.ae
+    ? createVectorCollector({
+        style: mapStyle,
+        layerMap: opts.layerMap,
+        bounds: opts.bounds,
+        plan,
+        renderZoom,
+        factor,
+        include: aeInclude,
+        roadGrouping: opts.ae.roadGrouping,
+        originPlace: opts.ae.originPlace,
       })
+    : null
+
+  const maskOverrides: PassMaskOverrides | undefined = aeCollector
+    ? {
+        excludeLayerIds: aeCollector.vectorizedLineLayerIds,
+        hideTextLayerIds: aeCollector.convertedTextLayerIds,
+        excludeDrawings: true,
+      }
+    : undefined
+
+  let passes: EnginePass[]
+  let groupEntries: ExportGroupEntry[]
+  if (isAe) {
+    passes = []
+    groupEntries = []
+    for (const group of groups) {
+      if (hasRemainingGeometryLayers(mapStyle, opts.layerMap, group.id, maskOverrides?.excludeLayerIds)) {
+        const label = group.id === 'road' && aeInclude.roads ? 'Road (other)' : group.label
+        passes.push({ pass: { type: 'geometry', groupId: group.id }, groupLabel: label })
+        groupEntries.push({ id: group.id, label, stackRole: 'geometry' })
+      }
+      if (!group.geometryOnly) {
+        const label = `${group.label} labels`
+        passes.push({ pass: { type: 'labels', groupId: group.id }, groupLabel: label })
+        groupEntries.push({ id: group.id, label, stackRole: 'labels' })
+      }
+    }
+  } else {
+    passes = computePasses(effectiveMode, groups)
+    groupEntries = flattenGroupsForExport(groups, opts.container === 'png-folder')
+    if (effectiveMode === 'layered') {
+      const byId = new Map(opts.drawings.map((drawing) => [drawing.id, drawing]))
+      const entries = drawingEntries(opts.drawings, opts.drawingsAsFolder, new Set(groupEntries.map(({ label }) => label)))
+      for (const entry of entries) {
+        const drawing = byId.get(entry.id)!
+        groupEntries.push(entry)
+        passes.push({
+          pass: { type: 'drawing', id: drawing.id },
+          groupLabel: entry.label,
+          drawing: { bounds: drawingBounds(drawing), marginPx: (64 + drawingReachPx(drawing)) * drawingScale * factor },
+        })
+      }
     }
   }
   if (opts.signal.aborted) {
@@ -216,16 +301,19 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
   let renderer = opts.renderer
   let begun = false
   try {
-    const warnings = await prepareMarkerImages(opts.drawings, drawingScale, factor, {
-      trackAdded: exportImageKeys,
-    })
-    for (const warning of warnings) opts.onWarning?.(warning)
+    if (!isAe) {
+      const warnings = await prepareMarkerImages(opts.drawings, drawingScale, factor, {
+        trackAdded: exportImageKeys,
+      })
+      for (const warning of warnings) opts.onWarning?.(warning)
+    }
     if (opts.signal.aborted) {
       throw new Error('Export cancelled')
     }
 
+    const attributionText = satelliteExportAttribution(style) ?? (opts.attribution ? ATTRIBUTION_TEXT : null)
     window.api.beginExport({
-      mode: opts.mode,
+      mode: effectiveMode,
       container: opts.container,
       cols: plan.cols,
       rows: plan.rows,
@@ -236,14 +324,14 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
       outHeight: plan.actualHeight,
       groups: groupEntries,
       outPath: opts.outPath,
-      attribution: satelliteExportAttribution(style) ?? (opts.attribution ? ATTRIBUTION_TEXT : null),
+      attribution: attributionText,
     })
     begun = true
 
     if (!renderer) {
       const { ChunkRenderer } = await import('./chunkRenderer')
       const longEdge = Math.max(plan.actualWidth, plan.actualHeight)
-      const visibleDrawings = opts.drawings.filter((d) => !d.hidden)
+      const visibleDrawings = isAe ? [] : opts.drawings.filter((d) => !d.hidden)
       const maxReachOutPx = visibleDrawings.reduce(
         (max, d) => Math.max(max, drawingReachPx(d) * drawingScale * factor),
         0,
@@ -258,11 +346,20 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
         mapWaitTimeoutMs: longEdge >= LARGE_EXPORT_EDGE_PX ? LARGE_EXPORT_MAP_WAIT_MS : undefined,
       })
     }
+    const activeRenderer = renderer
+
+    const needsVectorQuery = Boolean(
+      aeCollector &&
+      !satelliteOnly &&
+      (aeInclude.roads || aeInclude.borders || aeInclude.rivers || aeInclude.rail || aeInclude.placeNames),
+    )
+
     const total = passes.length * plan.chunks.length
     let done = 0
+    if (isAe) opts.ae?.onStage?.('rendering')
     opts.onProgress(0, total)
-    if (total > 0) {
-      await renderer.ensureStyle(style, opts.signal)
+    if (total > 0 || needsVectorQuery) {
+      await activeRenderer.ensureStyle(style, opts.signal)
     }
     for (const { pass, groupLabel, drawing } of passes) {
       for (const chunk of plan.chunks) {
@@ -275,19 +372,72 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
           opts.onProgress(done, total)
           continue
         }
-        const image = await renderer.renderChunk(
-          plan,
-          chunk,
-          pass,
-          opts.layerMap,
-          style,
-          opts.signal
-        )
+        const image = maskOverrides
+          ? await activeRenderer.renderChunk(plan, chunk, pass, opts.layerMap, style, opts.signal, maskOverrides)
+          : await activeRenderer.renderChunk(plan, chunk, pass, opts.layerMap, style, opts.signal)
         window.api.sendChunk(groupLabel, image.col, image.row, image.png)
         done += 1
         opts.onProgress(done, total)
       }
     }
+
+    if (isAe && aeCollector && opts.ae) {
+      if (needsVectorQuery && activeRenderer.queryChunk) {
+        opts.ae.onStage?.('collecting')
+        for (const chunk of plan.chunks) {
+          if (opts.signal.aborted) {
+            throw new Error('Export cancelled')
+          }
+          const map = await activeRenderer.queryChunk(plan, chunk, mapStyle, opts.signal)
+          aeCollector.collectFromChunk(map)
+        }
+      }
+      const collected = aeCollector.finalize()
+      const overlayResult =
+        aeInclude.drawings && opts.drawings.length > 0
+          ? buildAeOverlays({
+              drawings: opts.drawings,
+              bounds: opts.bounds,
+              plan,
+              drawingScale: drawingScale * factor,
+            })
+          : null
+      const nulls =
+        overlayResult && aeInclude.locationMarkers
+          ? [...collected.nulls, ...overlayResult.markerNulls]
+          : collected.nulls
+      const rawName = opts.outPath.split(/[\\/]/).pop()?.replace(/\.aep$/i, '') || 'map'
+      const payload: AeExportPayload = {
+        name: rawName,
+        projectMode: opts.ae.projectMode,
+        mapComp: {
+          width: plan.actualWidth,
+          height: plan.actualHeight,
+          fps: 30,
+          duration: 10,
+          bg: evalBackgroundColor(mapStyle, renderZoom),
+        },
+        mainComp: {
+          width: opts.ae.deliveryWidth,
+          height: opts.ae.deliveryHeight,
+          fps: 30,
+          duration: 10,
+        },
+        attribution: attributionText,
+        stackOrder: groups.map((g) => g.id),
+        images: [],
+        controls: collected.controls,
+        vectors: collected.vectors,
+        texts: collected.texts,
+        nulls,
+        overlays: overlayResult ? overlayResult.overlays : [],
+        ...(overlayResult && overlayResult.markerAssets.length > 0
+          ? { markerAssets: overlayResult.markerAssets }
+          : {}),
+      }
+      await window.api.setAeData(payload)
+    }
+
     await window.api.finishExport()
   } catch (err) {
     if (begun && !opts.signal.aborted) {

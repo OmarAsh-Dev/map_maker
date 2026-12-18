@@ -8,7 +8,7 @@ type Slot = keyof CategoryLayers
 const GEOMETRY_TYPES = new Set(['fill', 'line', 'fill-extrusion', 'circle', 'background', 'raster'])
 const SPLIT_ID = ':map-maker:'
 
-const ROAD_CLASSES = {
+export const ROAD_CLASSES = {
   'road.highway': ['motorway', 'trunk'],
   'road.arterial': ['primary', 'secondary', 'tertiary'],
   'road.minor': ['minor', 'street'],

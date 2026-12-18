@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { StyleSpecification } from 'maplibre-gl'
 import { applyCategoryPatch } from './styleMap'
 import type { LayerMap } from './styleMap'
-import { applyPassMask, exportGroups } from './maskPasses'
+import { applyPassMask, exportGroups, hasRemainingGeometryLayers } from './maskPasses'
 import { drawingIdOf, withDrawings } from './drawings/layers'
 import { lineDrawing, pinDrawing } from './drawings/testFactories'
 
@@ -158,5 +158,55 @@ describe('drawing passes', () => {
   it('map passes hide drawing layers', () => {
     expect(visibleDrawingLayers(applyPassMask(styleWithDrawings, MAP, { type: 'geometry', groupId: 'road' }))).toEqual([])
     expect(visibleDrawingLayers(applyPassMask(styleWithDrawings, MAP, { type: 'labels', groupId: 'poi' }))).toEqual([])
+  })
+})
+
+describe('AE pass mask overrides', () => {
+  it('excludes vectorized line layers from geometry pass while leaving non-line layers visible', () => {
+    const styleWithPedestrian: StyleSpecification = {
+      ...baseStyle,
+      layers: [
+        ...baseStyle.layers,
+        { id: 'road-pedestrian-fill', type: 'fill', source: 'openmaptiles', paint: { 'fill-color': '#dddddd', 'fill-opacity': 1 } },
+      ],
+    }
+    const mapWithPed: LayerMap = {
+      ...MAP,
+      road: { fill: ['road-highway', 'road-pedestrian-fill'], casing: [], labels: ['road-label'] },
+    }
+    const excluded = new Set(['road-highway', 'road-highway-casing'])
+    const masked = applyPassMask(
+      styleWithPedestrian,
+      mapWithPed,
+      { type: 'geometry', groupId: 'road' },
+      { excludeLayerIds: excluded },
+    )
+    expect(paintOf(masked, 'road-highway')['line-opacity']).toBe(0)
+    expect(paintOf(masked, 'road-pedestrian-fill')['fill-opacity']).toBe(1)
+    expect(hasRemainingGeometryLayers(styleWithPedestrian, mapWithPed, 'road', excluded)).toBe(true)
+    expect(hasRemainingGeometryLayers(baseStyle, MAP, 'road', excluded)).toBe(false)
+  })
+
+  it('hides converted label text while keeping symbol icons visible in labels pass', () => {
+    const masked = applyPassMask(
+      baseStyle,
+      MAP,
+      { type: 'labels', groupId: 'poi' },
+      { hideTextLayerIds: new Set(['poi-label']) },
+    )
+    expect(paintOf(masked, 'poi-label')['text-opacity']).toBe(0)
+    expect(paintOf(masked, 'poi-label')['icon-opacity']).toBeUndefined()
+    expect(paintOf(masked, 'poi-icon')['icon-opacity']).toBe(1)
+  })
+
+  it('masks drawings on flat pass when excludeDrawings is true', () => {
+    const styleWithDrawings = withDrawings(baseStyle, [pinDrawing({ id: 'a', at: [0, 0] })], 1, 10)
+    const masked = applyPassMask(styleWithDrawings, MAP, { type: 'flat' }, { excludeDrawings: true })
+    const pinLayers = masked.layers.filter((l) => drawingIdOf(l) === 'a')
+    expect(pinLayers.length).toBeGreaterThan(0)
+    for (const l of pinLayers) {
+      const paint = (l as { paint?: Record<string, unknown> }).paint ?? {}
+      expect(Object.values(paint)).toContain(0)
+    }
   })
 })

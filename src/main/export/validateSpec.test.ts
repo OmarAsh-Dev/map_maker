@@ -68,4 +68,25 @@ describe('validateExportSpec', () => {
     const spec = { ...validSpec(), cols: 128, rows: 128 }
     expect(() => validateExportSpec(spec)).not.toThrow()
   })
+
+  it('accepts after-effects container with optional stackRole on groups', () => {
+    const spec = {
+      ...validSpec(),
+      container: 'after-effects',
+      groups: [
+        { id: 'background', label: 'Background', stackRole: 'geometry' },
+        { id: 'road', label: 'Road labels', stackRole: 'labels' },
+      ],
+    }
+    expect(() => validateExportSpec(spec)).not.toThrow()
+  })
+
+  it('rejects invalid stackRole on group entries', () => {
+    const spec = {
+      ...validSpec(),
+      container: 'after-effects',
+      groups: [{ id: 'road', label: 'Road', stackRole: 'vectors' }],
+    }
+    expect(() => validateExportSpec(spec)).toThrow(/stackRole/)
+  })
 })
