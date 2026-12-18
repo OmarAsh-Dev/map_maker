@@ -30,7 +30,7 @@ export interface QueryableFeature {
   properties?: Record<string, unknown> | null
   geometry: {
     type: string
-    coordinates: unknown
+    coordinates?: unknown
   }
 }
 
