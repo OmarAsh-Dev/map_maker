@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react'
 import type { ChangeEvent } from 'react'
+import type { AeInfo, AeResult } from '../../../main/export/aeTypes'
 import { MAX_EXPORT_PX, planChunks } from '../lib/chunkPlan'
 import { runExport } from '../lib/exportEngine'
 import { buildLayerMapFromStyle } from '../lib/layerMapBuilder'
 import { createSatelliteOnlyStyle, isSatelliteImageryVisible, satelliteWillUpscale } from '../lib/satelliteBasemaps'
 import {
+  AE_DELIVERY_PRESETS,
   ASPECT_RATIO_PRESETS,
+  SIZE_PRESETS,
+  activeExportFormat,
   effectiveCropZoom,
   effectiveLongEdge,
-  SIZE_PRESETS,
+  resolveAeDeliverySize,
   useExportStore,
 } from '../stores/exportStore'
+import type { AeDeliveryPresetId, ExportFormat } from '../stores/exportStore'
 import { useMapStore } from '../stores/mapStore'
 import { useDrawingStore } from '../stores/drawingStore'
 
@@ -31,23 +36,52 @@ function progressPercent(
   return null
 }
 
+function formatAeOutcome(aeResult: AeResult, projectMode: 'new' | 'add'): string {
+  const folder = aeResult.folderPath
+  if (aeResult.status === 'ok') {
+    if (projectMode === 'add') {
+      return `Added to your open After Effects project. Save it in AE to keep it. Keep "${folder}" together so linked footage stays intact.`
+    }
+    const aepName = aeResult.aepPath?.split(/[\\/]/).pop() ?? 'project.aep'
+    return `Opened in After Effects. Saved ${aepName}. Keep "${folder}" together so linked footage stays intact.`
+  }
+  if (aeResult.status === 'cancelled') {
+    return `Cancelled in After Effects. Files saved in ${folder}.`
+  }
+  if (aeResult.status === 'timeout') {
+    return `After Effects did not reply within 3 minutes — the project may still be building in AE. Folder: ${folder}.`
+  }
+  const reason = aeResult.status === 'error' && aeResult.message ? ` (${aeResult.message})` : ''
+  return `Saved AE folder to ${folder}${reason}. Run build.jsx from After Effects (File → Scripts → Run Script File).`
+}
+
 function statusText(
   status: string,
+  isAe: boolean,
   renderDone: number,
   renderTotal: number,
   compositeDone: number,
   compositeTotal: number,
   outputPath: string | null,
-  message: string | null
+  message: string | null,
+  aeResult: AeResult | null,
+  aeProjectMode: 'new' | 'add',
 ): string | null {
   switch (status) {
     case 'rendering':
-      return `Rendering chunks ${renderDone}/${renderTotal}`
+      return isAe
+        ? `Rendering pictures ${renderDone}/${renderTotal}`
+        : `Rendering chunks ${renderDone}/${renderTotal}`
+    case 'collecting':
+      return 'Collecting roads and place names…'
     case 'compositing':
       return `Compositing layers ${compositeDone}/${compositeTotal}`
     case 'assembling':
       return 'Assembling output…'
+    case 'building-ae':
+      return 'Building in After Effects…'
     case 'done':
+      if (aeResult) return formatAeOutcome(aeResult, aeProjectMode)
       return `Saved to ${outputPath ?? 'file'}`
     case 'cancelled':
       return 'Export cancelled'
@@ -64,6 +98,13 @@ interface ExportDialogProps {
   previewDetailLevel?: number
 }
 
+const FORMAT_OPTIONS: { id: ExportFormat; label: string }[] = [
+  { id: 'png', label: 'PNG' },
+  { id: 'psd', label: 'PSD' },
+  { id: 'png-folder', label: 'PNG folder' },
+  { id: 'after-effects', label: 'After Effects' },
+]
+
 export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel = 0 }: ExportDialogProps) {
   const dialogOpen = useExportStore((state) => state.dialogOpen)
   const mode = useExportStore((state) => state.mode)
@@ -75,6 +116,14 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
   const aspectRatio = useExportStore((state) => state.aspectRatio)
   const attribution = useExportStore((state) => state.attribution)
   const cropBounds = useExportStore((state) => state.cropBounds)
+  const aeProjectMode = useExportStore((state) => state.aeProjectMode)
+  const aeRoadGrouping = useExportStore((state) => state.aeRoadGrouping)
+  const aeDeliveryPreset = useExportStore((state) => state.aeDeliveryPreset)
+  const aeDeliveryCustomWidth = useExportStore((state) => state.aeDeliveryCustomWidth)
+  const aeDeliveryCustomHeight = useExportStore((state) => state.aeDeliveryCustomHeight)
+  const aeDeliveryTouched = useExportStore((state) => state.aeDeliveryTouched)
+  const aeInclude = useExportStore((state) => state.aeInclude)
+  const aeResult = useExportStore((state) => state.aeResult)
   const exporting = useExportStore((state) => state.exporting)
   const status = useExportStore((state) => state.status)
   const renderDone = useExportStore((state) => state.renderDone)
@@ -88,6 +137,10 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
   const [warnAttribution, setWarnAttribution] = useState(false)
   const [satelliteOnly, setSatelliteOnly] = useState(false)
   const [warnings, setWarnings] = useState<string[]>([])
+  const [aeInfo, setAeInfo] = useState<AeInfo | null>(null)
+
+  const format = activeExportFormat(mode, container)
+  const isAe = format === 'after-effects'
 
   useEffect(() => {
     if (typeof window.api === 'undefined') return
@@ -96,6 +149,15 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
     })
   }, [])
 
+  useEffect(() => {
+    if (!dialogOpen || !isAe || typeof window.api?.detectAfterEffects !== 'function') return
+    let alive = true
+    void window.api.detectAfterEffects().then((info) => {
+      if (alive) setAeInfo(info)
+    })
+    return () => { alive = false }
+  }, [dialogOpen, isAe])
+
   if (!dialogOpen) return null
 
   const longEdge = effectiveLongEdge({ sizePreset, customLongEdge })
@@ -103,8 +165,22 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
   const exportStyle = satelliteOnly ? createSatelliteOnlyStyle(style) : style
   const includeRequiredAttribution = isSatelliteImageryVisible(exportStyle)
   const percent = progressPercent(status, renderDone, renderTotal, compositeDone, compositeTotal)
-  const line = statusText(status, renderDone, renderTotal, compositeDone, compositeTotal, outputPath, message)
-  const indeterminate = status === 'assembling'
+  const line = statusText(
+    status,
+    isAe,
+    renderDone,
+    renderTotal,
+    compositeDone,
+    compositeTotal,
+    outputPath,
+    message,
+    aeResult,
+    aeProjectMode,
+  )
+  const indeterminate = status === 'assembling' || status === 'collecting' || status === 'building-ae'
+  const effectiveDeliveryPreset: AeDeliveryPresetId =
+    !aeDeliveryTouched && dims && dims.actualHeight > dims.actualWidth ? 'vertical-1080' : aeDeliveryPreset
+  const vectorControlsDisabled = exporting || satelliteOnly
 
   const handleCustomChange = (event: ChangeEvent<HTMLInputElement>) => {
     const parsed = Number.parseInt(event.target.value, 10)
@@ -133,12 +209,21 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
     if (!state.cropBounds || !exportStyle || state.exporting || typeof window.api === 'undefined') {
       return
     }
-    const kind = state.mode === 'flat' ? 'png' : state.container
-    const defaultName = state.mode === 'flat' ? 'map.png' : state.container === 'psd' ? 'map.psd' : 'map-layers'
+    const fmt = activeExportFormat(state.mode, state.container)
+    const kind = fmt
+    const defaultName = fmt === 'png'
+      ? 'map.png'
+      : fmt === 'psd'
+        ? 'map.psd'
+        : fmt === 'after-effects'
+          ? 'map'
+          : 'map-layers'
     const outPath = await window.api.selectExportPath(defaultName, kind)
     if (!outPath) return
     setWarnings([])
     const controller = state.beginExportState()
+    const planDims = planChunks(state.cropBounds, longEdge)
+    const delivery = resolveAeDeliverySize(state, planDims.actualWidth, planDims.actualHeight)
     try {
       await runExport({
         bounds: state.cropBounds,
@@ -153,6 +238,17 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
         drawings: useDrawingStore.getState().drawings,
         drawingsAsFolder: state.drawingsAsFolder,
         sizeScale: 2 ** previewDetailLevel,
+        ...(fmt === 'after-effects' && {
+          ae: {
+            projectMode: state.aeProjectMode,
+            roadGrouping: state.aeRoadGrouping,
+            deliveryWidth: delivery.width,
+            deliveryHeight: delivery.height,
+            include: state.aeInclude,
+            originPlace: state.lastSearchedPlace,
+            onStage: (stage) => useExportStore.getState().setExportStage(stage),
+          },
+        }),
         onProgress: (done, total) => useExportStore.getState().setRenderProgress(done, total),
         onWarning: (warning) => setWarnings((prev) => [...prev, warning]),
         signal: controller.signal,
@@ -175,59 +271,203 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
       aria-label="Export map"
       className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/50"
     >
-      <div className="relative max-h-full w-[26rem] max-w-full overflow-y-auto rounded-lg bg-ui-surface p-5 shadow-xl">
+      <div className="relative max-h-full w-[28rem] max-w-full overflow-y-auto rounded-lg bg-ui-surface p-5 shadow-xl">
         <h2 className="text-base font-semibold text-ui-ink">Export map</h2>
 
-        <fieldset className="mt-4" aria-label="Export mode">
-          <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">Mode</legend>
-          <div className="mt-1 flex gap-4">
-            <label className="flex items-center gap-1.5 text-sm text-ui-ink">
-              <input
-                type="radio"
-                name="export-mode"
-                checked={mode === 'flat'}
-                onChange={() => useExportStore.getState().setMode('flat')}
-              />
-              Flat
-            </label>
-            <label className="flex items-center gap-1.5 text-sm text-ui-ink">
-              <input
-                type="radio"
-                name="export-mode"
-                checked={mode === 'layered'}
-                onChange={() => useExportStore.getState().setMode('layered')}
-              />
-              Layered
-            </label>
+        <fieldset className="mt-4" aria-label="Export format">
+          <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">Format</legend>
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+            {FORMAT_OPTIONS.map((opt) => (
+              <label key={opt.id} className="flex items-center gap-1.5 text-sm text-ui-ink">
+                <input
+                  type="radio"
+                  name="export-format"
+                  checked={format === opt.id}
+                  disabled={exporting}
+                  onChange={() => useExportStore.getState().setFormat(opt.id)}
+                />
+                {opt.label}
+              </label>
+            ))}
           </div>
+          {isAe && aeInfo && (
+            <p className="mt-1 text-xs text-ui-muted">
+              {aeInfo.found
+                ? `After Effects ${aeInfo.version ?? ''} found ✓`.replace(/\s+/g, ' ')
+                : 'After Effects not found'}
+            </p>
+          )}
         </fieldset>
 
-        {mode === 'layered' && (
-          <fieldset className="mt-3" aria-label="Layered container">
-            <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">Container</legend>
-            <div className="mt-1 flex gap-4">
-              <label className="flex items-center gap-1.5 text-sm text-ui-ink">
-                <input
-                  type="radio"
-                  name="export-container"
-                  checked={container === 'psd'}
-                  onChange={() => useExportStore.getState().setContainer('psd')}
-                />
-                PSD
-              </label>
-              <label className="flex items-center gap-1.5 text-sm text-ui-ink">
-                <input
-                  type="radio"
-                  name="export-container"
-                  checked={container === 'png-folder'}
-                  onChange={() => useExportStore.getState().setContainer('png-folder')}
-                />
-                PNG folder
-              </label>
-            </div>
-          </fieldset>
+        {isAe && (
+          <>
+            <fieldset className="mt-3" aria-label="After Effects project">
+              <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">Project</legend>
+              <div className="mt-1 flex gap-4">
+                <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                  <input
+                    type="radio"
+                    name="ae-project-mode"
+                    checked={aeProjectMode === 'new'}
+                    disabled={exporting}
+                    onChange={() => useExportStore.getState().setAeProjectMode('new')}
+                  />
+                  New project
+                </label>
+                <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                  <input
+                    type="radio"
+                    name="ae-project-mode"
+                    checked={aeProjectMode === 'add'}
+                    disabled={exporting}
+                    onChange={() => useExportStore.getState().setAeProjectMode('add')}
+                  />
+                  Add to open project
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset className="mt-3" aria-label="Road grouping">
+              <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">Roads</legend>
+              <div className="mt-1 flex flex-col gap-1">
+                <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                  <input
+                    type="radio"
+                    name="ae-road-grouping"
+                    checked={aeRoadGrouping === 'per-street'}
+                    disabled={vectorControlsDisabled || !aeInclude.roads}
+                    onChange={() => useExportStore.getState().setAeRoadGrouping('per-street')}
+                  />
+                  One layer per street
+                </label>
+                <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                  <input
+                    type="radio"
+                    name="ae-road-grouping"
+                    checked={aeRoadGrouping === 'per-type'}
+                    disabled={vectorControlsDisabled || !aeInclude.roads}
+                    onChange={() => useExportStore.getState().setAeRoadGrouping('per-type')}
+                  />
+                  One layer per road type
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset className="mt-3" aria-label="Delivery size">
+              <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">Delivery</legend>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Delivery preset"
+                  value={effectiveDeliveryPreset}
+                  disabled={exporting}
+                  onChange={(e) =>
+                    useExportStore.getState().setAeDeliveryPreset(e.target.value as AeDeliveryPresetId)
+                  }
+                  className="rounded border border-ui-edge bg-ui-field px-2 py-1 text-sm text-ui-ink"
+                >
+                  {AE_DELIVERY_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
+                {effectiveDeliveryPreset === 'custom' && (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      aria-label="Delivery width"
+                      min={1}
+                      max={MAX_EXPORT_PX}
+                      value={aeDeliveryCustomWidth}
+                      disabled={exporting}
+                      onChange={(e) => {
+                        const v = Number.parseInt(e.target.value, 10)
+                        if (!Number.isNaN(v)) useExportStore.getState().setAeDeliveryCustomWidth(v)
+                      }}
+                      className="w-20 rounded border border-ui-edge bg-ui-field px-2 py-1 text-sm"
+                    />
+                    <span className="text-xs text-ui-muted">×</span>
+                    <input
+                      type="number"
+                      aria-label="Delivery height"
+                      min={1}
+                      max={MAX_EXPORT_PX}
+                      value={aeDeliveryCustomHeight}
+                      disabled={exporting}
+                      onChange={(e) => {
+                        const v = Number.parseInt(e.target.value, 10)
+                        if (!Number.isNaN(v)) useExportStore.getState().setAeDeliveryCustomHeight(v)
+                      }}
+                      className="w-20 rounded border border-ui-edge bg-ui-field px-2 py-1 text-sm"
+                    />
+                  </div>
+                )}
+              </div>
+            </fieldset>
+
+            <fieldset className="mt-3" aria-label="Include in After Effects">
+              <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">Include</legend>
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                  <input
+                    type="checkbox"
+                    checked={aeInclude.roads}
+                    disabled={vectorControlsDisabled}
+                    onChange={(e) => useExportStore.getState().setAeInclude({ roads: e.target.checked })}
+                  />
+                  Roads
+                </label>
+                <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                  <input
+                    type="checkbox"
+                    checked={aeInclude.borders}
+                    disabled={vectorControlsDisabled}
+                    onChange={(e) => useExportStore.getState().setAeInclude({ borders: e.target.checked })}
+                  />
+                  Borders
+                </label>
+                <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                  <input
+                    type="checkbox"
+                    checked={aeInclude.rivers}
+                    disabled={vectorControlsDisabled}
+                    onChange={(e) => useExportStore.getState().setAeInclude({ rivers: e.target.checked })}
+                  />
+                  Rivers
+                </label>
+                <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                  <input
+                    type="checkbox"
+                    checked={aeInclude.rail}
+                    disabled={vectorControlsDisabled}
+                    onChange={(e) => useExportStore.getState().setAeInclude({ rail: e.target.checked })}
+                  />
+                  Rail
+                </label>
+                <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                  <input
+                    type="checkbox"
+                    checked={aeInclude.placeNames}
+                    disabled={vectorControlsDisabled}
+                    onChange={(e) => useExportStore.getState().setAeInclude({ placeNames: e.target.checked })}
+                  />
+                  Place names as text
+                </label>
+                <label className="flex items-center gap-1.5 text-sm text-ui-ink">
+                  <input
+                    type="checkbox"
+                    checked={aeInclude.locationMarkers}
+                    disabled={exporting}
+                    onChange={(e) => useExportStore.getState().setAeInclude({ locationMarkers: e.target.checked })}
+                  />
+                  Location markers
+                </label>
+              </div>
+            </fieldset>
+          </>
         )}
-        {mode === 'layered' && hasVisibleDrawings && (
+
+        {mode === 'layered' && !isAe && hasVisibleDrawings && (
           <fieldset className="mt-3" aria-label="Drawings">
             <legend className="text-xs font-medium uppercase tracking-wide text-ui-muted">Drawings</legend>
             <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
@@ -238,7 +478,7 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
                   checked={drawingsAsFolder}
                   onChange={() => useExportStore.getState().setDrawingsAsFolder(true)}
                 />
-                In a "Drawings" folder
+                In a &quot;Drawings&quot; folder
               </label>
               <label className="flex items-center gap-1.5 text-sm text-ui-ink">
                 <input
@@ -369,7 +609,8 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
             <button
               type="button"
               onClick={handleCancel}
-              className="rounded-md bg-ui-danger px-3 py-1.5 text-sm font-medium text-white hover:bg-ui-danger-hover"
+              disabled={status === 'building-ae'}
+              className="rounded-md bg-ui-danger px-3 py-1.5 text-sm font-medium text-white hover:bg-ui-danger-hover disabled:opacity-40"
             >
               Cancel
             </button>

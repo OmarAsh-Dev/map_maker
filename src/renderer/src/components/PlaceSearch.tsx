@@ -71,6 +71,11 @@ export default function PlaceSearch() {
       }
     }
     pickedQueryRef.current = place.name
+    useExportStore.getState().setLastSearchedPlace({
+      name: place.name,
+      lng: place.center[0],
+      lat: place.center[1],
+    })
     setQuery(place.name)
     close()
   }
