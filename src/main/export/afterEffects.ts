@@ -22,7 +22,7 @@ export interface AeDiscoveryDeps {
 export interface AeRunOptions {
   pollMs?: number
   timeoutMs?: number
-  spawnAe?: (exePath: string, args: string[]) => void
+  spawnAe?: (exePath: string, args: string[], onError?: (err: Error) => void) => void
 }
 
 interface Candidate {
@@ -188,11 +188,14 @@ export async function writeAeProject(
   return { dataPath, scriptPath }
 }
 
-function defaultSpawnAe(exePath: string, args: string[]): void {
+function defaultSpawnAe(exePath: string, args: string[], onError?: (err: Error) => void): void {
   const child = spawn(exePath, args, {
     detached: true,
     stdio: 'ignore',
     windowsHide: false,
+  })
+  child.once('error', (err) => {
+    onError?.(err)
   })
   child.unref()
 }
@@ -238,15 +241,28 @@ export async function runInAfterEffects(
 
   // Spawn exactly once: AE 2027 runs -s both when already open and on cold launch,
   // and spawning a second AfterFX.exe while booting deadlocks with modal dialogs.
-  spawnAe(exePath, args)
+  let spawnError: Error | null = null
+  try {
+    spawnAe(exePath, args, (err) => {
+      spawnError = err
+    })
+  } catch (err) {
+    spawnError = err instanceof Error ? err : new Error(String(err))
+  }
 
   const startedAt = Date.now()
   while (Date.now() - startedAt < timeoutMs) {
+    if (spawnError) {
+      return { status: 'error', folderPath, message: spawnError.message }
+    }
     const res = await tryReadResult(resultPath, folderPath)
     if (res) return res
     await sleep(pollMs)
   }
 
+  if (spawnError) {
+    return { status: 'error', folderPath, message: (spawnError as Error).message }
+  }
   const finalCheck = await tryReadResult(resultPath, folderPath)
   return finalCheck ?? { status: 'timeout', folderPath }
 }

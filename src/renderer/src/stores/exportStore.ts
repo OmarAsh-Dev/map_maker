@@ -309,7 +309,7 @@ export const useExportStore = create<ExportState>()((set, get) => ({
       })
       return
     }
-    set({ status: 'error', message: progress.message })
+    set({ status: 'error', message: progress.message, exporting: false })
   },
   endExport: (status, message = null) => set({ exporting: false, status, message }),
 }))

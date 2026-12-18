@@ -417,6 +417,8 @@ describe('ExportDialog', () => {
 
     await waitFor(() => expect(useExportStore.getState().status).toBe('error'))
     expect(useExportStore.getState().message).toBe('Composite failed')
+    expect(useExportStore.getState().exporting).toBe(false)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled()
   })
 
   it('unwedges the dialog when main reports done before finishExport resolves', async () => {

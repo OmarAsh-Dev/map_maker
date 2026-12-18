@@ -302,6 +302,9 @@ export function createVectorCollector(config: VectorCollectorConfig) {
       if (sl !== 'place' && sl !== 'water_name') continue
       const placement = l.layout?.['symbol-placement']
       if (placement === 'line' || placement === 'line-center') continue
+      const layout = l.layout ?? {}
+      if ('text-field' in layout && !layout['text-field']) continue
+      if (layout['icon-image'] && !('text-field' in layout)) continue
       convertedTextLayerIds.add(l.id)
       placeQueryLayerIds.push(l.id)
     }
@@ -359,7 +362,7 @@ export function createVectorCollector(config: VectorCollectorConfig) {
           pushMapSegs(roadAllSegs, `${cat}|${level}`, segs)
         } else if (borderSet.has(lid)) {
           const adminLevel = Number(feat.properties?.admin_level ?? 2)
-          const cat = adminLevel >= 3 || lid.includes('state') || lid.includes('3') || lid.includes('4')
+          const cat = adminLevel >= 3 || lid.includes('state') || lid.includes('boundary_3') || lid.includes('boundary_4')
             ? 'administrative.state'
             : 'administrative.country'
           pushMapSegs(borderSegs, cat, segs)
@@ -539,7 +542,11 @@ export function createVectorCollector(config: VectorCollectorConfig) {
         const segs = borderSegs.get(cat) ?? []
         const paths = processPolylines(segs)
         if (paths.length === 0) continue
-        const styleEval = evalCategoryLineStyle(style, layerMap, cat, 'surface', renderZoom, factor)
+        const styleEval =
+          evalCategoryLineStyle(style, layerMap, cat, 'surface', renderZoom, factor) ??
+          (cat === 'administrative.state'
+            ? evalCategoryLineStyle(style, layerMap, 'administrative.country', 'surface', renderZoom, factor)
+            : null)
         if (!styleEval) continue
         const label = cat === 'administrative.country' ? 'Country border' : 'State border'
         registerControl(cat, label, styleEval)

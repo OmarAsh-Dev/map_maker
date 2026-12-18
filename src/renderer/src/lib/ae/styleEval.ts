@@ -30,6 +30,8 @@ export interface TextStyleEval {
 interface LooseLayer {
   id: string
   type?: string
+  minzoom?: number
+  maxzoom?: number
   layout?: Record<string, unknown>
   paint?: Record<string, unknown>
 }
@@ -149,6 +151,17 @@ export function evalZoomNumber(expr: unknown, zoom: number, fallback: number): n
     return out
   }
 
+  if ((expr[0] === '*' || expr[0] === '+' || expr[0] === '-' || expr[0] === '/') && expr.length >= 3) {
+    const a = evalZoomNumber(expr[1], zoom, NaN)
+    const b = evalZoomNumber(expr[2], zoom, NaN)
+    if (Number.isFinite(a) && Number.isFinite(b)) {
+      if (expr[0] === '*') return a * b
+      if (expr[0] === '+') return a + b
+      if (expr[0] === '-') return a - b
+      if (b !== 0) return a / b
+    }
+  }
+
   return firstLiteralNumber(expr) ?? fallback
 }
 
@@ -246,15 +259,20 @@ function isVisibleLine(layer: LooseLayer | undefined): layer is LooseLayer {
   return true
 }
 
-function pickFromMatches(matches: LooseLayer[]): LooseLayer | null {
+function pickFromMatches(matches: LooseLayer[], renderZoom: number): LooseLayer | null {
   if (matches.length === 0) return null
-  return matches.find((l) => !LINK_RE.test(l.id)) ?? matches[0]
+  const inZoom = matches.filter(
+    (l) => (l.minzoom ?? -Infinity) <= renderZoom && renderZoom < (l.maxzoom ?? Infinity),
+  )
+  const pool = inZoom.length > 0 ? inZoom : matches
+  return pool.find((l) => !LINK_RE.test(l.id)) ?? pool[0]
 }
 
 function pickLayerForLevel(
   byId: Map<string, LooseLayer>,
   ids: string[],
   level: 'surface' | 'tunnel' | 'bridge',
+  renderZoom: number,
   predicate: (id: string) => boolean = () => true,
 ): LooseLayer | null {
   const visible = ids
@@ -262,10 +280,10 @@ function pickLayerForLevel(
     .map((id) => byId.get(id))
     .filter(isVisibleLine)
 
-  const exact = pickFromMatches(visible.filter((l) => layerLevel(l.id) === level))
+  const exact = pickFromMatches(visible.filter((l) => layerLevel(l.id) === level), renderZoom)
   if (exact) return exact
   if (level !== 'surface') {
-    const surface = pickFromMatches(visible.filter((l) => layerLevel(l.id) === 'surface'))
+    const surface = pickFromMatches(visible.filter((l) => layerLevel(l.id) === 'surface'), renderZoom)
     if (surface) return surface
   }
   return null
@@ -293,17 +311,17 @@ export function evalCategoryLineStyle(
   const layers = (style.layers ?? []) as unknown as LooseLayer[]
   const byId = new Map(layers.map((l) => [l.id, l]))
 
-  const fillLayer = pickLayerForLevel(byId, entry.fill, level)
+  const fillLayer = pickLayerForLevel(byId, entry.fill, level, renderZoom)
   if (!fillLayer) return null
   const main = evalStroke(fillLayer, renderZoom, factor)
 
   const strokesHidden = areStrokesHidden(style)
   const outlineLayer = strokesHidden
     ? null
-    : pickLayerForLevel(byId, entry.casing, level, (id) => !HATCHING_RE.test(id))
+    : pickLayerForLevel(byId, entry.casing, level, renderZoom, (id) => !HATCHING_RE.test(id))
   const hatchingLayer = strokesHidden
     ? null
-    : pickLayerForLevel(byId, entry.casing, level, (id) => HATCHING_RE.test(id))
+    : pickLayerForLevel(byId, entry.casing, level, renderZoom, (id) => HATCHING_RE.test(id))
 
   const outline = outlineLayer ? evalStroke(outlineLayer, renderZoom, factor) : undefined
   const hatching = hatchingLayer ? evalStroke(hatchingLayer, renderZoom, factor) : undefined

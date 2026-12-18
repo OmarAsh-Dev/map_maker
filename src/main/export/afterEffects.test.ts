@@ -197,4 +197,16 @@ describe('runInAfterEffects', () => {
     expect(spawnAe).toHaveBeenCalledTimes(1)
     expect(res).toEqual({ status: 'timeout', folderPath: dir })
   })
+
+  it('aborts polling immediately with error status when spawning AfterFX.exe emits an error', async () => {
+    const dir = await makeTempDir()
+    const res = await runInAfterEffects('C:\\Missing\\AfterFX.exe', dir, join(dir, 'build.jsx'), {
+      pollMs: 10,
+      timeoutMs: 5000,
+      spawnAe: (_exe, _args, onError) => {
+        setTimeout(() => onError?.(new Error('spawn ENOENT')), 15)
+      },
+    })
+    expect(res).toEqual({ status: 'error', folderPath: dir, message: 'spawn ENOENT' })
+  })
 })

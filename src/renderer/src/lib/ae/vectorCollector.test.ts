@@ -234,4 +234,64 @@ describe('createVectorCollector', () => {
     expect(out.texts).toEqual([])
     expect(out.nulls).toEqual([])
   })
+
+  it('keeps zoom-suffixed country borders as Country, preserves shared state borders, and skips hidden place text', () => {
+    const customStyle: StyleSpecification = {
+      version: 8,
+      sources: { openmaptiles: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } },
+      layers: [
+        { id: 'boundary_country_z0-4', type: 'line', source: 'openmaptiles', 'source-layer': 'boundary', paint: { 'line-color': '#555555', 'line-width': 2 } },
+        {
+          id: 'place_hidden_text',
+          type: 'symbol',
+          source: 'openmaptiles',
+          'source-layer': 'place',
+          layout: { 'text-field': '', 'icon-image': 'city-dot' },
+          paint: { 'text-color': '#222222' },
+        },
+      ],
+    }
+    const customMap: LayerMap = {
+      administrative: { fill: ['boundary_country_z0-4'], casing: [], labels: ['place_hidden_text'] },
+      'administrative.country': { fill: ['boundary_country_z0-4'], casing: [], labels: [] },
+      'administrative.state': { fill: [], casing: [], labels: [] },
+    }
+    const collector = createVectorCollector({
+      style: customStyle,
+      layerMap: customMap,
+      bounds: BOUNDS,
+      plan,
+      renderZoom: 10,
+      factor: 1,
+      include: { roads: false, borders: true, rivers: false, rail: false, placeNames: true, locationMarkers: false },
+      roadGrouping: 'per-street',
+      originPlace: null,
+    })
+    collector.collectFromChunk(
+      makeMockMap(
+        [
+          {
+            layer: { id: 'boundary_country_z0-4' },
+            properties: { admin_level: 2 },
+            geometry: { type: 'LineString', coordinates: [[31.222, 30.035], [31.248, 30.035]] },
+          },
+          {
+            layer: { id: 'boundary_country_z0-4' },
+            properties: { admin_level: 4 },
+            geometry: { type: 'LineString', coordinates: [[31.222, 30.05], [31.248, 30.05]] },
+          },
+          {
+            layer: { id: 'place_hidden_text' },
+            properties: { name: 'Hidden City' },
+            geometry: { type: 'Point', coordinates: [31.235, 30.045] },
+          },
+        ],
+        [],
+      ),
+    )
+    const out = collector.finalize()
+    expect(out.vectors.map((v) => v.name).sort()).toEqual(['Country border', 'State border'])
+    expect(out.texts).toEqual([])
+    expect(out.convertedTextLayerIds.has('place_hidden_text')).toBe(false)
+  })
 })

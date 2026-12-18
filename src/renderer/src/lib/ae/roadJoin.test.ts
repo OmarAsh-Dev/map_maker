@@ -75,6 +75,19 @@ describe('subtractNamedSegments', () => {
     expect(remaining[0]).toEqual([[50, 50], [50, 120]])
     expect(remaining[1]).toEqual([[20, 80], [80, 80]])
   })
+
+  it('handles 16K diagonal named highways in O(L) without quadratic bounding-box grid blowup', () => {
+    const named: Pt[][] = [[[0, 0], [16000, 16000]]]
+    const all: Seg[] = [
+      [[4000, 4000.5], [12000, 11999.5]], // lies along diagonal -> dropped
+      [[4000, 12000], [12000, 4000]], // perpendicular crossing -> kept
+    ]
+    const t0 = performance.now()
+    const remaining = subtractNamedSegments(all, named, 1.5)
+    const elapsed = performance.now() - t0
+    expect(remaining).toEqual([[[4000, 12000], [12000, 4000]]])
+    expect(elapsed).toBeLessThan(100)
+  })
 })
 
 describe('simplifyPolyline', () => {

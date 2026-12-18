@@ -247,19 +247,37 @@ export function subtractNamedSegments(
   }
   if (namedSegs.length === 0) return allSegments
 
-  const cellSize = Math.max(8, tolerancePx * 4)
+  const cellSize = Math.max(32, tolerancePx * 8)
   const grid = new Map<string, number[]>()
+  const insertCell = (cx: number, cy: number, idx: number) => {
+    const key = `${cx},${cy}`
+    const list = grid.get(key)
+    if (list) {
+      if (list[list.length - 1] !== idx) list.push(idx)
+    } else {
+      grid.set(key, [idx])
+    }
+  }
+
+  // Step along each named segment in O(L / cellSize) instead of filling the full AABB
+  // (a long diagonal highway in a 16K export would otherwise allocate millions of cells).
   namedSegs.forEach(([a, b], idx) => {
-    const x0 = Math.floor((Math.min(a[0], b[0]) - tolerancePx) / cellSize)
-    const x1 = Math.floor((Math.max(a[0], b[0]) + tolerancePx) / cellSize)
-    const y0 = Math.floor((Math.min(a[1], b[1]) - tolerancePx) / cellSize)
-    const y1 = Math.floor((Math.max(a[1], b[1]) + tolerancePx) / cellSize)
-    for (let x = x0; x <= x1; x++) {
-      for (let y = y0; y <= y1; y++) {
-        const key = `${x},${y}`
-        const list = grid.get(key)
-        if (list) list.push(idx)
-        else grid.set(key, [idx])
+    const dx = b[0] - a[0]
+    const dy = b[1] - a[1]
+    const steps = Math.max(1, Math.ceil((Math.hypot(dx, dy) / cellSize) * 2))
+    let prevCx = Number.NaN
+    let prevCy = Number.NaN
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps
+      const cx = Math.floor((a[0] + dx * t) / cellSize)
+      const cy = Math.floor((a[1] + dy * t) / cellSize)
+      if (cx === prevCx && cy === prevCy) continue
+      prevCx = cx
+      prevCy = cy
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          insertCell(cx + ox, cy + oy, idx)
+        }
       }
     }
   })

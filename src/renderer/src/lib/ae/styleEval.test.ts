@@ -187,6 +187,25 @@ describe('evalCategoryLineStyle', () => {
     expect(pathBridge.outline?.widthPx).toBe(6)
     expect(pathBridge.outline?.dashes).toBeUndefined() // [1, 0] gap=0 is solid
   })
+
+  it('respects minzoom/maxzoom bands and evaluates arithmetic width-scale wrappers around match expressions', () => {
+    expect(evalZoomNumber(['*', 2.5, ['match', ['get', 'class'], 'primary', 6, 3]], 14, 1)).toBeCloseTo(15, 5)
+
+    const zoomBanded: StyleSpecification = {
+      version: 8,
+      sources: {},
+      layers: [
+        { id: 'road_primary_low', type: 'line', source: 'openmaptiles', maxzoom: 12, paint: { 'line-color': '#aaaaaa', 'line-width': 2 } },
+        { id: 'road_primary_high', type: 'line', source: 'openmaptiles', minzoom: 12, paint: { 'line-color': '#ff0000', 'line-width': 9 } },
+      ],
+    }
+    const lm: LayerMap = {
+      'road.arterial': { fill: ['road_primary_low', 'road_primary_high'], casing: [], labels: [] },
+    }
+    const atHigh = evalCategoryLineStyle(zoomBanded, lm, 'road.arterial', 'surface', 15, 1)!
+    expect(atHigh.widthPx).toBe(9)
+    expect(atHigh.color).toEqual([1, 0, 0])
+  })
 })
 
 describe('evalSymbolTextStyle', () => {

@@ -71,6 +71,7 @@ interface MockComp {
   duration: number
   frameRate: number
   bgColor: [number, number, number]
+  hideShyLayers: boolean
   parentFolder: unknown
   openedInViewer: boolean
   layerList: MockLayer[]
@@ -160,6 +161,7 @@ function runBuildScript(
           duration,
           frameRate,
           bgColor: [0, 0, 0],
+          hideShyLayers: false,
           parentFolder: project.rootFolder,
           openedInViewer: false,
           layerList: [],
@@ -397,10 +399,11 @@ describe('AE_BUILD_SCRIPT', () => {
     expect(mainComp.layerList.some((l) => l.name === 'Attribution')).toBe(true)
     expect(mapComp.layerList.some((l) => l.name === 'Attribution')).toBe(false)
 
-    // Shy location marker nulls live in Main comp, parented to Map precomp
+    // Shy location marker nulls live in Main comp, parented to Map precomp, with shy toggle enabled
     const originNull = mainComp.layerList.find((l) => l.name === 'Origin – Tahrir Square')!
     expect(originNull.shy).toBe(true)
     expect(originNull.parent).toBe(precompLayer)
+    expect(mainComp.hideShyLayers).toBe(true)
 
     // Map Controls sits at top of Map precomp with per-category controls + Draw-on % + Stagger %
     expect(mapComp.layerList[0].name).toBe('Map Controls')
@@ -446,5 +449,15 @@ describe('AE_BUILD_SCRIPT', () => {
     const run = runBuildScript(makePayload('new'), { badFonts: new Set(['NotoSans-Bold']) })
     expect(run.result?.status).toBe('ok')
     expect(run.result?.missingFonts).toContain('Noto Sans Bold')
+  })
+
+  it('shifts multi-line attribution upward so the bottom line stays inside the main comp', () => {
+    const single = runBuildScript(makePayload('new'))
+    const multi = runBuildScript({ ...makePayload('new'), attribution: 'Source: Esri\n© OpenStreetMap' })
+    const singleAttr = single.comps.find((c) => c.name === 'Cairo')!.layerList.find((l) => l.name === 'Attribution')!
+    const multiAttr = multi.comps.find((c) => c.name === 'Cairo')!.layerList.find((l) => l.name === 'Attribution')!
+    const y1 = (singleAttr.property('ADBE Transform Group').property('ADBE Position').value as [number, number])[1]
+    const y2 = (multiAttr.property('ADBE Transform Group').property('ADBE Position').value as [number, number])[1]
+    expect(y2).toBeLessThan(y1 - 10)
   })
 })
