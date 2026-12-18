@@ -7,6 +7,7 @@ interface MockProp {
   matchName: string
   value: unknown
   expression: string
+  maskMode?: number
   children: MockProp[]
   addProperty(matchName: string): MockProp
   property(nameOrIndex: string | number): MockProp
@@ -55,12 +56,19 @@ interface MockLayer {
   name: string
   label: number
   shy: boolean
+  enabled: boolean
   collapseTransformation: boolean
   parent: MockLayer | null
+  trackMatteLayer: MockLayer | null
+  trackMatteType: number
   source: unknown
   root: MockProp
   property(name: string): MockProp
   moveToBeginning(): void
+  moveBefore(other: MockLayer): void
+  moveAfter(other: MockLayer): void
+  setTrackMatte(matte: MockLayer, type: number): void
+  sourceRectAtTime(time: number, extents: boolean): { top: number; left: number; width: number; height: number }
 }
 
 interface MockComp {
@@ -109,8 +117,11 @@ function runBuildScript(
       name,
       label: 0,
       shy: false,
+      enabled: true,
       collapseTransformation: false,
       parent: null,
+      trackMatteLayer: null,
+      trackMatteType: 0,
       source,
       root,
       property(propName: string) {
@@ -137,6 +148,33 @@ function runBuildScript(
           comp.layerList.splice(idx, 1)
           comp.layerList.unshift(layer)
         }
+      },
+      moveBefore(other: MockLayer) {
+        const from = comp.layerList.indexOf(layer)
+        if (from >= 0) comp.layerList.splice(from, 1)
+        const to = comp.layerList.indexOf(other)
+        if (to >= 0) comp.layerList.splice(to, 0, layer)
+        else comp.layerList.unshift(layer)
+      },
+      moveAfter(other: MockLayer) {
+        const from = comp.layerList.indexOf(layer)
+        if (from >= 0) comp.layerList.splice(from, 1)
+        const to = comp.layerList.indexOf(other)
+        if (to >= 0) comp.layerList.splice(to + 1, 0, layer)
+        else comp.layerList.push(layer)
+      },
+      setTrackMatte(matte: MockLayer, type: number) {
+        layer.trackMatteLayer = matte
+        layer.trackMatteType = type
+        matte.enabled = false
+      },
+      sourceRectAtTime() {
+        const doc = kind === 'text'
+          ? (root.property('ADBE Text Properties').property('ADBE Text Document').value as { text?: string; fontSize?: number })
+          : null
+        const size = doc?.fontSize ?? 20
+        const len = Math.max(1, (doc?.text ?? '').length)
+        return { top: -size * 0.72, left: 0, width: len * size * 0.6, height: size * 0.9 }
       },
     }
     comp.layerList.unshift(layer)
@@ -190,7 +228,13 @@ function runBuildScript(
       },
     },
     importFile(importOpts: { file: { fsName: string } }) {
-      const item = { name: importOpts.file.fsName.split('/').pop() ?? 'img.png', path: importOpts.file.fsName, parentFolder: project.rootFolder }
+      const item = {
+        name: importOpts.file.fsName.split('/').pop() ?? 'img.png',
+        path: importOpts.file.fsName,
+        width: 200,
+        height: 100,
+        parentFolder: project.rootFolder,
+      }
       importedFiles.push(item)
       return item
     },
@@ -231,6 +275,8 @@ function runBuildScript(
 
   class MockShape {
     vertices: [number, number][] = []
+    inTangents: [number, number][] = []
+    outTangents: [number, number][] = []
     closed = false
   }
 
@@ -262,6 +308,17 @@ function runBuildScript(
     CENTER_JUSTIFY: 3,
   }
 
+  const MaskMode = {
+    NONE: 6812,
+    ADD: 6813,
+    SUBTRACT: 6814,
+  }
+
+  const TrackMatteType = {
+    NO_TRACK_MATTE: 5012,
+    ALPHA: 5013,
+  }
+
   try {
     const fn = new Function(
       'app',
@@ -271,10 +328,23 @@ function runBuildScript(
       'ImportOptions',
       'Shape',
       'ParagraphJustification',
+      'MaskMode',
+      'TrackMatteType',
       'alert',
       AE_BUILD_SCRIPT,
     )
-    fn(app, dollar, MockFile, { desktop: { fsName: 'C:/Desktop' } }, MockImportOptions, MockShape, ParagraphJustification, () => {})
+    fn(
+      app,
+      dollar,
+      MockFile,
+      { desktop: { fsName: 'C:/Desktop' } },
+      MockImportOptions,
+      MockShape,
+      ParagraphJustification,
+      MaskMode,
+      TrackMatteType,
+      () => {},
+    )
   } finally {
     delete (globalThis as Record<string, unknown>).MAP_MAKER_DATA
   }
@@ -459,5 +529,176 @@ describe('AE_BUILD_SCRIPT', () => {
     const y1 = (singleAttr.property('ADBE Transform Group').property('ADBE Position').value as [number, number])[1]
     const y2 = (multiAttr.property('ADBE Transform Group').property('ADBE Position').value as [number, number])[1]
     expect(y2).toBeLessThan(y1 - 10)
+  })
+
+  it('builds native shape, text (curved + background), footage (fitBox + track matte), and Collapse-Transformations marker precomps in Markers and Images/Markers', () => {
+    const payload: AeExportPayload = {
+      ...makePayload('add'),
+      overlays: [
+        {
+          kind: 'shape',
+          name: 'Spotlight Dim',
+          position: [2000, 1000],
+          opacity: 0.35,
+          groups: [
+            {
+              name: 'Dim Rect',
+              shapes: [{ kind: 'rect', width: 4000, height: 2000, roundness: 0 }],
+              strokes: [{ name: 'Border', color: [1, 1, 1], width: 2 }],
+              fill: { color: [0, 0, 0], opacity: 1 },
+            },
+          ],
+          masks: [
+            {
+              mode: 'subtract',
+              path: {
+                vertices: [[2100, 1000], [2000, 1100], [1900, 1000], [2000, 900]],
+                inTangents: [[0, -55], [55, 0], [0, 55], [-55, 0]],
+                outTangents: [[0, 55], [-55, 0], [0, -55], [55, 0]],
+                closed: true,
+              },
+            },
+          ],
+          effects: {
+            dropShadow: { color: [0, 0, 0], opacity: 0.4, direction: 180, distance: 4, blur: 6 },
+            glow: { radius: 12, intensity: 1.2, color: [1, 0, 0] },
+            blur: 8,
+          },
+        },
+        {
+          kind: 'text',
+          name: 'Curved Arabic',
+          text: 'شارع النيل',
+          x: 0,
+          y: 0,
+          font: 'Noto Sans Bold',
+          size: 32,
+          color: [0.1, 0.2, 0.3],
+          tracking: 150,
+          justify: 'center',
+          anchorAlign: 'center-middle',
+          opacity: 0.9,
+          pathMask: {
+            vertices: [[100, 500], [900, 500]],
+            inTangents: [[0, 0], [-80, -60]],
+            outTangents: [[80, -60], [0, 0]],
+            closed: false,
+          },
+        },
+        {
+          kind: 'text',
+          name: 'Banner Text',
+          text: 'Nile View',
+          x: 500,
+          y: 400,
+          rotation: 12,
+          font: 'Segoe UI Bold',
+          size: 24,
+          color: [0, 0, 0],
+          opacity: 1,
+          anchorAlign: 'center-middle',
+          backgroundBox: {
+            kind: 'tape',
+            color: [0.96, 0.96, 0.2],
+            padX: 14,
+            padY: 7,
+            opacity: 1,
+            tiltDeg: -1.5,
+          },
+        },
+        {
+          kind: 'precomp',
+          name: 'Photo Circle',
+          compName: 'Marker - Photo Circle',
+          width: 120,
+          height: 120,
+          anchor: [60, 60],
+          position: [1200, 600],
+          opacity: 0.85,
+          layers: [
+            {
+              kind: 'footage',
+              name: 'Photo',
+              file: 'images/markers/m1-photo.png',
+              opacity: 1,
+              fitBox: { frameX: 28, frameY: 28, frameW: 64, frameH: 64, fit: 'cover', zoom: 1.5, panX: 0.5, panY: 0 },
+              clipMask: {
+                name: 'Photo Clip',
+                shapes: [{ kind: 'ellipse', width: 64, height: 64, position: [60, 60] }],
+              },
+            },
+            {
+              kind: 'shape',
+              name: 'Ring',
+              position: [0, 0],
+              opacity: 1,
+              trim: { start: 0, end: 100 },
+              groups: [
+                {
+                  name: 'Ring',
+                  shapes: [{ kind: 'ellipse', width: 64, height: 64, position: [60, 60] }],
+                  strokes: [{ name: 'Ring', color: [0.9, 0.1, 0.3], width: 4 }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+
+    const run = runBuildScript(payload)
+    expect(run.result?.status).toBe('ok')
+    expect(run.result?.counts?.overlays).toBe(4)
+
+    const rootFolder = run.folders.find((f) => f.name === 'Map Maker – Cairo')!
+    const markersFolder = run.folders.find((f) => f.name === 'Markers')!
+    const imagesMarkersFolder = run.folders.find((f) => f.name === 'Markers' && f.parentFolder !== rootFolder)!
+    expect(markersFolder.parentFolder).toBe(rootFolder)
+    expect(imagesMarkersFolder.parentFolder).toBe(run.folders.find((f) => f.name === 'Images'))
+
+    const mapComp = run.comps.find((c) => c.name === 'Cairo Map')!
+    const dimLayer = mapComp.layerList.find((l) => l.name === 'Spotlight Dim')!
+    // Stroke added before Fill in ADBE Vectors Group so Stroke renders on top
+    const dimGrpVecs = dimLayer.property('ADBE Root Vectors Group').children[0].property('ADBE Vectors Group')
+    const strokeIdx = dimGrpVecs.children.findIndex((c) => c.matchName === 'ADBE Vector Graphic - Stroke')
+    const fillIdx = dimGrpVecs.children.findIndex((c) => c.matchName === 'ADBE Vector Graphic - Fill')
+    expect(strokeIdx).toBeGreaterThan(-1)
+    expect(fillIdx).toBeGreaterThan(strokeIdx)
+    // Subtract mask + Drop Shadow opacity 0..255 + Glow + Blur
+    const maskAtom = dimLayer.property('ADBE Mask Parade').children[0]
+    expect(maskAtom.maskMode).toBe(6814)
+    const fxChildren = dimLayer.property('ADBE Effect Parade').children
+    const ds = fxChildren.find((c) => c.matchName === 'ADBE Drop Shadow')!
+    expect(ds.property('ADBE Drop Shadow-0002').value).toBeCloseTo(0.4 * 255, 2)
+    expect(fxChildren.some((c) => c.matchName === 'ADBE Glo2')).toBe(true)
+    expect(fxChildren.some((c) => c.matchName === 'ADBE Gaussian Blur 2')).toBe(true)
+
+    // Curved text has MaskMode.NONE and ADBE Text Path Options wired
+    const curvedLayer = mapComp.layerList.find((l) => l.name === 'Curved Arabic')!
+    expect(curvedLayer.property('ADBE Mask Parade').children[0].maskMode).toBe(6812)
+    const pathOpts = curvedLayer.property('ADBE Text Properties').property('ADBE Text Path Options')
+    expect(pathOpts.property('ADBE Text Path').value).toBe(1)
+    expect(pathOpts.property('ADBE Text Perpendicular To Path').value).toBe(true)
+
+    // Banner text has parented tape background layer directly beneath it
+    const bannerLayer = mapComp.layerList.find((l) => l.name === 'Banner Text')!
+    const bgLayer = mapComp.layerList.find((l) => l.name === 'Banner Text Background')!
+    expect(bgLayer.parent).toBe(bannerLayer)
+    expect(bgLayer.property('ADBE Transform Group').property('ADBE Rotate Z').value).toBeCloseTo(-1.5, 4)
+
+    // Precomp placed with collapseTransformation = true, anchorPoint, opacity, and child track matte
+    const markerPrecomp = run.comps.find((c) => c.name === 'Marker - Photo Circle')!
+    expect(markerPrecomp.parentFolder).toBe(markersFolder)
+    const precompLayer = mapComp.layerList.find((l) => l.source === markerPrecomp)!
+    expect(precompLayer.collapseTransformation).toBe(true)
+    expect(precompLayer.property('ADBE Transform Group').property('ADBE Anchor Point').value).toEqual([60, 60])
+    expect(precompLayer.property('ADBE Transform Group').property('ADBE Position').value).toEqual([1200, 600])
+    expect(precompLayer.property('ADBE Transform Group').property('ADBE Opacity').value).toBeCloseTo(85, 4)
+
+    const photoLayer = markerPrecomp.layerList.find((l) => l.name === 'Photo')!
+    const matteLayer = markerPrecomp.layerList.find((l) => l.name === 'Photo Clip')!
+    expect(photoLayer.trackMatteLayer).toBe(matteLayer)
+    expect(photoLayer.trackMatteType).toBe(5013)
+    expect(run.importedFiles.some((f) => f.path.endsWith('images/markers/m1-photo.png'))).toBe(true)
   })
 })

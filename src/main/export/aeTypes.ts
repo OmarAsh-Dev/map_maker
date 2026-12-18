@@ -14,6 +14,7 @@ export interface AeIncludeOptions {
   rail: boolean
   placeNames: boolean
   locationMarkers: boolean
+  drawings?: boolean
 }
 
 export type AeRgb01 = [number, number, number]
@@ -81,11 +82,151 @@ export interface AeImageLayer {
   stackRole: 'geometry' | 'labels'
 }
 
-/** Reserved for Milestone 2 (drawings & 12 native marker precomps); empty in Milestone 1. */
-export interface AeOverlayItem {
-  kind: 'shape' | 'text' | 'footage' | 'precomp'
+export interface AeBezierPath {
+  vertices: [number, number][]
+  inTangents?: [number, number][]
+  outTangents?: [number, number][]
+  closed: boolean
+}
+
+export type AeShapeItem =
+  | { kind: 'bezier'; path: AeBezierPath }
+  | { kind: 'rect'; width: number; height: number; roundness?: number; position?: [number, number] }
+  | { kind: 'ellipse'; width: number; height: number; position?: [number, number] }
+
+export interface AeOverlayStroke {
+  name?: string
+  color: AeRgb01
+  width: number
+  opacity?: number
+  lineCap?: 'round' | 'butt'
+  lineJoin?: 'round' | 'miter'
+  dashes?: number[]
+}
+
+export interface AeShapeFill {
+  color: AeRgb01
+  opacity?: number
+}
+
+export interface AeShapeGroup {
   name: string
-  [key: string]: unknown
+  shapes: AeShapeItem[]
+  trim?: { start: number; end: number; offset?: number }
+  strokes?: AeOverlayStroke[]
+  fill?: AeShapeFill
+}
+
+export interface AeOverlayMask {
+  path: AeBezierPath
+  mode: 'subtract' | 'add' | 'none'
+}
+
+export interface AeDropShadowEffect {
+  color: AeRgb01
+  opacity: number
+  direction: number
+  distance: number
+  blur: number
+}
+
+export interface AeGlowEffect {
+  radius: number
+  intensity: number
+  color?: AeRgb01
+}
+
+export interface AeOverlayEffects {
+  dropShadow?: AeDropShadowEffect
+  glow?: AeGlowEffect
+  blur?: number
+}
+
+export interface AeTextBackground {
+  kind: 'box' | 'tape'
+  color: AeRgb01
+  padX: number
+  padY: number
+  opacity: number
+  tiltDeg?: number
+  shadow?: AeDropShadowEffect
+}
+
+export interface AeFitBox {
+  frameX: number
+  frameY: number
+  frameW: number
+  frameH: number
+  fit: 'cover' | 'contain'
+  zoom: number
+  panX: number
+  panY: number
+}
+
+export interface AeOverlayShapeLayer {
+  kind: 'shape'
+  name: string
+  position?: [number, number]
+  anchor?: [number, number]
+  rotation?: number
+  opacity: number
+  trim?: { start: number; end: number; offset?: number; trimType?: 'simultaneously' | 'individually' }
+  groups: AeShapeGroup[]
+  masks?: AeOverlayMask[]
+  effects?: AeOverlayEffects
+}
+
+export interface AeOverlayTextLayer {
+  kind: 'text'
+  name: string
+  text: string
+  x: number
+  y: number
+  rotation?: number
+  font: string
+  size: number
+  color: AeRgb01
+  haloColor?: AeRgb01
+  haloWidth?: number
+  tracking?: number
+  justify?: 'left' | 'center' | 'right'
+  anchorAlign?: 'baseline' | 'center-middle' | 'left-middle' | 'center-top' | 'center-bottom'
+  opacity: number
+  pathMask?: AeBezierPath
+  effects?: { dropShadow?: AeDropShadowEffect }
+  backgroundBox?: AeTextBackground
+}
+
+export interface AeOverlayFootageLayer {
+  kind: 'footage'
+  name: string
+  file: string
+  position?: [number, number]
+  scale?: [number, number]
+  opacity: number
+  fitBox?: AeFitBox
+  clipMask?: { name: string; shapes: AeShapeItem[] }
+}
+
+export type AeOverlayChildLayer = AeOverlayShapeLayer | AeOverlayTextLayer | AeOverlayFootageLayer
+
+export interface AeOverlayPrecompLayer {
+  kind: 'precomp'
+  name: string
+  compName: string
+  width: number
+  height: number
+  anchor: [number, number]
+  position: [number, number]
+  opacity: number
+  layers: AeOverlayChildLayer[]
+}
+
+export type AeOverlayItem = AeOverlayChildLayer | AeOverlayPrecompLayer
+
+export interface AeMarkerAsset {
+  file: string
+  dataUrl: string
 }
 
 export interface AeCompSpec {
@@ -108,6 +249,7 @@ export interface AeExportPayload {
   texts: AeTextLayer[]
   nulls: AeNullMarker[]
   overlays: AeOverlayItem[]
+  markerAssets?: AeMarkerAsset[]
 }
 
 export interface AeResult {
@@ -115,7 +257,7 @@ export interface AeResult {
   aepPath?: string
   folderPath: string
   missingFonts?: string[]
-  counts?: { images: number; vectors: number; texts: number; nulls: number }
+  counts?: { images: number; vectors: number; texts: number; nulls: number; overlays?: number }
   durationMs?: number
   message?: string
 }

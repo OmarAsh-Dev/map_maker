@@ -684,4 +684,51 @@ describe('ExportSession after-effects mode', () => {
     await session.finish()
     expect(events.at(-1)).toMatchObject({ stage: 'done', aeResult: { status: 'not-found' } })
   })
+
+  it('writes PNG and SVG markerAssets into images/markers as PNGs and rejects path traversal', async () => {
+    const outPath = join(dir, 'Assets.aep')
+    const pngBytes = await solidPng(255, 0, 0, 16)
+    const pngUrl = `data:image/png;base64,${pngBytes.toString('base64')}`
+    const svgUrl = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#00ff00"/></svg>')}`
+
+    const spec: ExportJobSpec = {
+      ...layeredSpec('png-folder', outPath),
+      container: 'after-effects',
+      groups: [{ id: 'background', label: 'Background', stackRole: 'geometry' }],
+    }
+    const session = new ExportSession(spec, () => {}, {
+      findAfterEffects: async () => ({ found: false, exePath: null, version: null }),
+    })
+    await session.addChunk('Background', { col: 0, row: 0, png: await solidPng(10, 20, 30, 32) })
+    session.setAeData({
+      ...sampleAePayload(),
+      markerAssets: [
+        { file: 'images/markers/m1-photo.png', dataUrl: pngUrl },
+        { file: 'images/markers/m2-logo.png', dataUrl: svgUrl },
+      ],
+    })
+    await session.finish()
+
+    const markersDir = join(dir, 'Assets (After Effects)', 'images', 'markers')
+    expect((await readdir(markersDir)).sort()).toEqual(['m1-photo.png', 'm2-logo.png'])
+    const svgConverted = await sharp(join(markersDir, 'm2-logo.png')).metadata()
+    expect(svgConverted.format).toBe('png')
+    expect(svgConverted.width).toBe(24)
+
+    // Reject traversal path outside images/markers/
+    const badSpec: ExportJobSpec = {
+      ...layeredSpec('png-folder', join(dir, 'BadAsset.aep')),
+      container: 'after-effects',
+      groups: [],
+    }
+    const badSession = new ExportSession(badSpec, () => {}, {
+      findAfterEffects: async () => ({ found: false, exePath: null, version: null }),
+    })
+    badSession.setAeData({
+      ...sampleAePayload(),
+      overlays: [{ kind: 'shape', name: 'S', opacity: 1, groups: [] }] as never,
+      markerAssets: [{ file: 'images/markers/../../evil.png', dataUrl: pngUrl }],
+    })
+    await expect(badSession.finish()).rejects.toThrow(/invalid marker asset/i)
+  })
 })

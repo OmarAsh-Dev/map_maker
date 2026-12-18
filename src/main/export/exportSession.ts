@@ -50,6 +50,19 @@ const FLAT_GROUP = 'Flat'
 const PSD_MEMORY_BUDGET = 512 * 1024 ** 2
 
 const DRAWING_PREFIX = 'Drawing - '
+const MARKER_ASSET_FILE_RE = /^images\/markers\/[a-zA-Z0-9._-]+\.png$/
+
+function decodeDataUrl(dataUrl: string): Buffer {
+  const comma = dataUrl.indexOf(',')
+  if (comma < 0 || !dataUrl.startsWith('data:')) {
+    throw new Error('Invalid marker data URL')
+  }
+  const header = dataUrl.slice(5, comma)
+  const payload = dataUrl.slice(comma + 1)
+  return header.includes(';base64')
+    ? Buffer.from(payload, 'base64')
+    : Buffer.from(decodeURIComponent(payload), 'utf8')
+}
 
 function slugify(label: string): string {
   const slug = label
@@ -270,6 +283,15 @@ export class ExportSession {
       throw new Error(message)
     }
 
+    const assets = this.aePayload.markerAssets ?? []
+    for (const asset of assets) {
+      if (typeof asset.file !== 'string' || !MARKER_ASSET_FILE_RE.test(asset.file) || asset.file.includes('..')) {
+        const message = `Invalid marker asset path: ${String(asset.file)}`
+        this.fail(message)
+        throw new Error(message)
+      }
+    }
+
     const alloc = this.aeDeps.allocateAeFolder ?? allocateAeFolder
     const detect = this.aeDeps.findAfterEffects ?? findAfterEffects
     const writeProj = this.aeDeps.writeAeProject ?? writeAeProject
@@ -278,6 +300,26 @@ export class ExportSession {
     const { folderPath, projectName } = await alloc(this.spec.outPath)
     const imagesDir = join(folderPath, 'images')
     await mkdir(imagesDir, { recursive: true })
+
+    if (assets.length > 0) {
+      const markersDir = join(imagesDir, 'markers')
+      await mkdir(markersDir, { recursive: true })
+      for (const asset of assets) {
+        const resolved = join(folderPath, asset.file)
+        if (dirname(resolved) !== markersDir) {
+          const message = `Invalid marker asset path: ${asset.file}`
+          this.fail(message)
+          throw new Error(message)
+        }
+        try {
+          const raw = decodeDataUrl(asset.dataUrl)
+          const png = await sharp(raw, { limitInputPixels: false }).png().toBuffer()
+          await writeFile(resolved, png)
+        } catch {
+          // Corrupt individual marker image; build.jsx falls back cleanly if missing.
+        }
+      }
+    }
 
     const imageLayers: AeImageLayer[] = []
     for (let i = 0; i < visibleGroups.length; i++) {
@@ -297,8 +339,9 @@ export class ExportSession {
       })
     }
 
+    const { markerAssets: _dropAssets, ...basePayload } = this.aePayload
     const payload: AeExportPayload = {
-      ...this.aePayload,
+      ...basePayload,
       name: projectName,
       images: imageLayers,
     }

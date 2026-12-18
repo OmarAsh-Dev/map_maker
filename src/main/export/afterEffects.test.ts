@@ -121,9 +121,20 @@ describe('serializeAeData & writeAeProject', () => {
     const { dataPath, scriptPath } = await writeAeProject(dir, payload, '// build')
     const dataBuf = await readFile(dataPath)
     const scriptBuf = await readFile(scriptPath)
-    expect(dataBuf[0]).not.toBe(0xef)
+    const buf = dataBuf
+    expect(buf[0]).not.toBe(0xef)
     expect(scriptBuf[0]).not.toBe(0xef)
     expect(scriptBuf.toString('utf8')).toBe('// build')
+  })
+
+  it('strips markerAssets when serializing map-data.jsxinc', () => {
+    const payload = {
+      ...samplePayload(),
+      markerAssets: [{ file: 'images/markers/m1-photo.png', dataUrl: 'data:image/png;base64,AAAA' }],
+    }
+    const code = serializeAeData(payload)
+    expect(code).not.toContain('markerAssets')
+    expect(code).not.toContain('data:image/png')
   })
 })
 

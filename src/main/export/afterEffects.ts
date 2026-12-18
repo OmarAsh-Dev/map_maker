@@ -169,7 +169,8 @@ export async function allocateAeFolder(baseFilePath: string): Promise<{ folderPa
 }
 
 export function serializeAeData(data: AeExportPayload): string {
-  const literal = JSON.stringify(data)
+  const { markerAssets: _drop, ...jsxData } = data
+  const literal = JSON.stringify(jsxData)
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029')
   return `var MAP_MAKER_DATA = ${literal};\n`
