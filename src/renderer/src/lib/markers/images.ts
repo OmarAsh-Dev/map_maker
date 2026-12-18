@@ -86,7 +86,7 @@ export function clearMarkerImageCache(): void {
   inFlightPhotos.clear()
 }
 
-function getMeasureContext(): MarkerContext {
+export function getMeasureContext(): MarkerContext {
   if (sharedMeasureCtx) return sharedMeasureCtx
   const ctx = canvasFactory(1, 1).getContext('2d')
   sharedMeasureCtx = ctx ?? fallbackMeasureContext()

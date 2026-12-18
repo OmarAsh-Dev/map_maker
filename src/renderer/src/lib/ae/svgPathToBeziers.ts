@@ -199,19 +199,20 @@ export function svgPathToBeziers(
     const upper = cmd.toUpperCase()
 
     if (upper === 'Z') {
-      if (curr && curr.vertices.length >= 2) {
-        const lastIdx = curr.vertices.length - 1
-        const [lx, ly] = curr.vertices[lastIdx]
-        const [fx, fy] = curr.vertices[0]
+      const sp = curr as RawSubpath | null
+      if (sp && sp.vertices.length >= 2) {
+        const lastIdx = sp.vertices.length - 1
+        const [lx, ly] = sp.vertices[lastIdx]
+        const [fx, fy] = sp.vertices[0]
         if (Math.hypot(lx - fx, ly - fy) < 1e-4) {
-          curr.inTangents[0] = curr.inTangents[lastIdx]
-          curr.vertices.pop()
-          curr.inTangents.pop()
-          curr.outTangents.pop()
+          sp.inTangents[0] = sp.inTangents[lastIdx]
+          sp.vertices.pop()
+          sp.inTangents.pop()
+          sp.outTangents.pop()
         }
-        curr.closed = true
-      } else if (curr) {
-        curr.closed = true
+        sp.closed = true
+      } else if (sp) {
+        sp.closed = true
       }
       cx = sx
       cy = sy
@@ -260,7 +261,7 @@ export function svgPathToBeziers(
         lastCubicC2 = [x2, y2]
         lastQuadQ = null
       } else if (activeCmd === 'S') {
-        const prevC = lastCmd === 'C' || lastCmd === 'c' || lastCmd === 'S' || lastCmd === 's' ? lastCubicC2 : null
+        const prevC: Pt | null = lastCmd === 'C' || lastCmd === 'c' || lastCmd === 'S' || lastCmd === 's' ? lastCubicC2 : null
         const x1 = prevC ? 2 * cx - prevC[0] : cx
         const y1 = prevC ? 2 * cy - prevC[1] : cy
         const x2 = readNum() + (rel ? cx : 0)
@@ -279,9 +280,9 @@ export function svgPathToBeziers(
         lastQuadQ = [qx, qy]
         lastCubicC2 = null
       } else if (activeCmd === 'T') {
-        const prevQ = lastCmd === 'Q' || lastCmd === 'q' || lastCmd === 'T' || lastCmd === 't' ? lastQuadQ : null
-        const qx = prevQ ? 2 * cx - prevQ[0] : cx
-        const qy = prevQ ? 2 * cy - prevQ[1] : cy
+        const prevQ: Pt | null = lastCmd === 'Q' || lastCmd === 'q' || lastCmd === 'T' || lastCmd === 't' ? lastQuadQ : null
+        const qx: number = prevQ ? 2 * cx - prevQ[0] : cx
+        const qy: number = prevQ ? 2 * cy - prevQ[1] : cy
         const x = readNum() + (rel ? cx : 0)
         const y = readNum() + (rel ? cy : 0)
         appendSegment(x, y, [(2 / 3) * (qx - cx), (2 / 3) * (qy - cy)], [(2 / 3) * (qx - x), (2 / 3) * (qy - y)])

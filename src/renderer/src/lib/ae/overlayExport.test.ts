@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import type { AeOverlayShapeLayer, AeOverlayTextLayer } from '../../../../main/export/aeTypes'
+import type {
+  AeOverlayPrecompLayer,
+  AeOverlayShapeLayer,
+  AeOverlayTextLayer,
+} from '../../../../main/export/aeTypes'
 import { planChunks, type CropBounds } from '../chunkPlan'
-import { DEFAULT_AREA_STYLE, DEFAULT_STROKE_STYLE, DEFAULT_TEXT_STYLE } from '../drawings/model'
+import { DEFAULT_AREA_STYLE, DEFAULT_PIN_STYLE, DEFAULT_STROKE_STYLE, DEFAULT_TEXT_STYLE } from '../drawings/model'
 import {
   circleDrawing,
   curvedTextDrawing,
   lineDrawing,
+  pinDrawing,
   polygonDrawing,
   rectangleDrawing,
   routeDrawing,
   textDrawing,
 } from '../drawings/testFactories'
+import { MARKER_DEFAULTS } from '../markers/model'
 import { buildAeOverlays, parseColorWithAlpha } from './overlayExport'
 
 const BOUNDS: CropBounds = { west: 31.2, south: 30.0, east: 31.3, north: 30.1 }
@@ -214,5 +220,217 @@ describe('buildAeOverlays — basic 7 drawing kinds', () => {
     // Reversed left-to-right: start X < end X
     expect(curvedLayer.pathMask!.vertices[0][0]).toBeLessThan(curvedLayer.pathMask!.vertices[1][0])
     expect(curvedLayer.pathMask!.outTangents![0][0]).toBeGreaterThan(0)
+  })
+})
+
+describe('buildAeOverlays — Classic pin, spotlight, and 6 vector markers', () => {
+  it('exports all 5 Classic pin shapes as precomps with optional right/above label and omits empty label', () => {
+    const shapes = ['pin', 'dot', 'ring', 'square', 'star'] as const
+    const drawings = shapes.map((shape, idx) =>
+      pinDrawing({
+        id: `classic-${shape}`,
+        name: `Classic ${shape}`,
+        at: [31.25, 30.05],
+        label: idx === 0 ? 'Station' : idx === 1 ? 'Top' : '',
+        style: {
+          ...DEFAULT_PIN_STYLE,
+          shape,
+          size: 1.5,
+          opacity: 0.9,
+          labelPosition: idx === 1 ? 'above' : 'right',
+        },
+      }),
+    )
+
+    const res = buildAeOverlays({ drawings, bounds: BOUNDS, plan: PLAN, drawingScale: 2 })
+    expect(res.overlays).toHaveLength(5)
+    // Reverse order -> star at index 0, pin at index 4
+    const pinPrecomp = res.overlays[4] as AeOverlayPrecompLayer
+    expect(pinPrecomp.kind).toBe('precomp')
+    expect(pinPrecomp.opacity).toBeCloseTo(0.9, 4)
+    expect(pinPrecomp.layers.some((l) => l.kind === 'shape')).toBe(true)
+    expect(pinPrecomp.layers.some((l) => l.kind === 'text' && l.text === 'Station')).toBe(true)
+    // Anchor at bottom of pin (anchorY >= 31 * 1.5 * 2 = 93)
+    expect(pinPrecomp.anchor[1]).toBeGreaterThan(60)
+
+    const dotPrecomp = res.overlays[3] as AeOverlayPrecompLayer
+    const dotLabel = dotPrecomp.layers.find((l) => l.kind === 'text') as AeOverlayTextLayer
+    expect(dotLabel.anchorAlign).toBe('center-bottom')
+
+    const ringPrecomp = res.overlays[2] as AeOverlayPrecompLayer
+    expect(ringPrecomp.layers.every((l) => l.kind !== 'text')).toBe(true)
+    const ringShape = ringPrecomp.layers[0] as AeOverlayShapeLayer
+    expect(ringShape.groups[0].fill).toBeUndefined()
+    expect(ringShape.groups[0].strokes).toHaveLength(1)
+
+    const starPrecomp = res.overlays[0] as AeOverlayPrecompLayer
+    const starShape = starPrecomp.layers[0] as AeOverlayShapeLayer
+    const starItem = starShape.groups[0].shapes[0]
+    expect(starItem.kind === 'bezier' && starItem.path.vertices).toHaveLength(10)
+  })
+
+  it('exports spotlight directly in Map comp with Subtract dim mask, dashed/solid Trim Paths ring, and optional label', () => {
+    const spot = pinDrawing({
+      id: 'sp1',
+      name: 'Cairo Spot',
+      at: [31.25, 30.05],
+      label: 'Site A',
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        color: '#fbbf24',
+        opacity: 0.8,
+        marker: { ...MARKER_DEFAULTS.spotlight, radiusM: 500, dim: 0.4, ring: 'dashed', ringWidth: 3 },
+      },
+    })
+    const emptySpot = pinDrawing({
+      id: 'sp2',
+      name: 'Empty Spot',
+      at: [31.24, 30.04],
+      label: '',
+      style: { ...DEFAULT_PIN_STYLE, marker: MARKER_DEFAULTS.spotlight },
+    })
+
+    const res = buildAeOverlays({ drawings: [spot, emptySpot], bounds: BOUNDS, plan: PLAN, drawingScale: 2 })
+    // emptySpot (bottom) = 2 layers (dim + ring); spot (top) = 3 layers (dim + ring + label)
+    expect(res.overlays).toHaveLength(5)
+    expect(res.overlays.every((o) => o.kind !== 'precomp')).toBe(true)
+
+    const dim = res.overlays[2] as AeOverlayShapeLayer
+    expect(dim.opacity).toBeCloseTo(0.4 * 0.8, 4)
+    expect(dim.masks![0].mode).toBe('subtract')
+    expect(dim.masks![0].path.closed).toBe(true)
+    expect(dim.masks![0].path.vertices).toHaveLength(4)
+
+    const ring = res.overlays[3] as AeOverlayShapeLayer
+    expect(ring.groups[0].trim).toEqual({ start: 0, end: 100, offset: 0 })
+    expect(ring.groups[0].strokes![0].dashes).toEqual([18, 12])
+
+    const lbl = res.overlays[4] as AeOverlayTextLayer
+    expect(lbl.text).toBe('Site A')
+  })
+
+  it('exports iconBadge, numberedStop (sequential auto-numbering), and pulseDot (separate ring layers + glow)', () => {
+    const badge = pinDrawing({
+      id: 'b1',
+      name: 'Mosque',
+      at: [31.25, 30.05],
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        color: '#059669',
+        size: 1.5,
+        marker: { ...MARKER_DEFAULTS.iconBadge, icon: 'mosque', shape: 'hexagon' },
+      },
+    })
+    const stop1 = pinDrawing({
+      id: 's1',
+      name: 'First',
+      at: [31.22, 30.03],
+      label: 'Stop One',
+      style: { ...DEFAULT_PIN_STYLE, marker: { ...MARKER_DEFAULTS.numberedStop, letters: true } },
+    })
+    const stop2 = pinDrawing({
+      id: 's2',
+      name: 'Second',
+      at: [31.26, 30.06],
+      label: '',
+      style: { ...DEFAULT_PIN_STYLE, marker: { ...MARKER_DEFAULTS.numberedStop, letters: true } },
+    })
+    const pulse = pinDrawing({
+      id: 'pd1',
+      name: 'Pulse',
+      at: [31.24, 30.04],
+      style: { ...DEFAULT_PIN_STYLE, marker: { ...MARKER_DEFAULTS.pulseDot, rings: 3, glow: true } },
+    })
+
+    // drawings is top-first, so stop2 is placed earlier (sits higher) and gets 'B', stop1 gets 'A'
+    const res = buildAeOverlays({
+      drawings: [badge, stop2, stop1, pulse],
+      bounds: BOUNDS,
+      plan: PLAN,
+      drawingScale: 2,
+    })
+    expect(res.overlays).toHaveLength(4)
+
+    const pulsePrecomp = res.overlays[0] as AeOverlayPrecompLayer
+    expect(pulsePrecomp.layers.filter((l) => l.name.startsWith('Ring '))).toHaveLength(3)
+    expect(pulsePrecomp.layers.some((l) => l.name === 'Glow' && (l as AeOverlayShapeLayer).effects?.blur)).toBe(true)
+
+    const stop1Precomp = res.overlays[1] as AeOverlayPrecompLayer
+    const stop2Precomp = res.overlays[2] as AeOverlayPrecompLayer
+    expect((stop1Precomp.layers.find((l) => l.name === 'Number') as AeOverlayTextLayer).text).toBe('A')
+    expect((stop2Precomp.layers.find((l) => l.name === 'Number') as AeOverlayTextLayer).text).toBe('B')
+    expect(stop1Precomp.layers.some((l) => l.name === 'Label' && (l as AeOverlayTextLayer).text === 'Stop One')).toBe(true)
+    expect(stop2Precomp.layers.some((l) => l.name === 'Label')).toBe(false)
+
+    const badgePrecomp = res.overlays[3] as AeOverlayPrecompLayer
+    const badgeShape = badgePrecomp.layers[0] as AeOverlayShapeLayer
+    expect(badgeShape.groups[0].shapes[0].kind).toBe('bezier') // hexagon
+    const iconLayer = badgePrecomp.layers.find((l) => l.name === 'Icon') as AeOverlayShapeLayer
+    expect(iconLayer.groups.length).toBeGreaterThan(0)
+    expect(iconLayer.groups[0].strokes![0].width).toBeCloseTo(2 * (18 / 24) * 1.5 * 2, 3)
+  })
+
+  it('exports iconPill, pulseCallout (elbow leader + arrow + glow), glassChip, and markerNulls for visible pins in crop', () => {
+    const pill = pinDrawing({
+      id: 'ip1',
+      name: 'Hotel',
+      at: [31.25, 30.05],
+      label: 'فندق ضحى',
+      style: { ...DEFAULT_PIN_STYLE, marker: { ...MARKER_DEFAULTS.iconPill, icon: 'hotel', shape: 'tag', tail: true } },
+    })
+    const callout = pinDrawing({
+      id: 'pc1',
+      name: 'Callout',
+      at: [31.26, 30.06],
+      label: 'Museum',
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        marker: { ...MARKER_DEFAULTS.pulseCallout, leader: 'elbow', arrow: true, glow: true },
+      },
+    })
+    const chip = pinDrawing({
+      id: 'gc1',
+      name: 'Chip',
+      at: [31.23, 30.04],
+      label: 'University',
+      style: {
+        ...DEFAULT_PIN_STYLE,
+        marker: { ...MARKER_DEFAULTS.glassChip, subtitle: '1.2 km', glow: true },
+      },
+    })
+    const outPin = pinDrawing({
+      id: 'out-p',
+      name: 'Outside Pin',
+      at: [0, 0],
+      label: 'Remote',
+    })
+    const poly = polygonDrawing({ id: 'poly1', points: [[31.22, 30.02], [31.26, 30.02], [31.24, 30.06]] })
+
+    const res = buildAeOverlays({
+      drawings: [pill, callout, chip, outPin, poly],
+      bounds: BOUNDS,
+      plan: PLAN,
+      drawingScale: 2,
+    })
+
+    expect(res.overlays).toHaveLength(4) // poly + chip + callout + pill
+    const chipPrecomp = res.overlays[1] as AeOverlayPrecompLayer
+    expect(chipPrecomp.layers.filter((l) => l.kind === 'text').map((l) => (l as AeOverlayTextLayer).text)).toEqual([
+      'University',
+      '1.2 km',
+    ])
+
+    const calloutPrecomp = res.overlays[2] as AeOverlayPrecompLayer
+    const leader = calloutPrecomp.layers.find((l) => l.name === 'Leader') as AeOverlayShapeLayer
+    expect(leader.groups[0].trim).toEqual({ start: 0, end: 100, offset: 0 })
+    expect(calloutPrecomp.layers.some((l) => l.name === 'Arrow')).toBe(true)
+
+    const pillPrecomp = res.overlays[3] as AeOverlayPrecompLayer
+    expect(pillPrecomp.layers.some((l) => l.name === 'Icon')).toBe(true)
+    expect(pillPrecomp.layers.some((l) => l.name === 'Divider')).toBe(true)
+    expect((pillPrecomp.layers.find((l) => l.name === 'Label') as AeOverlayTextLayer).text).toBe('فندق ضحى')
+
+    // markerNulls includes only visible pins inside the crop, in bottom->top or drawing order (non-zero, excludes outPin and poly)
+    expect(res.markerNulls.map((n) => n.name)).toEqual(['Chip', 'Callout', 'Hotel'])
   })
 })
