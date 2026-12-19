@@ -46,7 +46,7 @@ function formatAeOutcome(aeResult: AeResult, projectMode: 'new' | 'add'): string
     return `Opened in After Effects. Saved ${aepName}. Keep "${folder}" together so linked footage stays intact.`
   }
   if (aeResult.status === 'cancelled') {
-    return `Cancelled in After Effects. Files saved in ${folder}.`
+    return `Cancelled. Export files saved in ${folder}.`
   }
   if (aeResult.status === 'timeout') {
     return `After Effects did not reply within 3 minutes — the project may still be building in AE. Check that Edit → Preferences → Scripting & Expressions → "Allow Scripts to Write Files and Access Network" is enabled in AE. Folder: ${folder}.`
@@ -246,6 +246,9 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
             deliveryHeight: delivery.height,
             include: state.aeInclude,
             originPlace: state.lastSearchedPlace,
+            confirmLargeBuild: (message) => {
+              if (!window.confirm(message)) handleCancel()
+            },
             onStage: (stage) => useExportStore.getState().setExportStage(stage),
           },
         }),
@@ -618,7 +621,6 @@ export default function ExportDialog({ exportZoomOffset = 0, previewDetailLevel 
             <button
               type="button"
               onClick={handleCancel}
-              disabled={status === 'building-ae'}
               className="rounded-md bg-ui-danger px-3 py-1.5 text-sm font-medium text-white hover:bg-ui-danger-hover disabled:opacity-40"
             >
               Cancel

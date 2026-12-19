@@ -1,3 +1,4 @@
+import { batchRoadPaths, roadBuildWarning } from './ae/roadBatches'
 import type { StyleSpecification } from 'maplibre-gl'
 import type {
   AeExportPayload,
@@ -175,6 +176,7 @@ export interface RunAeOptions {
   deliveryHeight: number
   include: AeIncludeOptions
   originPlace: { name: string; lng: number; lat: number } | null
+  confirmLargeBuild?: (message: string) => void
   onStage?: (stage: 'rendering' | 'collecting') => void
 }
 
@@ -393,6 +395,12 @@ export async function runExport(opts: RunExportOptions): Promise<void> {
         }
       }
       const collected = aeCollector.finalize()
+      const warning = roadBuildWarning(collected.vectors)
+      if (warning) opts.ae.confirmLargeBuild?.(warning)
+      if (opts.signal.aborted) throw new Error('Export cancelled')
+      for (const layer of collected.vectors) {
+        if (layer.stackGroup === 'road') layer.groups = batchRoadPaths(layer.groups)
+      }
       const overlayResult =
         aeInclude.drawings && opts.drawings.length > 0
           ? buildAeOverlays({

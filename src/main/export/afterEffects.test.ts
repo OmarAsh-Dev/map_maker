@@ -139,6 +139,27 @@ describe('serializeAeData & writeAeProject', () => {
 })
 
 describe('runInAfterEffects', () => {
+  it('wakes a long poll and signals the running script without waiting for a result', async () => {
+    const dir = await makeTempDir()
+    const controller = new AbortController()
+    const result = await runInAfterEffects('AE', dir, join(dir, 'build.jsx'), {
+      signal: controller.signal, pollMs: 60000,
+      spawnAe: () => { setTimeout(() => controller.abort(), 25) },
+    })
+    expect(result).toEqual({ status: 'cancelled', folderPath: dir })
+    expect(await readFile(join(dir, 'cancel.flag'), 'utf8')).toBe('')
+  })
+
+  it('does not launch AE when already cancelled', async () => {
+    const dir = await makeTempDir()
+    const spawnAe = vi.fn()
+    const result = await runInAfterEffects('AE', dir, join(dir, 'build.jsx'), {
+      signal: AbortSignal.abort(), spawnAe,
+    })
+    expect(result.status).toBe('cancelled')
+    expect(spawnAe).not.toHaveBeenCalled()
+  })
+
   it('spawns AfterFX.exe with -s $.evalFile using forward slashes and reads result.json', async () => {
     const dir = await makeTempDir()
     const scriptPath = join(dir, 'build.jsx')

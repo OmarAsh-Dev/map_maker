@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import type { AeExportPayload, AeInfo, AeResult } from './aeTypes'
 
@@ -20,6 +21,7 @@ export interface AeDiscoveryDeps {
 }
 
 export interface AeRunOptions {
+  signal?: AbortSignal
   pollMs?: number
   timeoutMs?: number
   spawnAe?: (exePath: string, args: string[], onError?: (err: Error) => void) => void
@@ -201,10 +203,6 @@ function defaultSpawnAe(exePath: string, args: string[], onError?: (err: Error) 
   child.unref()
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
 async function tryReadResult(resultPath: string, folderPath: string): Promise<AeResult | null> {
   try {
     const raw = await readFile(resultPath, 'utf8')
@@ -235,7 +233,12 @@ export async function runInAfterEffects(
   const spawnAe = opts.spawnAe ?? defaultSpawnAe
 
   const resultPath = join(folderPath, 'result.json')
-  await rm(resultPath, { force: true })
+
+  const cancelPath = join(folderPath, 'cancel.flag')
+  const { signal } = opts
+  const cancelled: AeResult = { status: 'cancelled', folderPath }
+  await Promise.all([rm(resultPath, { force: true }), rm(cancelPath, { force: true })])
+  if (signal?.aborted) return cancelled
 
   const scriptFwd = scriptPath.replace(/\\/g, '/').replace(/'/g, "\\'")
   const args = ['-s', `$.evalFile(new File('${scriptFwd}'));`]
@@ -258,7 +261,18 @@ export async function runInAfterEffects(
     }
     const res = await tryReadResult(resultPath, folderPath)
     if (res) return res
-    await sleep(pollMs)
+
+    try {
+      await sleep(pollMs, undefined, { signal })
+    } catch (err) {
+      if (!signal?.aborted) throw err
+      try {
+        await writeFile(cancelPath, '')
+      } catch {
+        return { status: 'error', folderPath, message: 'Could not signal cancellation. After Effects may still be building.' }
+      }
+      return cancelled
+    }
   }
 
   if (spawnError) {

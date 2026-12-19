@@ -85,7 +85,7 @@ export class ExportSession {
   private readonly totalGroups: number
   private aePayload: AeExportPayload | null = null
   private groupsDone = 0
-  private cancelled = false
+  private readonly abortController = new AbortController()
   private failureMessage: string | null = null
   private finished = false
 
@@ -136,9 +136,9 @@ export class ExportSession {
       const { mode, container, cols, rows, chunkPx, outWidth, outHeight } = this.spec
       const empty = mode === 'layered' && (container === 'png-folder' || container === 'after-effects') &&
         !(await hasVisibleChunkPixels(bucket, chunkPx, outWidth, outHeight))
-      if (this.cancelled) return
+      if (this.abortController.signal.aborted) return
       const png = empty ? null : await compositeChunks(bucket, cols, rows, chunkPx, outWidth, outHeight)
-      if (this.cancelled) return
+      if (this.abortController.signal.aborted) return
       this.composited.set(key, png)
       this.buckets.delete(key)
       this.emptyCounts.delete(key)
@@ -353,7 +353,7 @@ export class ExportSession {
       aeResult = { status: 'not-found', folderPath }
     } else {
       this.onProgress({ stage: 'building-ae' })
-      aeResult = await runAe(aeInfo.exePath, folderPath, scriptPath)
+      aeResult = await runAe(aeInfo.exePath, folderPath, scriptPath, { signal: this.abortController.signal })
     }
 
     this.finished = true
@@ -369,11 +369,11 @@ export class ExportSession {
   }
 
   cancel(): void {
-    this.cancelled = true
+    this.abortController.abort()
   }
 
   private assertUsable(): void {
-    if (this.cancelled) throw new Error('Export cancelled')
+    if (this.abortController.signal.aborted) throw new Error('Export cancelled')
     if (this.failureMessage) throw new Error(this.failureMessage)
     if (this.finished) throw new Error('Export already finished')
   }

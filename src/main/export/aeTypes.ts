@@ -29,6 +29,7 @@ export interface AeStrokeSpec {
 }
 
 export interface AeStretch {
+  name?: string
   k: number
   vertices: [number, number][]
 }

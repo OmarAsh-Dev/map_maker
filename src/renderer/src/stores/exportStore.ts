@@ -187,7 +187,7 @@ export const useExportStore = create<ExportState>()((set, get) => ({
   attribution: true,
   drawingsAsFolder: true,
   aeProjectMode: 'new',
-  aeRoadGrouping: 'per-street',
+  aeRoadGrouping: 'per-type',
   aeDeliveryPreset: '1080p',
   aeDeliveryCustomWidth: 1920,
   aeDeliveryCustomHeight: 1080,

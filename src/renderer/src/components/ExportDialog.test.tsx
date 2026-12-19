@@ -199,7 +199,7 @@ describe('ExportDialog', () => {
 
     expect(await screen.findByText('After Effects not found')).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'New project' })).toBeChecked()
-    expect(screen.getByRole('radio', { name: 'One layer per street' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'One layer per road type' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'Roads' })).toBeChecked()
 
     // Unchecking Roads disables the road grouping radios
@@ -392,6 +392,15 @@ describe('ExportDialog', () => {
     expect(api.beginExport.mock.calls.at(-1)![0].groups.at(-1)).toEqual({ id: 'p', label: 'Drawing: Cairo', name: 'Cairo' })
     useDrawingStore.getState().replaceAll([])
     useExportStore.setState({ drawingsAsFolder: true })
+  })
+
+  it('allows cancellation during the After Effects build', async () => {
+    const controller = useExportStore.getState().beginExportState()
+    useExportStore.getState().handleMainProgress({ stage: 'building-ae' })
+    render(<ExportDialog />)
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(controller.signal.aborted).toBe(true)
+    expect(api.cancelExport).toHaveBeenCalledTimes(1)
   })
 
   it('cancel aborts the run and notifies the main process', async () => {

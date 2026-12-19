@@ -94,7 +94,7 @@ interface MockComp {
 
 function runBuildScript(
   payload: AeExportPayload,
-  opts: { newProjectReturnsNull?: boolean; badFonts?: Set<string>; throwOnWrite?: boolean } = {},
+  opts: { cancelWhen?: (comps: MockComp[]) => boolean; newProjectReturnsNull?: boolean; badFonts?: Set<string>; throwOnWrite?: boolean } = {},
 ) {
   const writtenFiles = new Map<string, string>()
   const folders: { name: string; parentFolder: unknown }[] = []
@@ -248,7 +248,9 @@ function runBuildScript(
 
   class MockFile {
     fsName: string
-    exists = true
+    get exists() {
+      return !this.fsName.endsWith('/cancel.flag') || !!opts.cancelWhen?.(comps)
+    }
     encoding = ''
     error = ''
     parent: { fsName: string }
@@ -503,13 +505,15 @@ describe('AE_BUILD_SCRIPT', () => {
     expect(effects).toContain('Draw-on %')
     expect(effects).toContain('Stagger %')
 
-    // Road layer has Arabic name, position [0, 0], per-stretch Trim Paths expressions, and Alt-click comment
+    // Road layer has Arabic name, position [0, 0], shared Trim Paths expressions, and Alt-click comment
     const roadLayer = mapComp.layerList.find((l) => l.name === 'Arterial – Tahrir Street شارع التحرير')!
     expect(roadLayer.property('ADBE Transform Group').property('ADBE Position').value).toEqual([0, 0])
     const rootVectors = roadLayer.property('ADBE Root Vectors Group')
     const streetGroup = rootVectors.children[0].property('ADBE Vectors Group')
-    const firstStretch = streetGroup.children[0].property('ADBE Vectors Group')
-    const trim = firstStretch.children.find((c) => c.matchName === 'ADBE Vector Filter - Trim')!
+    expect(streetGroup.children.map((p) => p.matchName)).toEqual([
+      'ADBE Vector Shape - Group', 'ADBE Vector Shape - Group', 'ADBE Vector Filter - Trim',
+    ])
+    const trim = streetGroup.children[2]
     const trimEndExpr = trim.property('ADBE Vector Trim End').expression
     expect(trimEndExpr).toContain('Alt-click')
     expect(trimEndExpr).toContain('0.1')
@@ -518,6 +522,26 @@ describe('AE_BUILD_SCRIPT', () => {
     expect(run.folders.map((f) => f.name)).toContain('Images')
     expect(run.folders.map((f) => f.name)).not.toContain('Roads')
     expect(run.folders.map((f) => f.name)).not.toContain('Labels')
+  })
+
+  it('stops during a road batch and closes the undo group without saving', () => {
+    const data = makePayload('new')
+    const group = data.vectors[0].groups[0]
+    group.stretches = Array(64).fill(group.stretches[0])
+    let count = 0
+    const run = runBuildScript(data, {
+      cancelWhen: (comps) => {
+        const layer = comps[0]?.layerList.find((l) => l.name === data.vectors[0].name)
+        count = layer?.property('ADBE Root Vectors Group').children[0]
+          ?.property('ADBE Vectors Group').children.length ?? 0
+        return count >= 16
+      },
+    })
+    expect(count).toBe(16)
+    expect(run.result?.status).toBe('cancelled')
+    expect(run.undoOpen).toBe(1)
+    expect(run.undoClosed).toBe(1)
+    expect(run.savedPath).toBeFalsy()
   })
 
   it('writes cancelled status when user cancels AE save prompt in new mode', () => {

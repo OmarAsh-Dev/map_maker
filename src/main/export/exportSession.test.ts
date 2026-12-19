@@ -6,6 +6,7 @@ import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CompositorChunk } from './compositor'
 import type { AeExportPayload, AeResult } from './aeTypes'
+import { runInAfterEffects } from './afterEffects'
 import { ExportSession, type ExportJobSpec, type ExportProgress } from './exportSession'
 
 let dir: string
@@ -586,6 +587,36 @@ describe('ExportSession after-effects mode', () => {
       overlays: [],
     }
   }
+
+  it('signals the active AE build and returns the retained folder on cancellation', async () => {
+    const events: ExportProgress[] = []
+    const spec: ExportJobSpec = {
+      ...layeredSpec('png-folder', join(dir, 'Cairo.aep')),
+      container: 'after-effects',
+      groups: [{ id: 'background', label: 'Background' }],
+    }
+    const session: ExportSession = new ExportSession(spec, collector(events), {
+      findAfterEffects: async () => ({ found: true, exePath: 'AfterFX.exe', version: '2027' }),
+      runInAfterEffects: (exe, folder, script, options) =>
+        runInAfterEffects(exe, folder, script, {
+          ...options,
+          spawnAe: () => session.cancel(),
+          timeoutMs: 1000,
+        }),
+    })
+    await session.addChunk('Background', { col: 0, row: 0, png: await solidPng(20, 40, 60, 32) })
+    session.setAeData(sampleAePayload())
+    await session.finish()
+
+    const folderPath = join(dir, 'Cairo (After Effects)')
+    expect(events.at(-2)).toEqual({ stage: 'building-ae' })
+    expect(events.at(-1)).toEqual({
+      stage: 'done', path: folderPath, aeResult: { status: 'cancelled', folderPath },
+    })
+    expect(await readdir(folderPath)).toEqual(expect.arrayContaining([
+      'cancel.flag', 'build.jsx', 'map-data.jsxinc', 'images',
+    ]))
+  })
 
   it('writes numbered images/<NN> <Layer>.png, skips empty passes, writes AE files and runs AE', async () => {
     const outPath = join(dir, 'Cairo.aep')
